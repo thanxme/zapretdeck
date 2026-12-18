@@ -1396,15 +1396,53 @@ pub fn clear_backups(env: &core::Env) -> usize {
     n
 }
 
-/// Deletes every file in `%APPDATA%\ZapretManager` and the folder itself.
-/// Returns the number of removed entries.
-pub fn clear_app_data() -> usize {
-    let dir = appdata_dir();
+/// Removes files and subfolders of a component directory, keeping its
+/// `backups` folder intact. The component folder itself is removed only when
+/// nothing (no backups) remains.
+fn clear_component_except_backups(dir: &Path) -> usize {
     let mut n = 0;
-    if let Ok(rd) = fs::read_dir(&dir) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return 0;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if name == "backups" {
+            continue;
+        }
+        if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            remove_dir_retry(&p);
+            if !p.exists() {
+                n += 1;
+            }
+        } else if fs::remove_file(&p).is_ok() {
+            n += 1;
+        }
+    }
+    if fs::remove_dir(dir).is_ok() {
+        n += 1;
+    }
+    n
+}
+
+/// Deletes app settings, logs, notifications, reports, temporary files and
+/// staging folders inside `dir`, preserving backup folders (`backups`,
+/// `tgws\backups`, `dpidetector\backups`). Returns the number of removed
+/// entries.
+fn clear_app_data_in(dir: &Path) -> usize {
+    let mut n = 0;
+    if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
             let p = e.path();
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
             if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                if name == "backups" {
+                    continue;
+                }
+                if name == "tgws" || name == "dpidetector" {
+                    n += clear_component_except_backups(&p);
+                    continue;
+                }
                 remove_dir_retry(&p);
                 if !p.exists() {
                     n += 1;
@@ -1414,8 +1452,44 @@ pub fn clear_app_data() -> usize {
             }
         }
     }
-    let _ = fs::remove_dir(&dir);
+    let _ = fs::remove_dir(dir);
     n
+}
+
+/// Deletes app data in `%APPDATA%\ZapretManager` while keeping backups.
+pub fn clear_app_data() -> usize {
+    clear_app_data_in(&appdata_dir())
+}
+
+fn clear_appdata_backups_in(dir: &Path) -> usize {
+    let mut n = 0;
+    for rel in [
+        vec!["backups"],
+        vec!["tgws", "backups"],
+        vec!["dpidetector", "backups"],
+    ] {
+        let mut p = dir.to_path_buf();
+        for part in rel {
+            p.push(part);
+        }
+        if p.is_dir() {
+            remove_dir_retry(&p);
+            if !p.exists() {
+                n += 1;
+            }
+        }
+    }
+    let _ = fs::remove_dir(dir.join("tgws"));
+    let _ = fs::remove_dir(dir.join("dpidetector"));
+    let _ = fs::remove_dir(dir);
+    n
+}
+
+/// Removes all backup folders stored under `%APPDATA%\ZapretManager`:
+/// self-update backups and backups of the official Telegram/DPI components.
+/// Used only by "Delete app data" with the "also delete backups" option.
+pub fn clear_appdata_backups() -> usize {
+    clear_appdata_backups_in(&appdata_dir())
 }
 
 fn launch_app(target: &Path, app_exe: &str, background: bool, noelevate: bool) -> bool {
@@ -3082,5 +3156,35 @@ mod tests {
         assert!(!manager_version_newer("0.9.1", "0.9.1"));
         assert!(!manager_version_newer("1.0.0", "0.9.9"));
         assert!(!manager_version_newer("bad", "0.9.1"));
+    }
+
+    #[test]
+    fn clear_app_data_keeps_backups_until_requested() {
+        let root = std::env::temp_dir().join(format!(
+            "zapret-manager-clear-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("backups").join("manager")).unwrap();
+        fs::write(root.join("backups").join("manager").join("old.exe"), b"MZ").unwrap();
+        fs::create_dir_all(root.join("tgws").join("backups")).unwrap();
+        fs::write(root.join("tgws").join("backups").join("old.exe"), b"MZ").unwrap();
+        fs::write(root.join("tgws").join("component.exe"), b"MZ").unwrap();
+        fs::create_dir_all(root.join("dpidetector").join("backups")).unwrap();
+        fs::write(root.join("dpidetector").join("backups").join("old.exe"), b"MZ").unwrap();
+        fs::create_dir_all(root.join("dpidetector").join("reports")).unwrap();
+        fs::write(root.join("dpidetector").join("reports").join("r.txt"), b"x").unwrap();
+        fs::write(root.join("settings-rust.ini"), b"lang=ru").unwrap();
+
+        clear_app_data_in(&root);
+        assert!(!root.join("settings-rust.ini").exists());
+        assert!(!root.join("tgws").join("component.exe").exists());
+        assert!(!root.join("dpidetector").join("reports").exists());
+        assert!(root.join("backups").join("manager").join("old.exe").is_file());
+        assert!(root.join("tgws").join("backups").join("old.exe").is_file());
+        assert!(root.join("dpidetector").join("backups").join("old.exe").is_file());
+
+        clear_appdata_backups_in(&root);
+        assert!(!root.exists());
     }
 }

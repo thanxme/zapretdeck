@@ -2817,13 +2817,17 @@ impl App {
         }
         if delete_extras {
             let _ = update::clear_backups(&self.env);
+            let _ = update::clear_appdata_backups();
             let _ = core::remove_desktop_shortcut();
         }
         self.no_save_on_exit = true;
         self.quitting = true;
         tray::shutdown();
-        // Remove the folder after this process exits in case a file was busy.
-        update::schedule_dir_removal(&update::appdata_dir());
+        if delete_extras {
+            // Remove leftover empty folders after this process exits. When
+            // backups are kept, the folder must stay for them.
+            update::schedule_dir_removal(&update::appdata_dir());
+        }
     }
 
     /// Shows a transient notification (in-app toast, no buttons), records it in

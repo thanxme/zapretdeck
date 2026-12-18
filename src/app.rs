@@ -1680,9 +1680,7 @@ pub struct App {
     // Keeps a just-clicked section highlighted even when the scroll area
     // clamps at its bottom; cleared on manual scroll/click.
     nav_pinned_key: Option<&'static str>,
-    // Collapsed-sidebar module flyout (Telegram proxy or DPI detector).
-    rail_flyout: Option<Tab>,
-    // Last opened subsection of each module, restored from the icon rail.
+    // Last opened subsection of each module, restored when returning to it.
     last_tg_section: &'static str,
     last_dpi_section: &'static str,
     // Optional checkbox shown by the generic modal (used by "Clear results"
@@ -2342,7 +2340,6 @@ impl App {
             nav_pending_offset: None,
             nav_scroll_pending_key: None,
             nav_pinned_key: None,
-            rail_flyout: None,
             last_tg_section: "tgproxy_connection",
             last_dpi_section: "dpi_run",
             modal_check: None,
@@ -10741,14 +10738,14 @@ fn draw_button(
     draw_button_impl(ui, p, label, kind, width, enabled, align, None)
 }
 
-/// Compact section chip with a leading icon, used at the top of the app
-/// settings page.
+/// Compact section chip with an optional leading icon, used in page headers
+/// for quick jumps between sections.
 fn draw_chip(
     ui: &mut egui::Ui,
     p: &Palette,
     label: &str,
     kind: BtnKind,
-    icon: &str,
+    icon: Option<&str>,
 ) -> bool {
     draw_button_impl(
         ui,
@@ -10758,7 +10755,7 @@ fn draw_chip(
         None,
         true,
         BtnAlign::Center,
-        Some(icon),
+        icon,
     )
     .clicked()
 }
@@ -11023,15 +11020,6 @@ fn show_marks_tooltip(ui: &egui::Ui, marks: &[(egui::Rect, &str)], id_key: &'sta
             break;
         }
     }
-}
-
-fn draw_section_title(ui: &mut egui::Ui, p: &Palette, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .font(font_semi(TEXT_TITLE))
-            .color(p.text),
-    );
-    ui.add_space(16.0);
 }
 
 fn draw_category(ui: &mut egui::Ui, p: &Palette, text: &str) {
@@ -12179,51 +12167,6 @@ fn rail_button(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Non-interactive preview of module subsections shown when hovering a
-/// module icon in the collapsed sidebar.
-fn rail_module_preview(
-    ui: &mut egui::Ui,
-    p: &Palette,
-    title: &str,
-    sections: &[(&'static str, String)],
-    current: &str,
-    hint: &str,
-) {
-    ui.set_max_width(250.0);
-    ui.label(
-        RichText::new(title)
-            .font(font_semi(TEXT_BODY))
-            .color(p.text),
-    );
-    ui.add_space(4.0);
-    for (key, label) in sections {
-        let active = *key == current;
-        let color = if active { p.accent } else { p.text_secondary };
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(
-                RichText::new(section_icon(key).unwrap_or("\u{E8A5}"))
-                    .font(font_icon(12.0))
-                    .color(color),
-            );
-            ui.label(
-                RichText::new(label)
-                    .font(if active {
-                        font_semi(MENU_SUB)
-                    } else {
-                        font_reg(MENU_SUB)
-                    })
-                    .color(color),
-            );
-        });
-    }
-    ui.add_space(4.0);
-    ui.label(
-        RichText::new(hint)
-            .font(font_reg(TEXT_CAPTION))
-            .color(p.text_secondary),
-    );
-}
 fn chrome_button(
     ui: &mut egui::Ui,
     p: &Palette,
@@ -13008,7 +12951,6 @@ impl App {
 
         if toggle_sidebar {
             self.settings.sidebar_collapsed = !self.settings.sidebar_collapsed;
-            self.rail_flyout = None;
             self.save_settings();
             let text = if self.settings.sidebar_collapsed {
                 self.lv(
@@ -13323,20 +13265,14 @@ impl App {
                 let key = nav_default_key(tab);
                 self.request_nav_scroll(key);
             } else {
-                self.navigate_to_tab(tab);
-            }
-        }
-        if self.tab == tab && tab != Tab::AppSettings {
-            let sections = self.nav_sections(tab);
-            for (key, label) in sections {
-                if nav_sub_item_icon(
-                    ui,
-                    p,
-                    &label,
-                    self.nav_active == key,
-                    section_icon(key),
-                ) {
-                    self.request_nav_scroll(key);
+                match tab {
+                    Tab::TgProxy => {
+                        self.navigate_to_section(tab, self.last_tg_section);
+                    }
+                    Tab::Dpi => {
+                        self.navigate_to_section(tab, self.last_dpi_section);
+                    }
+                    _ => self.navigate_to_tab(tab),
                 }
             }
         }
@@ -13387,8 +13323,8 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.add_space(12.0);
 
-                // Group 1: ZAPRET itself (main sections + nested
-                // subsections of the active tab, including «Настройки zapret»).
+                // Group 1: ZAPRET main sections. Their subsections are shown
+                // as quick-jump chips at the top of each page.
                 nav_group_caption(ui, &p, "ZAPRET", "\u{E7B8}"); // Package
                 ui.add_space(2.0);
                 let mut tabs = vec![
@@ -13415,32 +13351,15 @@ impl App {
                     self.nav_tab_row(ui, &p, tab, &label);
                 }
 
-                // Group 2: Telegram proxy. Its sections are listed directly
-                // under the group caption, so module logs stay in the group.
+                // Modules: a single sidebar entry each; their subsections are
+                // available as chips at the top of the module page.
                 nav_group_divider(ui, &p);
-                let tg_caption = self.lv("TELEGRAM-ПРОКСИ", "TELEGRAM PROXY");
-                nav_group_caption(ui, &p, &tg_caption, "\u{E724}"); // Send
-                ui.add_space(2.0);
-                for (key, label) in self.nav_sections(Tab::TgProxy) {
-                    let selected = self.tab == Tab::TgProxy && self.nav_active == key;
-                    let icon = section_icon(key).unwrap_or("\u{E8A5}");
-                    if nav_item_icon(ui, &p, &label, selected, icon) {
-                        self.navigate_to_section(Tab::TgProxy, key);
-                    }
-                }
+                let tg_label = self.lv("Telegram-прокси", "Telegram proxy");
+                self.nav_tab_row(ui, &p, Tab::TgProxy, &tg_label);
 
-                // Group 3: DPI detector.
                 nav_group_divider(ui, &p);
-                let dpi_caption = self.lv("DPI-ДЕТЕКТОР", "DPI DETECTOR");
-                nav_group_caption(ui, &p, &dpi_caption, "\u{E83D}"); // Shield
-                ui.add_space(2.0);
-                for (key, label) in self.nav_sections(Tab::Dpi) {
-                    let selected = self.tab == Tab::Dpi && self.nav_active == key;
-                    let icon = section_icon(key).unwrap_or("\u{E8A5}");
-                    if nav_item_icon(ui, &p, &label, selected, icon) {
-                        self.navigate_to_section(Tab::Dpi, key);
-                    }
-                }
+                let dpi_label = self.lv("DPI-детектор", "DPI detector");
+                self.nav_tab_row(ui, &p, Tab::Dpi, &dpi_label);
                 ui.add_space(8.0);
             });
 
@@ -13499,11 +13418,10 @@ impl App {
         }
         ui.add_space(10.0);
     }
-    /// Collapsed sidebar: a narrow vertical icon rail. Module icons restore
-    /// their last subsection on click and show a subsection flyout/preview.
+    /// Collapsed sidebar: a narrow vertical icon rail. Each module has a
+    /// single icon; its subsections live in the page header chips.
     fn side_rail(&mut self, ui: &mut egui::Ui) {
         let p = Palette::for_theme(&self.settings.theme);
-        let ctx = ui.ctx().clone();
         ui.painter()
             .rect_filled(ui.max_rect(), Rounding::ZERO, p.sidebar);
         ui.painter().vline(
@@ -13515,34 +13433,12 @@ impl App {
         let footer_h = 44.0 + 8.0;
         let nav_h = (ui.available_height() - footer_h - 6.0).max(120.0);
 
-        let tg_last = self.last_tg_section;
-        let dpi_last = self.last_dpi_section;
-        let tg_sections = self.nav_sections(Tab::TgProxy);
-        let dpi_sections = self.nav_sections(Tab::Dpi);
         let tg_title = self.lv("Telegram-прокси", "Telegram proxy");
         let dpi_title = self.lv("DPI-детектор", "DPI detector");
-        let preview_hint = self.lv(
-            "Нажмите, чтобы открыть список подразделов",
-            "Click to open the subsection list",
-        );
-        let flyout_open = self.rail_flyout;
         let tab_now = self.tab;
-        let nav_active_now = self.nav_active;
-        let tg_current = if tab_now == Tab::TgProxy {
-            nav_active_now
-        } else {
-            tg_last
-        };
-        let dpi_current = if tab_now == Tab::Dpi {
-            nav_active_now
-        } else {
-            dpi_last
-        };
 
         let mut rail_click: Option<Tab> = None;
         let mut module_click: Option<Tab> = None;
-        let mut tg_anchor: Option<egui::Rect> = None;
-        let mut dpi_anchor: Option<egui::Rect> = None;
 
         egui::ScrollArea::vertical()
             .id_salt("side_rail_scroll")
@@ -13589,22 +13485,8 @@ impl App {
                     tab_icon(Tab::TgProxy),
                     &tg_title,
                     tab_now == Tab::TgProxy,
-                );
-                let tg_resp = if flyout_open == Some(Tab::TgProxy) {
-                    tg_resp.on_hover_text(tg_title.clone())
-                } else {
-                    tg_resp.on_hover_ui(|ui| {
-                        rail_module_preview(
-                            ui,
-                            &p,
-                            &tg_title,
-                            &tg_sections,
-                            tg_current,
-                            &preview_hint,
-                        );
-                    })
-                };
-                tg_anchor = Some(tg_resp.rect);
+                )
+                .on_hover_text(tg_title.clone());
                 if tg_resp.clicked() {
                     module_click = Some(Tab::TgProxy);
                 }
@@ -13615,22 +13497,8 @@ impl App {
                     tab_icon(Tab::Dpi),
                     &dpi_title,
                     tab_now == Tab::Dpi,
-                );
-                let dpi_resp = if flyout_open == Some(Tab::Dpi) {
-                    dpi_resp.on_hover_text(dpi_title.clone())
-                } else {
-                    dpi_resp.on_hover_ui(|ui| {
-                        rail_module_preview(
-                            ui,
-                            &p,
-                            &dpi_title,
-                            &dpi_sections,
-                            dpi_current,
-                            &preview_hint,
-                        );
-                    })
-                };
-                dpi_anchor = Some(dpi_resp.rect);
+                )
+                .on_hover_text(dpi_title.clone());
                 if dpi_resp.clicked() {
                     module_click = Some(Tab::Dpi);
                 }
@@ -13654,7 +13522,6 @@ impl App {
         ui.add_space(6.0);
 
         if let Some(tab) = rail_click {
-            self.rail_flyout = None;
             if self.tab == tab {
                 let key = nav_default_key(tab);
                 self.request_nav_scroll(key);
@@ -13663,108 +13530,20 @@ impl App {
             }
         }
         if let Some(tab) = module_click {
-            let last = if tab == Tab::TgProxy {
-                self.last_tg_section
-            } else {
-                self.last_dpi_section
-            };
             if self.tab == tab {
-                self.rail_flyout = if self.rail_flyout == Some(tab) {
-                    None
-                } else {
-                    Some(tab)
-                };
+                let key = nav_default_key(tab);
+                self.request_nav_scroll(key);
             } else {
-                self.rail_flyout = None;
+                let last = if tab == Tab::TgProxy {
+                    self.last_tg_section
+                } else {
+                    self.last_dpi_section
+                };
                 self.navigate_to_section(tab, last);
             }
         }
-
-        if let Some(tab) = self.rail_flyout {
-            let anchor = match tab {
-                Tab::TgProxy => tg_anchor,
-                Tab::Dpi => dpi_anchor,
-                _ => None,
-            };
-            if let Some(anchor) = anchor {
-                self.show_rail_flyout(&ctx, &p, anchor, tab);
-            }
-        }
     }
 
-    /// Interactive module subsection flyout opened from the collapsed rail.
-    fn show_rail_flyout(
-        &mut self,
-        ctx: &egui::Context,
-        p: &Palette,
-        anchor: egui::Rect,
-        tab: Tab,
-    ) {
-        if tab != Tab::TgProxy && tab != Tab::Dpi {
-            return;
-        }
-        let sections = self.nav_sections(tab);
-        let title = if tab == Tab::TgProxy {
-            self.lv("Telegram-прокси", "Telegram proxy")
-        } else {
-            self.lv("DPI-детектор", "DPI detector")
-        };
-        let current_tab = self.tab;
-        let current_active = self.nav_active;
-        let est_h = 54.0 + sections.len() as f32 * 38.0 + 12.0;
-        let screen = ctx.screen_rect();
-        let x = anchor.right() + 6.0;
-        let y = anchor
-            .top()
-            .min((screen.bottom() - est_h - 8.0).max(screen.top() + 8.0));
-        let mut chosen: Option<&'static str> = None;
-        let area = egui::Area::new(egui::Id::new("side_rail_flyout"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(egui::pos2(x, y))
-            .show(ctx, |ui| {
-                egui::Frame::none()
-                    .fill(p.surface)
-                    .stroke(Stroke::new(1.0_f32, p.border))
-                    .rounding(Rounding::same(10.0))
-                    .inner_margin(Margin::same(6.0))
-                    .show(ui, |ui| {
-                        ui.set_width(224.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(tab_icon(tab))
-                                    .font(font_icon(13.0))
-                                    .color(p.text_secondary),
-                            );
-                            ui.label(
-                                RichText::new(title.as_str())
-                                    .font(font_semi(TEXT_CARD))
-                                    .color(p.text),
-                            );
-                        });
-                        ui.add_space(4.0);
-                        for (key, label) in &sections {
-                            let selected = current_tab == tab && current_active == *key;
-                            let icon = section_icon(key).unwrap_or("\u{E8A5}");
-                            if nav_item_icon(ui, p, label, selected, icon) {
-                                chosen = Some(*key);
-                            }
-                        }
-                    });
-            });
-        let popup_rect = area.response.rect;
-        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let pointer = ctx.input(|i| i.pointer.interact_pos());
-        let clicked = ctx.input(|i| i.pointer.any_click());
-        let inside_or_anchor = pointer
-            .map_or(false, |pos| popup_rect.contains(pos) || anchor.contains(pos));
-        if let Some(key) = chosen {
-            self.rail_flyout = None;
-            self.navigate_to_section(tab, key);
-        } else if esc || (clicked && !inside_or_anchor) {
-            self.rail_flyout = None;
-        }
-    }
     fn env_status_text(&self) -> String {
         if self.env.valid() {
             self.lv("zapret обнаружен", "zapret detected")
@@ -14848,7 +14627,6 @@ impl App {
             self.l("выключен", "disabled").to_string()
         };
 
-        let t_overview = self.lv("Главное", "Overview");
         let t_status = self.lv("Статус", "Status");
         let t_settings = self.lv("Текущие настройки", "Current settings");
         let t_quick = self.lv("Основные действия", "Main actions");
@@ -14973,7 +14751,6 @@ impl App {
 
         self.nav_anchors.clear();
         self.nav_anchor(ui, "overview_status");
-        draw_section_title(ui, &p, &t_overview);
 
         ui.columns(2, |cols| {
             let (_r, status_h) = draw_card_tall(&mut cols[0], &p, 0.0, |ui| {
@@ -15744,6 +15521,18 @@ impl App {
 
     fn finder_panel(&mut self, ui: &mut egui::Ui) {
         let p = Palette::for_theme(&self.settings.theme);
+        let title = self.lv("Подбор стратегии", "Strategy finder");
+        egui::Frame::none()
+            .inner_margin(Margin {
+                left: 24.0,
+                right: 24.0,
+                top: 12.0,
+                bottom: 8.0,
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.page_header(ui, Tab::Finder, &title);
+            });
         // Page scroll bar: the app's standard scrollbar style.
         let mut finder_area = egui::ScrollArea::vertical()
             .drag_to_scroll(self.settings.drag_scroll_by_mouse)
@@ -15764,12 +15553,30 @@ impl App {
         let scrollable = scroll.content_size.y > scroll.inner_rect.height() + 1.0;
         let max_offset = (scroll.content_size.y - scroll.inner_rect.height()).max(0.0);
         let at_bottom = scrollable && scroll.state.offset.y >= max_offset - 2.0;
+        let mut nav_jump_pending = false;
+        if let Some(key) = self.nav_scroll_pending_key.take() {
+            if let Some((_, y)) = self.nav_anchors.iter().find(|(k, _)| *k == key) {
+                let target = (scroll.state.offset.y
+                    + (*y - (scroll.inner_rect.top() + 14.0)))
+                    .clamp(0.0, max_offset);
+                self.nav_pending_offset = Some(target);
+                self.nav_active = key;
+                self.nav_pinned_key = Some(key);
+                nav_jump_pending = true;
+                if tray::main_window_visible() {
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
         self.finish_nav_spy(
             scroll.state.offset.y,
             scroll.inner_rect.top(),
             at_bottom,
             scrollable,
         );
+        if nav_jump_pending {
+            self.nav_skip_spy = true;
+        }
         // Marks on the page scrollbar appear only in the expanded log view
         // (there is no inner scrollbar then); they get hover tooltips too.
         if !self.finder_marks.is_empty()
@@ -15814,7 +15621,6 @@ impl App {
         let mut auto = self.settings.auto_select;
         let mut hours = self.settings.auto_select_hours;
 
-        let t_finder = self.lv("Подбор стратегии", "Strategy finder");
         let t_tests = self.lv("Тесты стратегий", "Strategy tests");
         let t_auto = self.lv("Автоподбор стратегий", "Strategy auto-selection");
         let t_auto_cat = self.lv("Автоподбор стратегий", "Strategy auto-selection");
@@ -15995,7 +15801,6 @@ impl App {
 
         self.nav_anchors.clear();
         self.nav_anchor(ui, "finder_auto");
-        draw_section_title(ui, &p, &t_finder);
 
         // Auto-selection is at the very top of the tab.
         draw_category(ui, &p, &t_auto_cat);
@@ -16439,7 +16244,6 @@ impl App {
             || self.tg_no_secure != saved_cfg.no_secure
             || self.tg_verbose != saved_cfg.verbose;
 
-        let t_title = self.lv("Telegram-прокси", "Telegram proxy");
         let t_conn = self.lv("Подключение", "Connection");
         let t_settings = self.lv("Настройки прокси", "Proxy settings");
         let t_integrity_upd = self.lv("Официальный клиент", "Official client");
@@ -16888,7 +16692,6 @@ impl App {
 
         self.nav_anchors.clear();
         self.nav_anchor(ui, "tgproxy_connection");
-        draw_section_title(ui, &p, &t_title);
         draw_card(ui, &p, |ui| {
             draw_card_title(ui, &p, &t_conn);
             draw_muted(ui, &p, &t_desc);
@@ -18265,7 +18068,6 @@ impl App {
         let mut dismiss_banner = false;
         let mut open_folder = false;
 
-        let t_title = self.lv("Списки", "Lists");
         let intro = self.lv(
             "Пользовательские списки дополняют официальные списки zapret и редактируются прямо в полях ниже, как в Блокноте; официальные списки здесь не редактируются. Изменения сохраняются в папку lists и вступают в силу после перезапуска обхода.",
             "User lists extend the official zapret lists and are edited directly in the fields below, as in Notepad; official lists are not edited here. Changes are saved to the lists folder and take effect after the bypass is restarted.",
@@ -18323,11 +18125,6 @@ impl App {
 
         self.nav_anchors.clear();
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(t_title.as_str())
-                    .font(font_semi(TEXT_TITLE))
-                    .color(p.text),
-            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if draw_btn(ui, &p, &b_open_folder, BtnKind::Normal, env_ok) {
                     open_folder = true;
@@ -18834,18 +18631,20 @@ impl App {
         }
     }
 
-    /// Fixed header of the pinned App settings tab: title + section chips stay
-    /// visible while the sections below are scrolled.
-    fn app_settings_header(&mut self, ui: &mut egui::Ui) {
+    /// Fixed page header: title and section chips stay visible while the
+    /// sections below are scrolled. Chips jump to sections on the same page.
+    fn page_header(&mut self, ui: &mut egui::Ui, tab: Tab, title: &str) {
         let p = Palette::for_theme(&self.settings.theme);
-        let title = self.lv("Настройки приложения", "App settings");
         ui.label(
             RichText::new(title)
                 .font(font_semi(TEXT_TITLE))
                 .color(p.text),
         );
+        let sections = self.nav_sections(tab);
+        if sections.is_empty() {
+            return;
+        }
         ui.add_space(8.0);
-        let sections = self.nav_sections(Tab::AppSettings);
         ui.horizontal_wrapped(|ui| {
             for (key, label) in &sections {
                 let selected = self.nav_active == *key;
@@ -18854,8 +18653,7 @@ impl App {
                 } else {
                     BtnKind::Normal
                 };
-                let icon = section_icon(key).unwrap_or("");
-                if draw_chip(ui, &p, label, kind, icon) {
+                if draw_chip(ui, &p, label, kind, section_icon(key)) {
                     self.nav_scroll_pending_key = Some(key);
                     self.nav_active = key;
                     self.nav_pinned_key = Some(key);
@@ -18902,7 +18700,6 @@ impl App {
         let mut mgr_create_backup = self.settings.manager_create_backup;
         let mut mgr_keep_backups = self.settings.manager_keep_backups.clamp(1, 10);
 
-        let t_zapret_settings = self.lv("Настройки zapret", "zapret settings");
         let t_launch = self.lv("Запуск и окно", "Launch and window");
         let t_interface = self.lv("Интерфейс", "Interface");
         let t_hide = self.lv("Скрытие WinDivert", "WinDivert hiding");
@@ -19685,8 +19482,6 @@ impl App {
                 });
             }
             SettingsPart::Zapret => {
-                draw_section_title(ui, &p, &t_zapret_settings);
-
                 self.nav_anchor(ui, "zapret_settings_log");
                 draw_category(ui, &p, &t_log_zapret);
                 draw_card(ui, &p, |ui| {
@@ -23801,13 +23596,10 @@ impl App {
 
         self.nav_anchors.clear();
         self.nav_anchor(ui, "dpi_run");
-        let t_title = self.lv("DPI-детектор", "DPI detector");
         let t_desc = self.lv(
             "Проверяет блокировки DNS, доступность доменов по HTTP и TLS, обрывы TCP 16–20 KB, белые SNI и Telegram. Встроенный нативный движок работает сразу; официальный модуль Runnin4ik/dpi-detector можно скачать и использовать вместо него.",
             "Checks DNS blocking, domain availability over HTTP and TLS, TCP 16–20 KB drops, whitelist SNI and Telegram. The built-in native engine works out of the box; the official Runnin4ik/dpi-detector module can be downloaded and used instead.",
         );
-        draw_section_title(ui, &p, &t_title);
-        ui.add_space(12.0);
 
         // Engine selection and checks share one top card, like Telegram proxy.
         let mut engine_new = engine.clone();
@@ -27288,7 +27080,6 @@ impl eframe::App for App {
         let tab = self.tab;
         if tab != self.last_tab {
             self.last_tab = tab;
-            self.rail_flyout = None;
             let pending_nav = self.nav_scroll_pending_key;
             if pending_nav.is_none() {
                 self.nav_pinned_key = None;
@@ -27400,7 +27191,28 @@ impl eframe::App for App {
                 | Tab::AppSettings
                 | Tab::TgProxy
                 | Tab::Dpi => {
-                    if tab == Tab::AppSettings {
+                    if matches!(
+                        tab,
+                        Tab::Overview
+                            | Tab::Lists
+                            | Tab::ZapretSettings
+                            | Tab::AppSettings
+                            | Tab::TgProxy
+                            | Tab::Dpi
+                    ) {
+                        let title = match tab {
+                            Tab::Overview => self.lv("Главное", "Overview"),
+                            Tab::Lists => self.lv("Списки", "Lists"),
+                            Tab::ZapretSettings => {
+                                self.lv("Настройки zapret", "zapret settings")
+                            }
+                            Tab::AppSettings => {
+                                self.lv("Настройки приложения", "App settings")
+                            }
+                            Tab::TgProxy => self.lv("Telegram-прокси", "Telegram proxy"),
+                            Tab::Dpi => self.lv("DPI-детектор", "DPI detector"),
+                            _ => String::new(),
+                        };
                         egui::Frame::none()
                             .inner_margin(Margin {
                                 left: 24.0,
@@ -27410,7 +27222,7 @@ impl eframe::App for App {
                             })
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                self.app_settings_header(ui);
+                                self.page_header(ui, tab, &title);
                             });
                     }
                     // The scroll bar lives at the very edge of the window; the

@@ -1,0 +1,1093 @@
+//! Modal dialogs, notifications, toasts and the built-in help window.
+//!
+//! All overlay UI lives here: the notification history panel, help viewer,
+//! toast queue, generic confirmation modal, file-integrity dialog and manager
+//! backup restore dialog. These methods only paint overlays and dispatch
+//! user choices through `Action` / `ModalCmd`.
+use super::*;
+use crate::{core, help};
+use eframe::egui;
+use egui::{Color32, RichText, Rounding, Sense, Stroke};
+
+impl App {
+    /// Notification history, opened from the bell in the top-left corner.
+    /// Entries are kept on disk until the user presses "Clear history".
+    pub(super) fn draw_notifications(&mut self, ctx: &egui::Context) {
+        if !self.notif_open {
+            return;
+        }
+        let p = Palette::for_theme(&self.settings.theme);
+        let mut open = true;
+        let title = self.lv("Уведомления", "Notifications");
+        let clear = self.lv("Очистить историю", "Clear history");
+        let empty = self.lv("Уведомлений пока нет.", "No notifications yet.");
+        let mut clear_clicked = false;
+
+        egui::Window::new(title)
+            .id(egui::Id::new("notifications_window"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            // Below the top bar and to the right of the sidebar, so the history
+            // does not cover the navigation.
+            .anchor(egui::Align2::LEFT_TOP, egui::vec2(248.0, 58.0))
+            .default_width(400.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .rounding(Rounding::same(12.0))
+                    .inner_margin(Margin::same(14.0)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.horizontal(|ui| {
+                    if draw_btn(ui, &p, &clear, BtnKind::Normal, !self.notices.is_empty()) {
+                        clear_clicked = true;
+                    }
+                });
+                draw_separator(ui, &p, 8.0, 8.0);
+                if self.notices.is_empty() {
+                    draw_muted(ui, &p, &empty);
+                } else {
+                    egui::ScrollArea::vertical()
+                    .drag_to_scroll(self.settings.drag_scroll_by_mouse)
+                        .id_salt("notif_scroll")
+                        .max_height(360.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            for n in &self.notices {
+                                let color = match n.kind {
+                                    NoticeKind::Info => p.accent,
+                                    NoticeKind::Success => p.success,
+                                    NoticeKind::Warning => p.warning,
+                                    NoticeKind::Error => p.error,
+                                };
+                                ui.horizontal(|ui| {
+                                    let (dot, _) = ui.allocate_exact_size(
+                                        egui::vec2(12.0, 18.0),
+                                        Sense::hover(),
+                                    );
+                                    ui.painter().circle_filled(
+                                        egui::pos2(dot.left() + 5.0, dot.center().y),
+                                        3.5,
+                                        color,
+                                    );
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(n.time.as_str())
+                                                .size(TEXT_CAPTION)
+                                                .color(p.text_secondary),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(n.text.as_str())
+                                                    .size(TEXT_MUTED)
+                                                    .color(p.text),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                });
+                                draw_separator(ui, &p, 5.0, 5.0);
+                            }
+                        });
+                }
+            });
+
+        if clear_clicked {
+            self.notices.clear();
+            self.save_notices();
+        }
+        if !open {
+            self.notif_open = false;
+        }
+    }
+
+    /// Separate native help window: a real OS viewport that can be moved
+    /// anywhere on the desktop, including outside the main window. Falls back
+    /// to an embedded egui window only if the backend lacks viewport support.
+    pub(super) fn draw_help_window(&mut self, ctx: &egui::Context) {
+        if !self.help_open {
+            return;
+        }
+        let ru = self.settings.lang == "ru";
+        let title = if ru {
+            "Справка — ZapretDeck"
+        } else {
+            "Help — ZapretDeck"
+        };
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size([860.0, 640.0])
+            .with_min_inner_size([420.0, 320.0])
+            .with_resizable(true);
+        if let Some((w, h, rgba)) = decode_icon() {
+            builder = builder.with_icon(egui::viewport::IconData {
+                rgba,
+                width: w as u32,
+                height: h as u32,
+            });
+        }
+        let viewport_id = egui::ViewportId::from_hash_of("zapret_manager_help");
+        ctx.show_viewport_immediate(viewport_id, builder, |ctx, class| {
+            self.help_viewport_ui(ctx, class);
+        });
+    }
+
+    pub(super) fn help_viewport_ui(&mut self, ctx: &egui::Context, class: egui::ViewportClass) {
+        // Keyboard focus may be in the help window itself (it is a separate
+        // OS viewport), so handle F1/Esc here as well as in the main window.
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1))
+            || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.help_open = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.help_open = false;
+            return;
+        }
+        let p = Palette::for_theme(&self.settings.theme);
+        let ru = self.settings.lang == "ru";
+        if class == egui::ViewportClass::Embedded {
+            // Backend without native multi-viewport support: use an embedded
+            // window inside the main viewport instead.
+            let topics = help::topics();
+            if topics.is_empty() {
+                return;
+            }
+            let mut open = true;
+            let title = if ru { "Справка" } else { "Help" };
+            let screen = ctx.screen_rect();
+            let body_h = (screen.height() * 0.58).clamp(220.0, 560.0);
+            let default_w = 860.0_f32.min((screen.width() - 32.0).max(420.0));
+            let default_pos = egui::pos2(
+                (screen.center().x - default_w / 2.0).max(screen.left() + 12.0),
+                screen.top() + 64.0,
+            );
+            let default_h = (body_h + 86.0).min(screen.height() - 64.0).max(360.0);
+            egui::Window::new(title)
+                .id(egui::Id::new("help_window"))
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(true)
+                .default_pos(default_pos)
+                .default_size([default_w, default_h])
+                .min_size([420.0, 320.0])
+                .frame(
+                    egui::Frame::none()
+                        .fill(p.surface)
+                        .stroke(Stroke::new(1.0_f32, p.border))
+                        .rounding(Rounding::same(12.0))
+                        .inner_margin(Margin::same(14.0)),
+                )
+                .show(ctx, |ui| {
+                    ui.set_width(ui.available_width());
+                    self.draw_help_content(ui, &p, ru, body_h);
+                });
+            if !open {
+                self.help_open = false;
+            }
+            return;
+        }
+        // Native viewport: fills its own OS window. Its content height follows
+        // the current window size, so resizing keeps the layout usable.
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(p.bg)
+                    .inner_margin(Margin::same(10.0)),
+            )
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .rounding(Rounding::same(10.0))
+                    .inner_margin(Margin::same(14.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let body_h = (ui.available_height() - 2.0).max(120.0);
+                        self.draw_help_content(ui, &p, ru, body_h);
+                    });
+            });
+    }
+
+    pub(super) fn draw_help_content(&mut self, ui: &mut egui::Ui, p: &Palette, ru: bool, body_h: f32) {
+        let topics = help::topics();
+        if topics.is_empty() {
+            return;
+        }
+        let drag_scroll = self.settings.drag_scroll_by_mouse;
+        let mut selected = self.help_selected.min(topics.len() - 1);
+        let mut query = self.help_query.clone();
+        let search_label = if ru {
+            "Поиск по справке"
+        } else {
+            "Search help"
+        };
+        let search_hint = if ru {
+            "Например: списки, DPI…"
+        } else {
+            "For example: lists, Telegram, DPI…"
+        };
+        let no_results = if ru {
+            "Ничего не найдено."
+        } else {
+            "Nothing found."
+        };
+        let visible: Vec<usize> = topics
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| help::matches_query(t, &query, ru))
+            .map(|(i, _)| i)
+            .collect();
+        let wide = ui.available_width() >= 620.0;
+        if wide {
+            let toc_w = 220.0_f32.min((ui.available_width() * 0.34).max(160.0));
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(toc_w, body_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        let lbl = ui.label(
+                            RichText::new(search_label)
+                                .font(font_semi(TEXT_MUTED))
+                                .color(p.text_secondary),
+                        );
+                        ui.add_space(4.0);
+                        let _ = draw_input(
+                            ui,
+                            p,
+                            &mut query,
+                            (toc_w - 20.0).max(100.0),
+                            search_hint,
+                        )
+                        .labelled_by(lbl.id);
+                        ui.add_space(8.0);
+                        let toc_h = (body_h - 54.0).max(100.0);
+                        egui::ScrollArea::vertical()
+                            .drag_to_scroll(drag_scroll)
+                            .id_salt("help_toc_scroll")
+                            .max_height(toc_h)
+                            .min_scrolled_height(toc_h)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                if visible.is_empty() {
+                                    draw_muted(ui, p, no_results);
+                                } else {
+                                    let mut last_cat: Option<&'static str> = None;
+                                    for &idx in &visible {
+                                        let t = &topics[idx];
+                                        let cat = help::category(t, ru);
+                                        if last_cat != Some(cat) {
+                                            if last_cat.is_some() {
+                                                ui.add_space(8.0);
+                                            }
+                                            ui.label(
+                                                RichText::new(cat)
+                                                    .font(font_semi(TEXT_CAPTION))
+                                                    .color(p.text_secondary),
+                                            );
+                                            ui.add_space(2.0);
+                                            last_cat = Some(cat);
+                                        }
+                                        if nav_sub_item(
+                                            ui,
+                                            p,
+                                            help::title(t, ru),
+                                            idx == selected,
+                                        ) {
+                                            selected = idx;
+                                        }
+                                    }
+                                }
+                            });
+                    },
+                );
+                ui.add_space(8.0);
+                let (div_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(1.0, body_h), Sense::hover());
+                ui.painter()
+                    .rect_filled(div_rect, Rounding::ZERO, p.border);
+                ui.add_space(8.0);
+                let article_w = ui.available_width();
+                ui.allocate_ui_with_layout(
+                    egui::vec2(article_w, body_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        draw_help_article(
+                            ui,
+                            p,
+                            &topics[selected],
+                            ru,
+                            body_h,
+                            drag_scroll,
+                        );
+                    },
+                );
+            });
+        } else {
+            // Narrow layout: the table of contents collapses into a dropdown
+            // above the article.
+            let lbl = ui.label(
+                RichText::new(search_label)
+                    .font(font_semi(TEXT_MUTED))
+                    .color(p.text_secondary),
+            );
+            ui.add_space(4.0);
+            let full_w = ui.available_width().max(120.0);
+            let input_w = (full_w - 20.0).max(100.0);
+            let _ = draw_input(ui, p, &mut query, input_w, search_hint).labelled_by(lbl.id);
+            ui.add_space(6.0);
+            if visible.is_empty() {
+                draw_muted(ui, p, no_results);
+            } else {
+                egui::ComboBox::from_id_salt("help_topic_select")
+                    .width((full_w - 4.0).max(140.0))
+                    .selected_text(help::title(&topics[selected], ru))
+                    .show_ui(ui, |ui| {
+                        for &idx in &visible {
+                            ui.selectable_value(
+                                &mut selected,
+                                idx,
+                                help::title(&topics[idx], ru),
+                            );
+                        }
+                    });
+            }
+            ui.add_space(8.0);
+            let article_h = (body_h - 74.0).max(140.0);
+            draw_help_article(
+                ui,
+                p,
+                &topics[selected],
+                ru,
+                article_h,
+                drag_scroll,
+            );
+        }
+        self.help_query = query;
+        self.help_selected = selected;
+    }
+
+    /// Auto-dismissing overlay in the bottom-right corner: no Close/OK button.
+    pub(super) fn draw_toast(&mut self, ctx: &egui::Context) {
+        let (text, started) = match &self.toast {
+            Some((t, when)) => (t.clone(), *when),
+            None => return,
+        };
+        if started.elapsed() > Duration::from_secs(6) {
+            return;
+        }
+        let p = Palette::for_theme(&self.settings.theme);
+        egui::Area::new(egui::Id::new("toast_area"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-18.0, -44.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .rounding(Rounding::same(10.0))
+                    .inner_margin(Margin::symmetric(14.0, 10.0))
+                    .show(ui, |ui| {
+                        ui.set_max_width(360.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text.as_str()).size(TEXT_MUTED).color(p.text),
+                            )
+                            .wrap(),
+                        );
+                    });
+            });
+    }
+
+    pub(super) fn draw_modal(&mut self, ctx: &egui::Context) {
+        let modal = match self.modal.take() {
+            Some(m) => m,
+            None => {
+                self.modal_prev_open = false;
+                return;
+            }
+        };
+        // A persistent egui `Area` reuses its previous frame size as the next
+        // frame's `max_rect`, so a short dialog opened after a tall one (for
+        // example, after the test-results list) inherited the tall height and
+        // its footer stretched to fill the stale space. Give every dialog its
+        // own area id so its size is always derived from its own contents.
+        // The id must also change when a dialog replaces another one that is
+        // still open (buttons/commands opening a follow-up message), hence the
+        // content fingerprint.
+        let mut key_hasher = DefaultHasher::new();
+        modal.title.hash(&mut key_hasher);
+        modal.body.hash(&mut key_hasher);
+        for (label, _) in &modal.cmds {
+            label.hash(&mut key_hasher);
+        }
+        self.modal_check
+            .as_ref()
+            .map(|(label, _)| label)
+            .hash(&mut key_hasher);
+        let modal_key = key_hasher.finish();
+        if !self.modal_prev_open || self.modal_key != modal_key {
+            self.modal_gen = self.modal_gen.wrapping_add(1);
+        }
+        self.modal_key = modal_key;
+        self.modal_prev_open = true;
+        let p = Palette::for_theme(&self.settings.theme);
+        let warn_permanent = self.lv(
+            "Файлы будут удалены безвозвратно.",
+            "The files will be deleted permanently.",
+        );
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("modal_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+        );
+
+        // Dialogs scale with the window: a narrow window gets a narrower popup
+        // and a shorter scrollable body, so the text and the buttons never clip
+        // at the minimum window size (760x540).
+        let content_w = (screen.width() * 0.55 - 40.0).clamp(280.0, 600.0);
+        let body_h = (screen.height() * 0.45).clamp(120.0, 380.0);
+        let mut chosen: Option<ModalCmd> = None;
+        egui::Area::new(egui::Id::new(("modal_area", self.modal_gen)))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                // Capture hover and clicks over the whole window so the main
+                // UI underneath cannot be used while a modal is open. The
+                // dialog's own widgets are added after this blocker and win
+                // hit-testing inside the dialog.
+                ui.interact(
+                    screen,
+                    ui.id().with("modal_blocker"),
+                    Sense {
+                        click: true,
+                        drag: false,
+                        focusable: false,
+                    },
+                );
+                ui.set_max_width(content_w + 40.0);
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .rounding(Rounding::same(12.0))
+                    .inner_margin(Margin::same(20.0))
+                    .show(ui, |ui| {
+                        ui.set_width(content_w);
+                        ui.label(
+                            RichText::new(modal.title.as_str())
+                                .font(font_semi(TEXT_SECTION))
+                                .color(p.text),
+                        );
+                        ui.add_space(12.0);
+                        let body_scroll = egui::ScrollArea::vertical()
+                            .drag_to_scroll(self.settings.drag_scroll_by_mouse)
+                            .id_salt(("modal_body", self.modal_gen))
+                            .max_height(body_h)
+                            .auto_shrink([false, true]);
+                        body_scroll.show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(modal.body.as_str())
+                                            .font(font_mono(TEXT_MONO))
+                                            .color(p.text),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                        if let Some((label, checked)) = self.modal_check.as_mut() {
+                            ui.add_space(10.0);
+                            let mut value = *checked;
+                            let _ = draw_check(ui, &p, &mut value, label);
+                            if value != *checked {
+                                *checked = value;
+                            }
+                            if !value && self.modal_check_warn {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(warn_permanent.as_str())
+                                            .font(font_reg(TEXT_MUTED))
+                                            .color(p.error),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        }
+                        ui.add_space(14.0);
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                for (label, cmd) in modal.cmds.iter().rev() {
+                                    let kind = if matches!(
+                                        cmd,
+                                        ModalCmd::ClearResults
+                                            | ModalCmd::ReinstallZapret
+                                            | ModalCmd::DiscardListEdits(_)
+                                            | ModalCmd::TgProxyRemoveConfirm
+                                            | ModalCmd::TgProxyStopExternalConfirm
+                                            | ModalCmd::DpiDeleteBackupConfirm(_)
+                                            | ModalCmd::TgProxyDeleteBackupConfirm(_)
+                                    ) {
+                                        BtnKind::Danger
+                                    } else if matches!(
+                                        cmd,
+                                        ModalCmd::CloseToTray
+                                            | ModalCmd::ExitApp
+                                            | ModalCmd::DpiShowModuleFile
+                                            | ModalCmd::TgProxyShowModuleFile
+                                    ) {
+                                        BtnKind::Normal
+                                    } else if label.contains("Закрыть")
+                                        || label.contains("Отмена")
+                                        || label.contains("Cancel")
+                                        || label.contains("Вручную")
+                                        || label.contains("Manually")
+                                        || label.contains("Добавить")
+                                        || label.contains("Append")
+                                        || label == "ОК"
+                                        || label == "OK"
+                                        || label == "Позже"
+                                        || label == "Later"
+                                        || label == "Взять из приложения"
+                                        || label == "Use embedded"
+                                        || label == "Нет"
+                                        || label == "No"
+                                    {
+                                        BtnKind::Normal
+                                    } else {
+                                        BtnKind::Primary
+                                    };
+                                    if draw_btn(ui, &p, label, kind, true) {
+                                        chosen = Some(cmd.clone());
+                                    }
+                                    ui.add_space(8.0);
+                                }
+                            },
+                        );
+                    });
+            });
+
+        match chosen {
+            None => self.modal = Some(modal),
+            Some(ModalCmd::Close) => {
+                self.modal = None;
+                self.modal_check = None;
+                self.modal_check_warn = false;
+            }
+            Some(cmd) => {
+                self.modal = None;
+                self.run_modal_cmd(cmd);
+                if self.quitting {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
+    /// Structured result of the full file-integrity check.
+    pub(super) fn draw_integrity_dialog(&mut self, ctx: &egui::Context) {
+        if !self.integrity_dialog_open || self.modal.is_some() {
+            return;
+        }
+        let Some(report) = self.integrity.clone() else {
+            self.integrity_dialog_open = false;
+            return;
+        };
+        #[derive(Clone, Copy)]
+        enum IntegrityCmd {
+            Close,
+            Repeat,
+            Reinstall,
+        }
+        let p = Palette::for_theme(&self.settings.theme);
+        let ru = self.settings.lang == "ru";
+        let drag_scroll = self.settings.drag_scroll_by_mouse;
+        let title = self.lv("Целостность файлов", "File integrity");
+        let status = if report.has_issues() {
+            self.lv("Обнаружены отличия", "Differences found")
+        } else {
+            self.lv("Файлы в порядке", "Files are in order")
+        };
+        let status_color = if report.has_issues() {
+            p.error
+        } else {
+            p.success
+        };
+        let reference = if ru {
+            format!("Версия {} · проверено {}", report.version, report.checked_at)
+        } else {
+            format!("Version {} · checked {}", report.version, report.checked_at)
+        };
+        let l_missing = self.lv("Отсутствующие файлы", "Missing files");
+        let l_modified = self.lv("Изменённые файлы", "Modified files");
+        let l_extra = self.lv(
+            "Дополнительные файлы zapret",
+            "Extra zapret files",
+        );
+        let l_foreign = self.lv("Посторонние файлы", "Unrelated files");
+        let l_hide = self.lv("Скрытие WinDivert", "WinDivert hiding");
+        let hide_value = if report.hide_mismatch {
+            self.lv(
+                "включено, но файлы не соответствуют скрытым",
+                "enabled, but the files do not match the hidden set",
+            )
+        } else if report.hide_active {
+            self.lv(
+                "включено — файлы изменены намеренно",
+                "enabled — files are modified intentionally",
+            )
+        } else {
+            self.lv("выключено", "disabled")
+        };
+        let hide_color = if report.hide_mismatch {
+            p.error
+        } else if report.hide_active {
+            p.success
+        } else {
+            p.text_secondary
+        };
+        let extra_note = self.lv(
+            "Эти файлы не входят в официальный архив и не считаются ошибкой.",
+            "These files are not part of the official archive and are not treated as errors.",
+        );
+        let foreign_note = self.lv(
+            "Не относятся к zapret и не учитываются проверкой. Их можно исключить из списка.",
+            "Not related to zapret and not counted as issues. You can exclude them from the list.",
+        );
+        let exclude_label = self.lv("Исключить", "Exclude");
+        let b_close = self.lv("Закрыть", "Close");
+        let b_repeat = self.lv("Повторить", "Check again");
+        let b_reinstall = self.lv("Переустановить zapret", "Reinstall zapret");
+
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("integrity_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+        );
+        let content_w = (screen.width() * 0.60 - 40.0).clamp(360.0, 680.0);
+        let body_h = (screen.height() * 0.55).clamp(180.0, 460.0);
+        let mut chosen: Option<IntegrityCmd> = None;
+        let mut exclude_clicked: Option<String> = None;
+        egui::Area::new(egui::Id::new((
+            "integrity_area",
+            report.checked_at.clone(),
+            report.version.clone(),
+        )))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            ui.interact(
+                screen,
+                ui.id().with("integrity_blocker"),
+                Sense {
+                    click: true,
+                    drag: false,
+                    focusable: false,
+                },
+            );
+            ui.set_max_width(content_w + 40.0);
+            egui::Frame::none()
+                .fill(p.surface)
+                .stroke(Stroke::new(1.0_f32, p.border))
+                .rounding(Rounding::same(12.0))
+                .inner_margin(Margin::same(20.0))
+                .show(ui, |ui| {
+                    ui.set_width(content_w);
+                    ui.label(
+                        RichText::new(title.as_str())
+                            .font(font_semi(TEXT_SECTION))
+                            .color(p.text),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(status.as_str())
+                            .font(font_semi(TEXT_CARD))
+                            .color(status_color),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(reference.as_str())
+                            .size(TEXT_MUTED)
+                            .color(p.text_secondary),
+                    );
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical()
+                        .drag_to_scroll(drag_scroll)
+                        .id_salt((
+                            "integrity_body",
+                            report.checked_at.clone(),
+                            report.version.clone(),
+                        ))
+                        .max_height(body_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let missing_color = if report.missing.is_empty() {
+                                p.success
+                            } else {
+                                p.error
+                            };
+                            let modified_color = if report.modified.is_empty() {
+                                p.success
+                            } else {
+                                p.error
+                            };
+                            let extra_color = if report.extra.is_empty() {
+                                p.text_secondary
+                            } else {
+                                p.warning
+                            };
+                            let foreign_color = if report.foreign.is_empty() {
+                                p.text_secondary
+                            } else {
+                                p.text
+                            };
+                            let summary = [
+                                (l_missing.as_str(), report.missing.len(), missing_color),
+                                (l_modified.as_str(), report.modified.len(), modified_color),
+                                (l_extra.as_str(), report.extra.len(), extra_color),
+                                (l_foreign.as_str(), report.foreign.len(), foreign_color),
+                            ];
+                            for (label, count, color) in summary {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(label)
+                                            .font(font_reg(TEXT_BODY))
+                                            .color(p.text_secondary),
+                                    );
+                                    ui.add_space(8.0);
+                                    ui.label(
+                                        RichText::new(count.to_string())
+                                            .font(font_semi(TEXT_BODY))
+                                            .color(color),
+                                    );
+                                });
+                            }
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(l_hide.as_str())
+                                        .font(font_reg(TEXT_BODY))
+                                        .color(p.text_secondary),
+                                );
+                                ui.add_space(8.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(hide_value.as_str())
+                                            .font(font_semi(TEXT_BODY))
+                                            .color(hide_color),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                            if !report.missing.is_empty() {
+                                draw_integrity_section(
+                                    ui,
+                                    &p,
+                                    &l_missing,
+                                    &report.missing,
+                                    "−",
+                                    p.error,
+                                    None,
+                                    None,
+                                    &mut exclude_clicked,
+                                );
+                            }
+                            if !report.modified.is_empty() {
+                                draw_integrity_section(
+                                    ui,
+                                    &p,
+                                    &l_modified,
+                                    &report.modified,
+                                    "~",
+                                    p.error,
+                                    None,
+                                    None,
+                                    &mut exclude_clicked,
+                                );
+                            }
+                            if !report.extra.is_empty() {
+                                draw_integrity_section(
+                                    ui,
+                                    &p,
+                                    &l_extra,
+                                    &report.extra,
+                                    "+",
+                                    p.warning,
+                                    Some(&extra_note),
+                                    Some(&exclude_label),
+                                    &mut exclude_clicked,
+                                );
+                            }
+                            if !report.foreign.is_empty() {
+                                draw_integrity_section(
+                                    ui,
+                                    &p,
+                                    &l_foreign,
+                                    &report.foreign,
+                                    "+",
+                                    p.text_secondary,
+                                    Some(&foreign_note),
+                                    Some(&exclude_label),
+                                    &mut exclude_clicked,
+                                );
+                            }
+                        });
+                    ui.add_space(14.0);
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if draw_btn(ui, &p, &b_close, BtnKind::Normal, true) {
+                                chosen = Some(IntegrityCmd::Close);
+                            }
+                            ui.add_space(8.0);
+                            if draw_btn(ui, &p, &b_repeat, BtnKind::Normal, true) {
+                                chosen = Some(IntegrityCmd::Repeat);
+                            }
+                            ui.add_space(8.0);
+                            if draw_btn(ui, &p, &b_reinstall, BtnKind::Danger, true) {
+                                chosen = Some(IntegrityCmd::Reinstall);
+                            }
+                        },
+                    );
+                });
+        });
+
+        match chosen {
+            None => {}
+            Some(IntegrityCmd::Close) => self.integrity_dialog_open = false,
+            Some(IntegrityCmd::Repeat) => {
+                self.integrity_dialog_open = false;
+                self.apply_action(Action::FileCheck);
+            }
+            Some(IntegrityCmd::Reinstall) => self.open_reinstall_confirm(),
+        }
+        if let Some(path) = exclude_clicked {
+            let low = path.replace('\\', "/").to_lowercase();
+            if let Some((parent, _)) = low.rsplit_once('/') {
+                let body = if ru {
+                    format!(
+                        "Файл {low} не относится к zapret?\n\nИсключите только этот файл или всю папку {parent} из проверки. Исключённые пути не будут показываться как дополнительные и посторонние. Официальные файлы zapret проверяются всегда."
+                    )
+                } else {
+                    format!(
+                        "Is {low} unrelated to zapret?\n\nExclude only this file or the whole folder {parent} from the check. Excluded paths will not be shown as extra or unrelated files. Official zapret files are always checked."
+                    )
+                };
+                let folder_pattern = format!("{parent}/");
+                self.modal = Some(Modal {
+                    title: self
+                        .lv("Исключить из проверки?", "Exclude from the check?")
+                        .to_string(),
+                    body,
+                    cmds: vec![
+                        (
+                            self.lv("Только файл", "File only").to_string(),
+                            ModalCmd::ExcludeIntegrityFile(low),
+                        ),
+                        (
+                            self.lv("Всю папку", "Whole folder").to_string(),
+                            ModalCmd::ExcludeIntegrityFolder(folder_pattern),
+                        ),
+                        (self.lv("Отмена", "Cancel").to_string(), ModalCmd::Close),
+                    ],
+                });
+            } else {
+                self.exclude_integrity_pattern(low);
+            }
+        }
+    }
+
+    pub(super) fn exclude_integrity_pattern(&mut self, pattern: String) {
+        let pattern = core::normalize_exclusion_pattern(&pattern);
+        if pattern.is_empty() {
+            return;
+        }
+        if !self
+            .settings
+            .integrity_excluded
+            .iter()
+            .any(|p| p == &pattern)
+        {
+            self.settings.integrity_excluded.push(pattern.clone());
+            self.settings.integrity_excluded.sort();
+            self.save_settings();
+        }
+        if let Some(report) = self.integrity.as_mut() {
+            let excluded = &self.settings.integrity_excluded;
+            report.extra.retain(|p| {
+                !core::extra_is_excluded(&p.to_lowercase(), excluded)
+            });
+            report.foreign.retain(|p| {
+                !core::extra_is_excluded(&p.to_lowercase(), excluded)
+            });
+            report.save();
+        }
+        self.push_zapret_log(&format!(
+            "[INFO] Excluded from integrity check: {pattern}"
+        ));
+    }
+
+    /// "Восстановить из бэкапа": lists every available backup with its own
+    /// Restore button, so the user can pick any of the kept backups.
+    pub(super) fn draw_backup_dialog(&mut self, ctx: &egui::Context) {
+        let Some(backups) = self.backup_dialog.take() else {
+            return;
+        };
+        let p = Palette::for_theme(&self.settings.theme);
+        let screen = ctx.screen_rect();
+        let title = self.lv("Восстановление из бэкапа", "Restore from backup");
+        let desc = if backups.is_empty() {
+            self.lv("Бэкап не найден.", "No backup was found.")
+        } else {
+            self.lv(
+                "Выберите бэкап для восстановления. Текущие файлы будут заменены, приложение перезапустится, обход восстановится. Автообновление версии из выбранного бэкапа будет приостановлено.",
+                "Choose a backup to restore. The current files will be replaced, the app restarts and the bypass is restored. Auto-update for the version from the selected backup will be paused.",
+            )
+        };
+        let b_restore = self.lv("Восстановить", "Restore");
+        let b_close = self.lv("Закрыть", "Close");
+        let can_restore = !self.busy
+            && !self.shared.testing.load(Ordering::SeqCst)
+            && !self.update_prepping
+            && !self.shared.apply_claimed.load(Ordering::SeqCst);
+
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("backups_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+        );
+
+        let content_w = (screen.width() * 0.65 - 40.0).clamp(320.0, 680.0);
+        let mut chosen: Option<PathBuf> = None;
+        let mut close = false;
+        egui::Area::new(egui::Id::new("backups_area"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                // Block the main window while this dialog is open.
+                ui.interact(
+                    screen,
+                    ui.id().with("backups_blocker"),
+                    Sense {
+                        click: true,
+                        drag: false,
+                        focusable: false,
+                    },
+                );
+                ui.set_max_width(content_w + 40.0);
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .rounding(Rounding::same(12.0))
+                    .inner_margin(Margin::same(20.0))
+                    .show(ui, |ui| {
+                        ui.set_width(content_w);
+                        ui.label(
+                            RichText::new(title.as_str())
+                                .font(font_semi(TEXT_SECTION))
+                                .color(p.text),
+                        );
+                        ui.add_space(10.0);
+                        draw_muted(ui, &p, &desc);
+                        if !backups.is_empty() {
+                            ui.add_space(14.0);
+                            let max_h = (screen.height() * 0.5).clamp(140.0, 360.0);
+                            egui::ScrollArea::vertical()
+                            .drag_to_scroll(self.settings.drag_scroll_by_mouse)
+                                .id_salt("backups_scroll")
+                                .max_height(max_h)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    let label_w = (content_w - 120.0).max(120.0);
+                                    for (idx, path) in backups.iter().enumerate() {
+                                        let name = path
+                                            .file_name()
+                                            .map(|n| n.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| path.display().to_string());
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.set_width(label_w);
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(name.as_str())
+                                                            .font(font_semi(TEXT_BODY))
+                                                            .color(p.text),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(
+                                                            path.display().to_string(),
+                                                        )
+                                                        .font(font_mono(TEXT_MONO_SMALL))
+                                                        .color(p.text_secondary),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            });
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(
+                                                    egui::Align::Center,
+                                                ),
+                                                |ui| {
+                                                    if draw_btn(
+                                                        ui,
+                                                        &p,
+                                                        &b_restore,
+                                                        BtnKind::Primary,
+                                                        can_restore,
+                                                    ) {
+                                                        chosen = Some(path.clone());
+                                                    }
+                                                },
+                                            );
+                                        });
+                                        if idx + 1 < backups.len() {
+                                            draw_separator(ui, &p, 8.0, 8.0);
+                                        }
+                                    }
+                                });
+                        }
+                        ui.add_space(14.0);
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if draw_btn(ui, &p, &b_close, BtnKind::Normal, true) {
+                                    close = true;
+                                }
+                            },
+                        );
+                    });
+            });
+
+        if let Some(path) = chosen {
+            self.start_rollback(path);
+        } else if !close {
+            self.backup_dialog = Some(backups);
+        }
+    }
+
+}

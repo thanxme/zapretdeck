@@ -6089,7 +6089,9 @@ impl App {
         {
             self.pop_toast_queue();
         }
-        if self.toast.is_some() || !self.toast_queue.is_empty() {
+        if (self.toast.is_some() || !self.toast_queue.is_empty())
+            && tray::main_window_visible()
+        {
             ctx.request_repaint_after(Duration::from_millis(400));
         }
         if let Some(at) = self.hide_at {
@@ -6122,11 +6124,13 @@ impl App {
                     self.progress_view = target;
                 }
             }
-            ctx.request_repaint();
+            if tray::main_window_visible() {
+                ctx.request_repaint();
+            }
         } else {
             self.progress_view = 0.0;
         }
-        if self.busy {
+        if self.busy && tray::main_window_visible() {
             ctx.request_repaint();
         }
 
@@ -20218,7 +20222,10 @@ impl App {
                         self.tg_official_log_gen.wrapping_add(1);
                 }
             }
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(1500));
+            if tray::main_window_visible() {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(1500));
+            }
         }
         let official_source_note = self.lv(
             "Подробный журнал создаётся официальным клиентом tg-ws-proxy в %APPDATA%\\ZapretManager\\tgws\\TgWsProxy_data\\proxy.log. Переключатель записи на диск управляет только журналом менеджера и нативного движка.",
@@ -27312,7 +27319,9 @@ impl eframe::App for App {
                             self.nav_active = key;
                             self.nav_pinned_key = Some(key);
                             nav_jump_pending = true;
-                            ui.ctx().request_repaint();
+                            if tray::main_window_visible() {
+                                ui.ctx().request_repaint();
+                            }
                         }
                     }
                     self.finish_nav_spy(
@@ -27352,8 +27361,13 @@ impl eframe::App for App {
             || self.shared.update_running.load(Ordering::Relaxed)
             || self.shared.lists_running.load(Ordering::Relaxed);
         // Keep progress smooth while work is running, but avoid waking the
-        // event loop five times a second while the app is idle.
-        ctx.request_repaint_after(Duration::from_millis(if active { 150 } else { 1000 }));
+        // event loop five times a second while the app is idle. While the
+        // window is hidden in the tray, do not schedule repaints at all:
+        // eframe/winit would otherwise spin in ControlFlow::Poll because a
+        // hidden window never delivers RedrawRequested (100% CPU on one core).
+        if tray::main_window_visible() {
+            ctx.request_repaint_after(Duration::from_millis(if active { 150 } else { 1000 }));
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

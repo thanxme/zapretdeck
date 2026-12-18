@@ -44,6 +44,7 @@ const ID_EXIT: usize = 2;
 
 const SW_HIDE: i32 = 0;
 const SW_SHOW: i32 = 5;
+const SW_MINIMIZE: i32 = 6;
 const SW_RESTORE: i32 = 9;
 
 const IDI_APPLICATION: usize = 32512;
@@ -194,7 +195,22 @@ pub fn hide_main_window() {
     unsafe {
         let h = FindWindowW(std::ptr::null(), title.as_ptr());
         if !h.is_null() {
-            ShowWindow(h, SW_HIDE);
+            // Minimize first and hide shortly afterwards. Hiding a normal
+            // visible window directly leaves eframe/winit in
+            // ControlFlow::Poll: the pending repaint calls RedrawWindow on a
+            // hidden window (no WM_PAINT) and the event loop spins at 100% of
+            // one CPU core. Winit needs to process the minimize event first,
+            // so SW_HIDE is issued from a short-lived timer thread and only if
+            // the window is still minimized (not restored by the user).
+            ShowWindow(h, SW_MINIMIZE);
+            let hwnd = h as isize;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let h = hwnd as HWND;
+                if !h.is_null() && IsWindowVisible(h) != 0 && IsIconic(h) != 0 {
+                    ShowWindow(h, SW_HIDE);
+                }
+            });
         }
     }
 }

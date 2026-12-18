@@ -5433,12 +5433,10 @@ impl App {
                                 self.notify(NoticeKind::Info, text);
                             }
                         } else {
-                            self.manager_update_state =
-                                if self.settings.manager_update_mode == "off" {
-                                    ManagerUpdateState::Disabled
-                                } else {
-                                    ManagerUpdateState::UpToDate
-                                };
+                            // A successful manual check is useful feedback even
+                            // when automatic checks are switched off. Switching
+                            // the mode off later resets the state to Disabled.
+                            self.manager_update_state = ManagerUpdateState::UpToDate;
                             self.manager_error = None;
                             if manual {
                                 self.notify_quiet(
@@ -20755,7 +20753,7 @@ impl App {
             .resizable(false)
             // Below the top bar and to the right of the sidebar, so the history
             // does not cover the navigation.
-            .anchor(egui::Align2::LEFT_TOP, egui::vec2(218.0, 58.0))
+            .anchor(egui::Align2::LEFT_TOP, egui::vec2(248.0, 58.0))
             .default_width(400.0)
             .frame(
                 egui::Frame::none()
@@ -27169,7 +27167,7 @@ impl eframe::App for App {
         } else {
             egui::SidePanel::left("nav")
                 .resizable(false)
-                .exact_width(224.0)
+                .exact_width(240.0)
                 .frame(egui::Frame::none().fill(bg))
                 .show(ctx, |ui| self.side(ui));
         }

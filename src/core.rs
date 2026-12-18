@@ -3519,13 +3519,17 @@ pub fn scores_from_reports(std: Option<&TestReport>, dpi: Option<&TestReport>) -
             e.3 = true;
         }
     }
+    // In a full test both suites are present. A strategy that failed to run in
+    // one of them still takes part in the ranking, but the missing suite counts
+    // as 0% so an incomplete strategy cannot outrank a fully tested one.
+    let combined = std.is_some() && dpi.is_some();
     let mut out: Vec<Score> = map
         .into_iter()
         .map(|(name, (std, dpi_v, has_std, has_dpi))| Score {
             name,
             t1: std * 100.0,
             t2: dpi_v * 100.0,
-            total: if has_std && has_dpi {
+            total: if combined {
                 (std + dpi_v) / 2.0 * 100.0
             } else {
                 (std + dpi_v) * 100.0
@@ -3615,6 +3619,8 @@ pub struct TestRun {
     pub strategies: Vec<RunStrategy>,
     pub tested: u32,
     pub total: u32,
+    pub http_counts: Option<(u32, u32)>,
+    pub dpi_counts: Option<(u32, u32)>,
 }
 
 #[derive(Clone)]
@@ -3922,8 +3928,11 @@ fn make_run(
         }
     }
     let mut strategies: Vec<RunStrategy> = map.into_values().collect();
+    // A combined run averages both suites; a strategy missing from one report
+    // counts the missing suite as 0%, matching scores_from_reports().
+    let combined = std.is_some() && dpi.is_some();
     for s in &mut strategies {
-        s.total = if s.has_t1 && s.has_t2 {
+        s.total = if combined {
             (s.t1 + s.t2) / 2.0
         } else if s.has_t1 {
             s.t1
@@ -3951,16 +3960,27 @@ fn make_run(
             }
         }
     }
-    let tested = std
-        .as_ref()
-        .map(|r| r.tested)
-        .unwrap_or(0)
-        .max(dpi.as_ref().map(|r| r.tested).unwrap_or(0));
+    // For a full run report how many strategies completed both suites instead
+    // of hiding a failed suite behind the larger count from the other one.
+    let tested = if let (Some(a), Some(b)) = (&std, &dpi) {
+        let dpi_names: HashSet<&str> = b.strategies.iter().map(|s| s.name.as_str()).collect();
+        a.strategies
+            .iter()
+            .filter(|s| dpi_names.contains(s.name.as_str()))
+            .count() as u32
+    } else {
+        std.as_ref()
+            .map(|r| r.tested)
+            .unwrap_or(0)
+            .max(dpi.as_ref().map(|r| r.tested).unwrap_or(0))
+    };
     let total = std
         .as_ref()
         .map(|r| r.total)
         .unwrap_or(0)
         .max(dpi.as_ref().map(|r| r.total).unwrap_or(0));
+    let http_counts = std.as_ref().map(|r| (r.tested, r.total));
+    let dpi_counts = dpi.as_ref().map(|r| (r.tested, r.total));
 
     TestRun {
         started,
@@ -3970,6 +3990,8 @@ fn make_run(
         strategies,
         tested,
         total,
+        http_counts,
+        dpi_counts,
     }
 }
 
@@ -5797,5 +5819,154 @@ mod tests {
         assert!(out.contains("Diagnostics output"), "output: {out}");
         assert!(out.contains("conflict_reply=Y"), "output: {out}");
         assert!(out.contains("cache_reply=N"), "output: {out}");
+    }
+
+    fn fake_report(
+        file: &str,
+        kind: &str,
+        epoch: i64,
+        tested: u32,
+        total: u32,
+        best: &str,
+        rows: &[(&str, f64)],
+    ) -> TestReport {
+        TestReport {
+            file: file.into(),
+            started: "2026-12-18 20:48:52".into(),
+            epoch,
+            kind: kind.into(),
+            tested,
+            total,
+            strategies: rows
+                .iter()
+                .map(|(name, frac)| ReportStrategy {
+                    name: (*name).into(),
+                    frac: *frac,
+                    detail: String::new(),
+                })
+                .collect(),
+            complete: true,
+            best: Some(best.into()),
+        }
+    }
+
+    #[test]
+    fn combined_scores_count_missing_suite_as_zero() {
+        let std = fake_report(
+            "s.txt",
+            "standard",
+            100,
+            23,
+            24,
+            "general (ALT11).bat",
+            &[
+                ("general (ALT14).bat", 1.0),
+                ("general (SIMPLE FAKE).bat", 1.0),
+            ],
+        );
+        let dpi = fake_report(
+            "d.txt",
+            "dpi",
+            200,
+            24,
+            24,
+            "general (ALT14).bat",
+            &[
+                ("general (ALT14).bat", 0.95),
+                ("general (SIMPLE FAKE).bat", 0.79),
+                ("general (ALT10).bat", 0.98),
+            ],
+        );
+        let scores = scores_from_reports(Some(&std), Some(&dpi));
+        assert_eq!(
+            scores.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            vec![
+                "general (ALT14).bat",
+                "general (SIMPLE FAKE).bat",
+                "general (ALT10).bat"
+            ]
+        );
+        let a14 = &scores[0];
+        assert!(a14.has_t1 && a14.has_t2);
+        assert!((a14.total - 97.5).abs() < 1e-9);
+        let a10 = &scores[2];
+        assert!(!a10.has_t1 && a10.has_t2);
+        assert!((a10.t2 - 98.0).abs() < 1e-9);
+        // Missing HTTP suite contributes 0%, so 98% DPI becomes 49% total.
+        assert!((a10.total - 49.0).abs() < 1e-9);
+        assert!((scores[1].total - 89.5).abs() < 1e-9);
+
+        // A single-suite run keeps using the only available share.
+        let dpi_only = scores_from_reports(None, Some(&dpi));
+        let only_a10 = dpi_only
+            .iter()
+            .find(|s| s.name == "general (ALT10).bat")
+            .unwrap();
+        assert!(!only_a10.has_t1 && only_a10.has_t2);
+        assert!((only_a10.total - 98.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn combined_run_counts_only_strategies_in_both_suites() {
+        let std = fake_report(
+            "s.txt",
+            "standard",
+            100,
+            23,
+            24,
+            "A",
+            &[("A", 1.0), ("B", 0.8)],
+        );
+        let dpi = fake_report(
+            "d.txt",
+            "dpi",
+            200,
+            24,
+            24,
+            "A",
+            &[("A", 0.9), ("B", 0.94), ("C", 0.98)],
+        );
+        let reports = vec![std, dpi];
+        let run = make_run(RunKind::All, Some(0), Some(1), false, &reports);
+        assert_eq!(run.tested, 2);
+        assert_eq!(run.total, 24);
+        assert_eq!(run.http_counts, Some((23, 24)));
+        assert_eq!(run.dpi_counts, Some((24, 24)));
+        assert_eq!(
+            run.strategies
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["A", "B", "C"]
+        );
+        let c = run.strategies.iter().find(|s| s.name == "C").unwrap();
+        assert!(!c.has_t1 && c.has_t2);
+        assert!((c.total - 49.0).abs() < 1e-9);
+        // The history block and the result dialog/notification agree.
+        let scores = scores_from_reports(Some(&reports[0]), Some(&reports[1]));
+        assert_eq!(scores[0].name, run.strategies[0].name);
+        let c_score = scores.iter().find(|s| s.name == "C").unwrap();
+        assert!((c_score.total - c.total).abs() < 1e-9);
+    }
+
+    #[test]
+    fn single_suite_run_keeps_counts_and_share() {
+        let dpi = fake_report(
+            "d.txt",
+            "dpi",
+            200,
+            24,
+            24,
+            "A",
+            &[("A", 0.9), ("B", 0.8)],
+        );
+        let reports = vec![dpi];
+        let run = make_run(RunKind::Dpi, None, Some(0), false, &reports);
+        assert_eq!(run.tested, 24);
+        assert_eq!(run.total, 24);
+        assert_eq!(run.http_counts, None);
+        assert_eq!(run.dpi_counts, Some((24, 24)));
+        assert!((run.strategies[0].total - 90.0).abs() < 1e-9);
+        assert!((run.strategies[1].total - 80.0).abs() < 1e-9);
     }
 }

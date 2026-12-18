@@ -5218,8 +5218,8 @@ impl App {
                 }
                 sb.push('\n');
                 sb.push_str(self.l(
-                    "Тест завершён. Лучшая стратегия — с наибольшим суммарным результатом; она показана первой.",
-                    "The test is complete. The best strategy is the one with the highest combined score; it is shown first.",
+                    "Тест завершён. Лучшая стратегия — с наибольшим суммарным результатом; она показана первой. В общем тесте, если стратегия не запустилась в одном из наборов, доля этого набора учитывается как 0%.",
+                    "The test is complete. The best strategy is the one with the highest combined score; it is shown first. In a full test, if a strategy failed to run in one of the suites, that suite's share counts as 0%.",
                 ));
                 if restored {
                     sb.push_str("\n\n");
@@ -15799,8 +15799,8 @@ impl App {
         let b_stop = self.lv("Остановить тест", "Stop test");
         let t_results = self.lv("Результаты тестов", "Test results");
         let results_hint = self.lv(
-            "«Объединено по времени» — файлы HTTP- и DPI-тестов не связаны журналом приложения (например, тест запускали вне программы). Они объединены по близкому времени старта и совпадению набора стратегий. HTTP/DPI — доля успешных проверок, «Итог» — среднее по двум тестам, если выполнены оба.",
-            "«Merged by time» means the HTTP and DPI files are not linked by the app journal (for example, the test was started outside the app). They are combined by close start time and a matching strategy set. HTTP/DPI is the share of successful checks; Total is the average of both tests when both were run.",
+            "«Объединено по времени» — файлы HTTP- и DPI-тестов не связаны журналом приложения (например, тест запускали вне программы). Они объединены по близкому времени старта и совпадению набора стратегий. HTTP/DPI — доля успешных проверок; «Итог» — среднее по двум тестам (для одиночного теста — его доля); если стратегия не запустилась в одном из тестов общего прогона, доля этого теста считается нулевой.",
+            "«Merged by time» means the HTTP and DPI files are not linked by the app journal (for example, the test was started outside the app). They are combined by close start time and a matching strategy set. HTTP/DPI is the share of successful checks; Total is the average of both tests (or the only test's share for a single-suite test); if a strategy failed to run in one of the full-test suites, that suite's share counts as 0%.",
         );
         let b_open_results = self.lv("Открыть папку", "Open folder");
         let b_clear_results = self.lv("Очистить", "Clear");
@@ -15894,9 +15894,16 @@ impl App {
                     .first()
                     .map(|s| s.name.clone())
                     .unwrap_or_else(|| "—".to_string());
+                let suites = match (run.http_counts, run.dpi_counts) {
+                    (Some((ht, htotal)), Some((dt, dtotal))) => format!(
+                        "\nHTTP: {} {} {} · DPI: {} {} {}",
+                        ht, of_label, htotal, dt, of_label, dtotal
+                    ),
+                    _ => String::new(),
+                };
                 run_tips.push(format!(
-                    "{}\n{}{}\n{}: {}",
-                    run.started, kind, counts, best_label, best
+                    "{}\n{}{}{}\n{}: {}",
+                    run.started, kind, counts, suites, best_label, best
                 ));
                 lines.push((
                     format!("{} · {}{}{}", run.started, kind, counts, merged),

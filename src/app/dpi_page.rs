@@ -636,36 +636,30 @@ impl App {
             .trim()
             .replace(',', ".")
             .parse::<f32>();
-        let mut ok = true;
+        let mut errors: Vec<String> = Vec::new();
         let native_engine = self.settings.dpi_engine == "native";
         let mut new_ct = self.settings.dpi_connect_timeout;
         let mut new_rt = self.settings.dpi_read_timeout;
         if native_engine {
             match ct {
                 Ok(v) if (1.0..=60.0).contains(&v) => new_ct = v,
-                _ => {
-                    ok = false;
-                    self.notify(
-                        NoticeKind::Warning,
-                        self.lv(
-                            "Таймаут подключения должен быть числом от 1 до 60 секунд.",
-                            "Connect timeout must be a number from 1 to 60 seconds.",
-                        ),
-                    );
-                }
+                _ => errors.push(
+                    self.lv(
+                        "Таймаут подключения должен быть числом от 1 до 60 секунд.",
+                        "Connect timeout must be a number from 1 to 60 seconds.",
+                    )
+                    .to_string(),
+                ),
             }
             match rt {
                 Ok(v) if (1.0..=60.0).contains(&v) => new_rt = v,
-                _ => {
-                    ok = false;
-                    self.notify(
-                        NoticeKind::Warning,
-                        self.lv(
-                            "Таймаут чтения должен быть числом от 1 до 60 секунд.",
-                            "Read timeout must be a number from 1 to 60 seconds.",
-                        ),
-                    );
-                }
+                _ => errors.push(
+                    self.lv(
+                        "Таймаут чтения должен быть числом от 1 до 60 секунд.",
+                        "Read timeout must be a number from 1 to 60 seconds.",
+                    )
+                    .to_string(),
+                ),
             }
         }
         let proxy_s = self.dpi_proxy_edit.trim().to_string();
@@ -674,18 +668,19 @@ impl App {
                 .iter()
                 .any(|p| proxy_s.to_ascii_lowercase().starts_with(p))
         {
-            ok = false;
-            self.notify(
-                NoticeKind::Warning,
+            errors.push(
                 self.lv(
                     "Прокси должен начинаться с http://, https:// или socks5://.",
                     "Proxy must start with http://, https:// or socks5://.",
-                ),
+                )
+                .to_string(),
             );
         }
-        if !ok {
+        if !errors.is_empty() {
+            self.dpi_settings_error = Some(errors.join("\n"));
             return false;
         }
+        self.dpi_settings_error = None;
         if native_engine {
             self.settings.dpi_connect_timeout = new_ct;
             self.settings.dpi_read_timeout = new_rt;
@@ -742,6 +737,7 @@ impl App {
             return;
         }
         if !self.dpi_apply_settings_form(false) {
+            self.request_nav_scroll("dpi_settings");
             return;
         }
         self.save_settings();
@@ -1706,6 +1702,7 @@ impl App {
         let mut verbose = self.settings.dpi_verbose;
         let mut advanced_open = self.dpi_advanced_open;
         let mut save_clicked = false;
+        let settings_error_text = self.dpi_settings_error.clone();
         draw_card(ui, &p, |ui| {
             draw_card_title(ui, &p, &self.lv("Основные настройки", "Basic settings"));
             ui.add_enabled_ui(!running && !busy, |ui| {
@@ -1805,6 +1802,17 @@ impl App {
                     ))
                     .size(TEXT_MUTED)
                     .color(p.warning),
+                );
+            }
+            if let Some(err) = &settings_error_text {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(err.as_str())
+                            .size(TEXT_MUTED)
+                            .color(p.error),
+                    )
+                    .wrap(),
                 );
             }
         });
@@ -2974,9 +2982,12 @@ impl App {
                 if dpi_update_mode != "off" {
                     draw_separator(ui, &p, 14.0, 14.0);
                     ui.label(
-                        RichText::new(self.lv("Периодичность проверки", "Check interval"))
-                            .font(font_semi(TEXT_CARD))
-                            .color(p.text),
+                        RichText::new(self.lv(
+                            "Расписание проверки обновлений",
+                            "Update check schedule",
+                        ))
+                        .font(font_semi(TEXT_CARD))
+                        .color(p.text),
                     );
                     ui.add_space(8.0);
                     egui::ComboBox::from_id_salt("dpi_update_schedule")
@@ -3001,22 +3012,19 @@ impl App {
                         });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        let _ = draw_check(
+                        let _ = draw_toggle(
                             ui,
                             &p,
                             &mut dpi_update_startup,
-                            &self.lv("Проверять при запуске", "Check on startup"),
+                            &self.lv(
+                                "Проверять обновления при запуске",
+                                "Check for updates at startup",
+                            ),
                         );
                     });
                     ui.add_space(6.0);
-                    draw_muted(
-                        ui,
-                        &p,
-                        self.lv(
-                            &format!("Следующая проверка: {next_text}"),
-                            &format!("Next check: {next_text}"),
-                        ),
-                    );
+                    let next_label = self.lv("Следующая проверка:", "Next check:");
+                    draw_kv(ui, &p, &next_label, &next_text, None, None, None);
                 }
                 draw_separator(ui, &p, 14.0, 14.0);
                 ui.horizontal(|ui| {

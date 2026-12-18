@@ -22,6 +22,11 @@ pub(super) struct Palette {
     pub(super) text_on_accent: Color32,
     pub(super) accent: Color32,
     pub(super) accent_hover: Color32,
+    /// Solid accent used behind white text (primary buttons, selected chips).
+    /// Kept separate from `accent` so dark theme keeps AA contrast for text
+    /// while bright accent remains readable as a link/icon color on dark.
+    pub(super) accent_solid: Color32,
+    pub(super) accent_solid_hover: Color32,
     pub(super) accent_soft: Color32,
     pub(super) success: Color32,
     pub(super) warning: Color32,
@@ -48,6 +53,8 @@ impl Palette {
                 text_on_accent: c(0xFF, 0xFF, 0xFF),
                 accent: c(0x7B, 0x8C, 0xFF),
                 accent_hover: c(0x93, 0xA0, 0xFF),
+                accent_solid: c(0x4C, 0x5A, 0xE0),
+                accent_solid_hover: c(0x56, 0x64, 0xE6),
                 accent_soft: c(0x2E, 0x33, 0x52),
                 success: c(0x66, 0xBB, 0x6A),
                 warning: c(0xFF, 0xB7, 0x4D),
@@ -67,6 +74,8 @@ impl Palette {
                 text_on_accent: c(0xFF, 0xFF, 0xFF),
                 accent: c(0x58, 0x65, 0xF2),
                 accent_hover: c(0x47, 0x52, 0xC4),
+                accent_solid: c(0x58, 0x65, 0xF2),
+                accent_solid_hover: c(0x47, 0x52, 0xC4),
                 accent_soft: c(0xEC, 0xEE, 0xFE),
                 success: c(0x2E, 0x7D, 0x32),
                 warning: c(0xB4, 0x53, 0x09),

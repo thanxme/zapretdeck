@@ -571,6 +571,7 @@ impl App {
             }
             Action::TgProxyStart => {
                 if !self.tgproxy_save_form(false) {
+                    self.request_nav_scroll("tgproxy_settings");
                     return;
                 }
                 if self.settings.tgproxy_engine == "native" {
@@ -618,6 +619,7 @@ impl App {
             }
             Action::TgProxyRestart => {
                 if !self.tgproxy_save_form(false) {
+                    self.request_nav_scroll("tgproxy_settings");
                     return;
                 }
                 if self.settings.tgproxy_engine == "native" {
@@ -1185,6 +1187,23 @@ impl App {
     pub(super) fn run_modal_cmd(&mut self, cmd: ModalCmd) {
         match cmd {
             ModalCmd::Close => {}
+            ModalCmd::SaveListsAndLeave(tab) => {
+                self.save_all_dirty_lists();
+                if !self.has_unsaved_lists() {
+                    self.tab = tab;
+                }
+            }
+            ModalCmd::SaveListsAndExit => {
+                self.save_all_dirty_lists();
+                if !self.has_unsaved_lists() {
+                    if self.pending_plan.is_some() {
+                        self.force_apply_requested = true;
+                    } else {
+                        self.quitting = true;
+                        self.save_settings();
+                    }
+                }
+            }
             ModalCmd::LeaveLists(tab) => {
                 // The user confirmed leaving without saving: drop local edits
                 // so returning to the tab shows the saved files again.

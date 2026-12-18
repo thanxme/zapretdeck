@@ -52,7 +52,7 @@ pub(super) fn nav_sub_item_icon(
         font_reg(MENU_SUB)
     };
     let color = if selected {
-        p.accent
+        p.accent_hover
     } else {
         p.text_secondary
     };
@@ -153,7 +153,7 @@ pub(super) fn nav_item_icon(
     } else {
         font_reg(MENU_SECTION)
     };
-    let color = if selected { p.accent } else { p.text };
+    let color = if selected { p.accent_hover } else { p.text };
     ui.painter().text(
         egui::pos2(inset.left() + 12.0, inset.center().y),
         egui::Align2::LEFT_CENTER,
@@ -204,24 +204,24 @@ pub(super) fn section_icon(key: &str) -> Option<&'static str> {
         "lists_exclude" => "\u{E72E}",    // Lock
         "lists_ip_exclude" => "\u{E839}", // Ethernet
         // zapret settings
-        "zapret_settings_log" => "\u{E8A5}",       // Document
+        "zapret_settings_log" => "\u{E81C}",       // History (journal)
         "zapret_settings_updates" => "\u{E895}",   // Sync
         "zapret_settings_integrity" => "\u{E72E}", // Lock
         "zapret_settings_hide" => "\u{E890}",      // View
-        "zapret_settings_location" => "\u{E8B7}",  // Folder
+        "zapret_settings_location" => "\u{E838}",  // FolderOpen
         // Telegram proxy
         "tgproxy_connection" => "\u{E71B}",  // Link
         "tgproxy_settings" => "\u{E713}",    // Settings
-        "tgproxy_log" => "\u{E8A5}",         // Document
+        "tgproxy_log" => "\u{E81C}",         // History (journal)
         "tgproxy_integrity" => "\u{E896}",   // Download
         "dpi_run" => "\u{E721}",             // Search
         "dpi_settings" => "\u{E713}",        // Settings
-        "dpi_log" => "\u{E8A5}",             // Document
+        "dpi_log" => "\u{E81C}",             // History (journal)
         "dpi_module" => "\u{E896}",          // Download
         // App settings
         "app_settings_launch" => "\u{E7E8}",    // PowerButton
         "app_settings_interface" => "\u{E790}", // Color
-        "app_settings_log" => "\u{E8A5}",       // Document
+        "app_settings_log" => "\u{E81C}",       // History (journal)
         "app_settings_update" => "\u{E895}",    // Sync
         "app_settings_reset" => "\u{E74D}",     // Delete
         _ => return None,
@@ -274,7 +274,7 @@ pub(super) fn rail_button(
         );
     }
     let color = if selected {
-        p.accent
+        p.accent_hover
     } else if resp.hovered() {
         p.text
     } else {

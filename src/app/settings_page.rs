@@ -138,7 +138,7 @@ impl App {
         let t_log_zapret = self.lv("Журнал zapret", "zapret log");
         let t_log_app = self.lv("Журнал приложения", "Application log");
         let t_reset = self.lv("Сброс и удаление данных", "Reset and data removal");
-        let b_open_folder = self.lv("Открыть каталог zapret", "Open zapret folder");
+        let b_open_folder = self.lv("Открыть папку zapret", "Open zapret folder");
         let location_note = self.lv(
             "Папка, в которой zapret установлен и используется ZapretDeck. Здесь находятся стратегии, списки, служебные скрипты и файлы приложения.",
             "The folder where zapret is installed and used by ZapretDeck. It contains strategies, lists, helper scripts and application files.",
@@ -492,8 +492,10 @@ impl App {
                 let t_mgr_current = self.lv("Текущая версия", "Current version");
                 let t_mgr_status = self.lv("Состояние", "Status");
                 let t_mgr_mode = self.lv("Режим обновлений", "Update mode");
-                let t_mgr_sched = self.lv("Периодичность проверки", "Check interval");
-                let t_mgr_startup = self.lv("Проверять при запуске", "Check at startup");
+                let t_mgr_sched =
+                    self.lv("Расписание проверки обновлений", "Update check schedule");
+                let t_mgr_startup = self
+                    .lv("Проверять обновления при запуске", "Check for updates at startup");
                 let t_mgr_backup = self.lv(
                     "Создавать резервную копию перед обновлением",
                     "Create a backup before updating",
@@ -612,7 +614,6 @@ impl App {
                 } else {
                     b_mgr_install_download.clone()
                 };
-                let mgr_has_backups = !update::list_manager_backups().is_empty();
                 let mgr_busy_state = matches!(
                     mgr_state,
                     ManagerUpdateState::Checking
@@ -669,38 +670,36 @@ impl App {
                         draw_muted(ui, &p, &mgr_notes);
                     }
                     draw_separator(ui, &p, 14.0, 14.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(t_mgr_mode.as_str())
-                                .font(font_semi(TEXT_CARD))
-                                .color(p.text),
-                        );
-                        ui.add_space(12.0);
-                        egui::ComboBox::from_id_salt("manager_update_mode")
-                            .width(240.0)
-                            .selected_text(match mgr_update_mode.as_str() {
-                                "auto" => mode_auto.clone(),
-                                "notify" => mode_notify.clone(),
-                                _ => mode_off.clone(),
-                            })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut mgr_update_mode,
-                                    "off".into(),
-                                    mode_off.clone(),
-                                );
-                                ui.selectable_value(
-                                    &mut mgr_update_mode,
-                                    "notify".into(),
-                                    mode_notify.clone(),
-                                );
-                                ui.selectable_value(
-                                    &mut mgr_update_mode,
-                                    "auto".into(),
-                                    mode_auto.clone(),
-                                );
-                            });
-                    });
+                    ui.label(
+                        RichText::new(t_mgr_mode.as_str())
+                            .font(font_semi(TEXT_CARD))
+                            .color(p.text),
+                    );
+                    ui.add_space(10.0);
+                    egui::ComboBox::from_id_salt("manager_update_mode")
+                        .width(260.0)
+                        .selected_text(match mgr_update_mode.as_str() {
+                            "auto" => mode_auto.clone(),
+                            "notify" => mode_notify.clone(),
+                            _ => mode_off.clone(),
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut mgr_update_mode,
+                                "off".into(),
+                                mode_off.clone(),
+                            );
+                            ui.selectable_value(
+                                &mut mgr_update_mode,
+                                "notify".into(),
+                                mode_notify.clone(),
+                            );
+                            ui.selectable_value(
+                                &mut mgr_update_mode,
+                                "auto".into(),
+                                mode_auto.clone(),
+                            );
+                        });
                     ui.add_space(6.0);
                     draw_muted(ui, &p, &mgr_mode_hint);
                     if mgr_update_mode != "off" {
@@ -744,7 +743,7 @@ impl App {
                                 );
                             });
                         ui.add_space(6.0);
-                        let _ = draw_check(ui, &p, &mut mgr_update_startup, &t_mgr_startup);
+                        let _ = draw_toggle(ui, &p, &mut mgr_update_startup, &t_mgr_startup);
                     }
                     draw_separator(ui, &p, 14.0, 14.0);
                     let _ = draw_toggle(ui, &p, &mut mgr_create_backup, &t_mgr_backup);
@@ -783,8 +782,17 @@ impl App {
                         ),
                     );
                     draw_separator(ui, &p, 14.0, 14.0);
+                    let w_col = ((ui.available_width() - 20.0) / 3.0).max(80.0);
                     ui.horizontal_wrapped(|ui| {
-                        if draw_btn(ui, &p, &b_mgr_check, BtnKind::Normal, mgr_can_check) {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        if draw_btn_w(
+                            ui,
+                            &p,
+                            &b_mgr_check,
+                            BtnKind::Normal,
+                            w_col,
+                            mgr_can_check,
+                        ) {
                             action = Some(Action::ManagerCheck);
                         }
                         if self.manager_remote.is_some()
@@ -793,29 +801,35 @@ impl App {
                                 ManagerUpdateState::Available | ManagerUpdateState::Ready
                             )
                         {
-                            ui.add_space(10.0);
-                            if draw_btn(
+                            if draw_btn_w(
                                 ui,
                                 &p,
                                 &mgr_install_label,
                                 BtnKind::Primary,
+                                w_col,
                                 mgr_can_install,
                             ) {
                                 action = Some(Action::ManagerInstall);
                             }
                         }
-                        ui.add_space(10.0);
-                        if draw_btn(
+                        if draw_btn_w(
                             ui,
                             &p,
                             &b_mgr_restore,
                             BtnKind::Normal,
-                            mgr_has_backups && !mgr_busy_state && !self.busy,
+                            w_col,
+                            !mgr_busy_state && !self.busy,
                         ) {
                             action = Some(Action::ManagerRestoreBackup);
                         }
-                        ui.add_space(10.0);
-                        if draw_btn(ui, &p, &b_mgr_history, BtnKind::Normal, true) {
+                        if draw_btn_w(
+                            ui,
+                            &p,
+                            &b_mgr_history,
+                            BtnKind::Normal,
+                            w_col,
+                            true,
+                        ) {
                             action = Some(Action::ManagerHistory);
                         }
                     });
@@ -930,7 +944,7 @@ impl App {
                         draw_muted(ui, &p, &sched_hint);
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            let _ = draw_check(
+                            let _ = draw_toggle(
                                 ui,
                                 &p,
                                 &mut update_startup,

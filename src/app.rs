@@ -646,6 +646,10 @@ enum ModalCmd {
     TgProxyRemoveConfirm,
     TgProxyImportConfig(PathBuf),
     TgProxyStopExternalConfirm,
+    /// Save all edited lists, then switch to the target tab.
+    SaveListsAndLeave(Tab),
+    /// Save all edited lists, then close the app.
+    SaveListsAndExit,
     /// Confirmed leaving the Lists tab without saving; carries the target tab.
     LeaveLists(Tab),
     /// Confirmed closing the app without saving unsaved list edits.
@@ -1848,6 +1852,9 @@ pub struct App {
     tg_last_poll: Option<Instant>,
     tg_notified_version: Option<String>,
     tg_config_error: bool,
+    // Inline validation errors for the Telegram proxy settings form.
+    tg_basic_error: Option<String>,
+    tg_advanced_error: Option<String>,
     tg_import_candidate: Option<PathBuf>,
     tg_failed_version: Option<String>,
     tg_advanced_open: bool,
@@ -1900,6 +1907,7 @@ pub struct App {
     dpi_connect_timeout_edit: String,
     dpi_read_timeout_edit: String,
     dpi_proxy_edit: String,
+    dpi_settings_error: Option<String>,
     dpi_run_tests: Vec<u8>,
     dpi_total_weight: f32,
     dpi_completed_weight: f32,
@@ -2247,6 +2255,8 @@ impl App {
             tg_last_poll: None,
             tg_notified_version: None,
             tg_config_error: false,
+            tg_basic_error: None,
+            tg_advanced_error: None,
             tg_import_candidate: None,
             tg_failed_version: None,
             tg_advanced_open: false,
@@ -2294,6 +2304,7 @@ impl App {
             dpi_connect_timeout_edit,
             dpi_read_timeout_edit,
             dpi_proxy_edit,
+            dpi_settings_error: None,
             dpi_run_tests: Vec::new(),
             dpi_total_weight: 1.0,
             dpi_completed_weight: 0.0,
@@ -3342,12 +3353,14 @@ impl App {
         let to_tray = self.lv("Свернуть в трей", "Minimize to tray");
         let exit = self.lv("Закрыть приложение", "Close app");
         self.modal_check = None;
+        let cancel = self.lv("Отмена", "Cancel");
         self.modal = Some(Modal {
             title,
             body,
             cmds: vec![
                 (to_tray, ModalCmd::CloseToTray),
                 (exit, ModalCmd::ExitApp),
+                (cancel, ModalCmd::Close),
             ],
         });
     }

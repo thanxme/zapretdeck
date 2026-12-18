@@ -35,6 +35,10 @@ impl App {
                 .to_string(),
             cmds: vec![
                 (
+                    self.lv("Сохранить и перейти", "Save and continue").to_string(),
+                    ModalCmd::SaveListsAndLeave(target),
+                ),
+                (
                     self.lv("Покинуть без сохранения", "Leave without saving")
                         .to_string(),
                     ModalCmd::LeaveLists(target),
@@ -58,6 +62,10 @@ impl App {
                 )
                 .to_string(),
             cmds: vec![
+                (
+                    self.lv("Сохранить и выйти", "Save and exit").to_string(),
+                    ModalCmd::SaveListsAndExit,
+                ),
                 (
                     self.lv("Закрыть без сохранения", "Close without saving")
                         .to_string(),
@@ -432,7 +440,6 @@ impl App {
         let mut keep_req: Option<usize> = None;
         let mut save_all_clicked = false;
         let mut restart_clicked = false;
-        let mut dismiss_banner = false;
         let mut open_folder = false;
 
         let intro = self.lv(
@@ -452,21 +459,15 @@ impl App {
         let b_restart = self.lv("Перезапустить обход", "Restart bypass");
         let b_expand = self.lv("Развернуть", "Expand");
         let b_collapse = self.lv("Свернуть", "Collapse");
-        let b_dismiss = self.lv("Скрыть", "Dismiss");
         let b_retry_load = self.lv("Загрузить с диска", "Load from disk");
         let restart_disabled_tip = self.lv(
             "Дождитесь завершения текущей операции.",
             "Wait for the current operation to finish.",
         );
         let edited_badge = self.lv("изменён", "unsaved");
-        let saved_title = self.lv("Списки сохранены", "Lists saved");
         let saved_restart_text = self.lv(
             "Чтобы изменения вступили в силу, перезапустите обход.",
             "Restart the bypass for the changes to take effect.",
-        );
-        let saved_next_text = self.lv(
-            "Изменения вступят в силу при следующем запуске обхода.",
-            "The changes will take effect the next time the bypass starts.",
         );
         let conflict_text = self.lv(
             "Файл изменён вне приложения. Ваши правки не сохранены — загрузите версию с диска или оставьте свои изменения.",
@@ -523,57 +524,6 @@ impl App {
             }
         });
 
-        if self.lists_restart_needed {
-            ui.add_space(12.0);
-            let banner_color = if bypass_running { p.warning } else { p.accent };
-            let restart_enabled = env_ok && !busy;
-            egui::Frame::none()
-                .fill(p.surface)
-                .stroke(Stroke::new(1.2_f32, banner_color))
-                .rounding(Rounding::same(10.0))
-                .inner_margin(Margin::same(16.0))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new(saved_title.as_str())
-                            .font(font_semi(TEXT_CARD))
-                            .color(banner_color),
-                    );
-                    ui.add_space(4.0);
-                    draw_muted(
-                        ui,
-                        &p,
-                        if bypass_running {
-                            saved_restart_text.as_str()
-                        } else {
-                            saved_next_text.as_str()
-                        },
-                    );
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if bypass_running {
-                            let resp = draw_button(
-                                ui,
-                                &p,
-                                &b_restart,
-                                BtnKind::Primary,
-                                None,
-                                restart_enabled,
-                                BtnAlign::Center,
-                            );
-                            if resp.clicked() {
-                                restart_clicked = true;
-                            } else if !restart_enabled {
-                                let _ = resp.on_hover_text(restart_disabled_tip.as_str());
-                            }
-                            ui.add_space(8.0);
-                        }
-                        if draw_btn(ui, &p, &b_dismiss, BtnKind::Normal, true) {
-                            dismiss_banner = true;
-                        }
-                    });
-                });
-        }
 
         for (i, st) in edits.iter_mut().enumerate() {
             let (anchor, title, desc, editor_hint) = match st.kind {
@@ -984,12 +934,6 @@ impl App {
                 "Restarting the bypass to apply the lists.",
             );
             self.notify(NoticeKind::Info, msg.to_string());
-        }
-        if dismiss_banner {
-            self.lists_restart_needed = false;
-            for st in &mut self.list_edits {
-                st.restart_pending = false;
-            }
         }
         if open_folder {
             let dir = self.env.lists();

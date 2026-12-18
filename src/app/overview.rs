@@ -830,8 +830,8 @@ impl App {
         self.nav_anchors.clear();
         self.nav_anchor(ui, "overview_status");
 
-        ui.columns(2, |cols| {
-            let (_r, status_h) = draw_card_tall(&mut cols[0], &p, 0.0, |ui| {
+        let mut draw_status = |ui: &mut egui::Ui| -> f32 {
+            let (_r, status_h) = draw_card_tall(ui, &p, 0.0, |ui| {
                 draw_card_title(ui, &p, &t_status);
                 draw_kv(ui, &p, &l_bypass, &bypass_txt, Some(bypass_dot), None, None);
                 ui.add_space(6.0);
@@ -865,13 +865,17 @@ impl App {
                     action = Some(Action::FileCheck);
                 }
             });
-            draw_card_tall(&mut cols[1], &p, status_h, |ui| {
+            status_h
+        };
+        let has_youtube_ws = self.profile.has_youtube_ws;
+        let draw_settings = |ui: &mut egui::Ui, height: f32| {
+            draw_card_tall(ui, &p, height, |ui| {
                 draw_card_title(ui, &p, &t_settings);
                 draw_kv(ui, &p, &l_game, &game, None, None, None);
                 ui.add_space(6.0);
                 draw_kv(ui, &p, &l_ipset, &ipset_now, None, None, None);
                 ui.add_space(6.0);
-                if self.profile.has_youtube_ws {
+                if has_youtube_ws {
                     draw_kv(ui, &p, &l_youtube, &youtube_now, None, None, None);
                     ui.add_space(6.0);
                 }
@@ -881,7 +885,17 @@ impl App {
                 ui.add_space(6.0);
                 draw_kv(ui, &p, &l_auto_update, &auto_update_now, None, None, None);
             });
-        });
+        };
+        if ui.available_width() >= 760.0 {
+            ui.columns(2, |cols| {
+                let status_h = draw_status(&mut cols[0]);
+                draw_settings(&mut cols[1], status_h);
+            });
+        } else {
+            draw_status(ui);
+            ui.add_space(12.0);
+            draw_settings(ui, 0.0);
+        }
 
         if integrity_needs_attention {
             ui.add_space(12.0);

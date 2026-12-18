@@ -157,7 +157,8 @@ impl eframe::App for App {
         self.try_apply_pending(ctx, false);
         self.handle_resize(ctx);
 
-        let bg = Palette::for_theme(&self.settings.theme).bg;
+        let palette = Palette::for_theme(&self.settings.theme);
+        let bg = palette.bg;
         let tab = self.tab;
         if tab != self.last_tab {
             self.last_tab = tab;
@@ -309,6 +310,7 @@ impl eframe::App for App {
                     // The scroll bar lives at the very edge of the window; the
                     // page margin sits inside the scroll area so all tabs share
                     // the same bar position.
+                    style_floating_scroll(ui, &palette);
                     let mut page_area = egui::ScrollArea::vertical()
                     .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                         .id_salt(("page_scroll", tab as u8))
@@ -352,7 +354,7 @@ impl eframe::App for App {
                             self.nav_anchors.iter().find(|(k, _)| *k == key)
                         {
                             let target = (page_scroll.state.offset.y
-                                + (*y - (page_scroll.inner_rect.top() + 14.0)))
+                                + (*y - page_scroll.inner_rect.top()))
                                 .clamp(0.0, max_offset);
                             self.nav_pending_offset = Some(target);
                             self.nav_active = key;

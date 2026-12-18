@@ -269,7 +269,7 @@ impl App {
         if let Some(key) = self.nav_scroll_pending_key.take() {
             if let Some((_, y)) = self.nav_anchors.iter().find(|(k, _)| *k == key) {
                 let target = (scroll.state.offset.y
-                    + (*y - (scroll.inner_rect.top() + 14.0)))
+                    + (*y - scroll.inner_rect.top()))
                     .clamp(0.0, max_offset);
                 self.nav_pending_offset = Some(target);
                 self.nav_active = key;

@@ -73,9 +73,9 @@ pub(super) fn draw_button_impl(
     let fill = match kind {
         BtnKind::Primary => {
             if hovered {
-                p.accent_hover
+                p.accent_solid_hover
             } else {
-                p.accent
+                p.accent_solid
             }
         }
         BtnKind::Danger => {
@@ -381,6 +381,34 @@ pub(super) fn draw_radio(ui: &mut egui::Ui, p: &Palette, selected: bool, label: 
 }
 
 // ===================== Scrollbars, tooltips and log formatting =====================
+
+/// Subtle floating scrollbar used by pages, navigation, help and dialogs.
+/// Keeps scrollbars consistent across the app instead of falling back to the
+/// heavy default overlay bar.
+pub(super) fn style_floating_scroll(ui: &mut egui::Ui, p: &Palette) {
+    let vis = ui.visuals_mut();
+    vis.widgets.inactive.bg_fill = p.border;
+    vis.widgets.hovered.bg_fill = p.text_secondary;
+    vis.widgets.active.bg_fill = p.accent_solid;
+    vis.widgets.inactive.rounding = Rounding::same(4.0);
+    vis.widgets.hovered.rounding = Rounding::same(4.0);
+    vis.widgets.active.rounding = Rounding::same(4.0);
+    let scroll = &mut ui.style_mut().spacing.scroll;
+    scroll.floating = true;
+    scroll.foreground_color = false;
+    scroll.bar_width = 7.0;
+    scroll.floating_width = 7.0;
+    scroll.bar_inner_margin = 2.0;
+    scroll.bar_outer_margin = 2.0;
+    scroll.handle_min_length = 28.0;
+    scroll.floating_allocated_width = 0.0;
+    scroll.dormant_background_opacity = 0.0;
+    scroll.active_background_opacity = 0.0;
+    scroll.interact_background_opacity = 0.0;
+    scroll.dormant_handle_opacity = 0.75;
+    scroll.active_handle_opacity = 1.0;
+    scroll.interact_handle_opacity = 1.0;
+}
 
 /// Styles the next ScrollArea as a wider solid scrollbar that fits into the
 /// log's narrow right-hand column: 10 px bar with 3 px padding on both sides.
@@ -1143,6 +1171,7 @@ pub(super) fn draw_help_article(
     height: f32,
     drag_scroll: bool,
 ) {
+    style_floating_scroll(ui, p);
     egui::ScrollArea::vertical()
         .drag_to_scroll(drag_scroll)
         .id_salt(("help_article_scroll", topic.id))

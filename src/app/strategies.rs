@@ -89,6 +89,24 @@ impl App {
             .cloned()
             .collect();
         let current = self.selected.clone().unwrap_or_default();
+        let selection_hidden = self.selected.as_ref().map_or(false, |sel| {
+            !list.iter().any(|n| n.eq_ignore_ascii_case(sel))
+        });
+        if selection_hidden {
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(self.lv(
+                        "Выбранная стратегия скрыта фильтром — выберите стратегию из списка.",
+                        "The selected strategy is hidden by the filter — pick one from the list.",
+                    ))
+                    .size(TEXT_MUTED)
+                    .color(p.warning),
+                )
+                .wrap(),
+            );
+        }
+        let mut clear_search = false;
         let mut new_selected: Option<String> = None;
         let running_strategy = if self.status.winws || self.status.service == "running" {
             match_running_strategy(&self.strategies, self.status.strategy.as_deref())
@@ -106,6 +124,40 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                if list.is_empty() {
+                    ui.add_space(28.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new(self.lv(
+                                "По запросу ничего не найдено",
+                                "No matching strategies",
+                            ))
+                            .font(font_semi(TEXT_CARD))
+                            .color(p.text),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(self.lv(
+                                "Измените запрос или очистите поиск.",
+                                "Change the query or clear the search.",
+                            ))
+                            .size(TEXT_MUTED)
+                            .color(p.text_secondary),
+                        );
+                        if !self.search.trim().is_empty() {
+                            ui.add_space(10.0);
+                            if draw_btn(
+                                ui,
+                                &p,
+                                &self.lv("Очистить поиск", "Clear search"),
+                                BtnKind::Normal,
+                                true,
+                            ) {
+                                clear_search = true;
+                            }
+                        }
+                    });
+                }
                 for name in &list {
                     let selected = name.eq_ignore_ascii_case(&current);
                     let is_running = running_strategy
@@ -167,12 +219,18 @@ impl App {
                 }
             });
         self.scroll_strategy_to_selected = false;
+        if clear_search {
+            self.search.clear();
+        }
         if let Some(s) = new_selected {
             self.selected = Some(s);
         }
+        let selection_visible = self.selected.as_ref().map_or(false, |sel| {
+            list.iter().any(|n| n.eq_ignore_ascii_case(sel))
+        });
 
         ui.add_space(14.0);
-        let has = self.selected.is_some();
+        let has = self.selected.is_some() && selection_visible;
         let service_installed = self.status.service != "not_installed";
         let service_running = self.status.service == "running";
         // A service bypass and a manually started strategy are mutually
@@ -183,16 +241,105 @@ impl App {
         let run_enabled = has && !self.busy && !service_running;
         let install_enabled = has && !self.busy && !service_installed && !manual_running;
         let stop_enabled = !self.busy && (manual_running || service_installed);
+        let tip_select = if self.selected.is_some() && selection_hidden {
+            self.lv(
+                "Выбранная стратегия скрыта фильтром — выберите видимую.",
+                "The selected strategy is hidden by the filter — pick a visible one.",
+            )
+        } else {
+            self.lv(
+                "Сначала выберите стратегию из списка.",
+                "Select a strategy from the list first.",
+            )
+        };
+        let tip_busy = self.lv(
+            "Дождитесь завершения текущей операции.",
+            "Wait for the current operation to finish.",
+        );
+        let tip_service = self.lv(
+            "Служба уже установлена или запущена.",
+            "The service is already installed or running.",
+        );
+        let tip_manual = self.lv(
+            "Сначала остановите ручной обход.",
+            "Stop the manual bypass first.",
+        );
+        let run_tip = if self.busy {
+            tip_busy.clone()
+        } else if !has {
+            tip_select.clone()
+        } else if service_running {
+            self.lv(
+                "Служба уже запущена — сначала остановите обход.",
+                "The service is already running — stop the bypass first.",
+            )
+        } else {
+            String::new()
+        };
+        let install_tip = if self.busy {
+            tip_busy.clone()
+        } else if !has {
+            tip_select
+        } else if service_installed {
+            tip_service
+        } else if manual_running {
+            tip_manual
+        } else {
+            String::new()
+        };
+        let stop_tip = if self.busy {
+            tip_busy
+        } else if !stop_enabled {
+            self.lv("Обход сейчас не запущен.", "The bypass is not running.")
+        } else {
+            String::new()
+        };
         ui.horizontal(|ui| {
-            if draw_btn(ui, &p, &b_run, BtnKind::Primary, run_enabled) {
+            let mut run_resp = draw_button(
+                ui,
+                &p,
+                &b_run,
+                BtnKind::Primary,
+                None,
+                run_enabled,
+                BtnAlign::Center,
+            );
+            if !run_tip.is_empty() {
+                run_resp = run_resp.on_disabled_hover_text(run_tip);
+            }
+            if run_resp.clicked() {
                 action = Some(Action::RunManual(self.selected.clone().unwrap_or_default()));
             }
             ui.add_space(10.0);
-            if draw_btn(ui, &p, &b_install, BtnKind::Normal, install_enabled) {
+            let mut install_resp = draw_button(
+                ui,
+                &p,
+                &b_install,
+                BtnKind::Normal,
+                None,
+                install_enabled,
+                BtnAlign::Center,
+            );
+            if !install_tip.is_empty() {
+                install_resp = install_resp.on_disabled_hover_text(install_tip);
+            }
+            if install_resp.clicked() {
                 action = Some(Action::Install(self.selected.clone().unwrap_or_default()));
             }
             ui.add_space(10.0);
-            if draw_btn(ui, &p, &b_stop_bypass, BtnKind::Danger, stop_enabled) {
+            let mut stop_resp = draw_button(
+                ui,
+                &p,
+                &b_stop_bypass,
+                BtnKind::Danger,
+                None,
+                stop_enabled,
+                BtnAlign::Center,
+            );
+            if !stop_tip.is_empty() {
+                stop_resp = stop_resp.on_disabled_hover_text(stop_tip);
+            }
+            if stop_resp.clicked() {
                 action = Some(Action::StopBypass);
             }
         });

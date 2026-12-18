@@ -65,7 +65,7 @@ static TOPICS: [Topic; 11] = [
         title_ru: "Быстрый старт",
         title_en: "Quick start",
         body_ru: r#"# Что такое ZapretDeck
-ZapretDeck — менеджер для Windows, который объединяет управление обходом DPI-блокировок через zapret, локальный Telegram-прокси, проверку DPI-детектором, обновлениями, резервными копиями и целостностью файлов. Приложение не заменяет zapret, а помогает правильно настроить, запустить и обслуживать его.
+ZapretDeck — менеджер для Windows, который объединяет управление обходом DPI-блокировок через zapret, локальный Telegram-прокси, проверку DPI-детектором, обновления, резервные копии и проверку целостности файлов. Приложение не заменяет zapret, а помогает правильно настроить, запустить и обслуживать его.
 
 ## Первый запуск
 - Менеджер работает с папкой zapret, в которой лежит файл ZapretDeck.exe. Если файлы zapret не найдены, Главное предложит скачать официальный архив.
@@ -79,9 +79,9 @@ ZapretDeck — менеджер для Windows, который объединя�
 - Списки — добавьте свои домены в обход или исключения, если нужных сайтов нет в официальных списках.
 - Telegram-прокси — отдельный локальный MTProto-прокси для Telegram Desktop, если Telegram работает нестабильно.
 - DPI-детектор — проверьте, что именно ограничивает провайдер: DNS, домены, TCP, SNI или доступ к Telegram.
-- Меню слева разделено на группы: ZAPRET, TELEGRAM-ПРОКСИ и DPI-ДЕТЕКТОР. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret.
+- В левом меню расположены разделы: Главное, Стратегии, Подбор стратегии, Списки, Настройки zapret, Telegram-прокси и DPI-детектор. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Подразделы открываются чипами в верхней части страницы.
 - Настройки zapret — журнал zapret, обновления и бэкапы, целостность файлов, скрытие WinDivert и расположение zapret.
-- Настройки приложения — запуск и окно, интерфейс, журнал приложения, сброс и удаление данных.
+- Настройки приложения — запуск и окно, интерфейс, журнал приложения, обновление ZapretDeck, сброс и удаление данных.
 
 ## Где хранятся данные
 - Настройки, уведомления, история обновлений, журналы и резервные копии списков: %APPDATA%\ZapretDeck.
@@ -109,9 +109,9 @@ ZapretDeck is a Windows manager that brings together control of DPI bypass throu
 - Lists — add your own domains to the bypass or exclusions if the official lists do not cover them.
 - Telegram proxy — a separate local MTProto proxy for Telegram Desktop when Telegram is unstable.
 - DPI detector — find out what exactly your provider limits: DNS, domains, TCP, SNI or access to Telegram.
-- The left menu is split into groups: ZAPRET, TELEGRAM PROXY and DPI DETECTOR. App settings and a compact zapret folder path row are pinned at the bottom.
+- The left menu contains Overview, Strategies, Strategy finder, Lists, zapret settings, Telegram proxy and DPI detector. App settings and a compact zapret folder path row are pinned at the bottom. Subsections open with chips at the top of each page.
 - zapret settings — zapret log, updates and backups, file integrity, WinDivert hiding and zapret location.
-- App settings — launch and window, interface, application log, reset and data removal.
+- App settings — launch and window, interface, application log, ZapretDeck update, reset and data removal.
 
 ## Where data is stored
 - Settings, notifications, update history, logs and list backups: %APPDATA%\ZapretDeck.
@@ -200,7 +200,7 @@ zapret is a set of Windows tools that intercepts packets through the WinDivert d
 Стратегия — это .bat-файл с параметрами запуска winws: методами обхода, портами, списками и другими настройками. Файлы стратегий лежат в корне папки zapret. Названия вроде general.bat, general (ALT).bat обозначают разные наборы методов; какой из них лучше подходит вашему провайдеру, показывают тесты.
 
 ## Запуск вручную или службой
-- Вкладка Стратегии: выберите файл в списке и нажмите «Запустить вручную» или «Установить как службу».
+- Вкладка Стратегии: выберите файл в списке и нажмите «Включить стратегию» или «Установить службой».
 - Ручной запуск работает как отдельный процесс winws. Он удобен для проверки, но не запускается автоматически после перезагрузки Windows.
 - Служба Windows «zapret» запускает выбранную стратегию автоматически (в том числе при старте Windows) и работает без открытого менеджера. Установка службы требует прав администратора.
 - Остановить обход можно кнопкой «Остановить обход» на вкладке Главное. Она останавливает и службу, и отдельный процесс winws.
@@ -209,7 +209,7 @@ zapret is a set of Windows tools that intercepts packets through the WinDivert d
 ## Подбор стратегии
 Вкладка «Подбор стратегии» помогает найти рабочую стратегию для вашего подключения.
 - Тесты проверяют доступность сайтов и признаки DPI-ограничений для разных стратегий. Во время теста обход временно останавливается, поэтому не запускайте тесты во время игр, созвонов и важных загрузок.
-- Доступны стандартный набор тестов, полный набор и DPI-тест. Результаты сохраняются в utils\test results, а история прогонов — в журнале тестов.
+- Доступны «Общий тест» (HTTP + DPI), «HTTP-тест» и «DPI-тест». Результаты сохраняются в utils\test results, а история прогонов — в журнале тестов.
 - Автоподбор стратегий может запускаться по расписанию и применять лучшую найденную стратегию. Если для вашей версии zapret тесты не поддерживаются, вкладка скрыта.
 - Лучший результат применяется тем же способом, которым работал обход до теста: служба остаётся службой, ручной запуск — ручным. Если обход не был запущен, лучшая стратегия устанавливается как служба.
 - Очистка результатов удаляет отчёты test_results_*.txt и журнал прогонов; по умолчанию файлы перемещаются в корзину и могут быть восстановлены.
@@ -226,7 +226,7 @@ zapret is a set of Windows tools that intercepts packets through the WinDivert d
 A strategy is a .bat file with winws launch parameters: bypass methods, ports, lists and other settings. Strategy files live in the zapret root folder. Names like general.bat or general (ALT).bat mean different sets of methods; tests show which one fits your provider best.
 
 ## Starting manually or as a service
-- Strategies tab: select a file in the list and press “Run manually” or “Install as service”.
+- Strategies tab: select a file in the list and press “Enable strategy” or “Install as service”.
 - Manual launch runs a separate winws process. It is handy for testing but does not start automatically after a Windows restart.
 - The Windows service “zapret” starts the selected strategy automatically (including at Windows startup) and works without the manager window open. Installing the service requires administrator rights.
 - Stop the bypass with “Stop bypass” on the Overview tab. It stops both the service and a standalone winws process.
@@ -235,7 +235,7 @@ A strategy is a .bat file with winws launch parameters: bypass methods, ports, l
 ## Strategy finder
 The Strategy finder tab helps you find a working strategy for your connection.
 - Tests check website availability and DPI restriction signs for different strategies. The bypass is stopped temporarily during a test, so do not run tests during games, calls or important downloads.
-- Standard, full and DPI test sets are available. Results are saved to utils\test results, and the run journal keeps test history.
+- “Full test” (HTTP + DPI), “HTTP test” and “DPI test” are available. Results are saved to utils\test results, and the run journal keeps test history.
 - Strategy auto-selection can run on a schedule and apply the best strategy found. If your zapret version does not support tests, the tab is hidden.
 - The best result is applied the same way the bypass was running before the test: a service stays a service, a manual launch stays manual. If the bypass was not running, the best strategy is installed as a service.
 - Clearing results removes test_results_*.txt reports and the run journal; by default files go to the Recycle Bin and can be restored.
@@ -283,7 +283,7 @@ The Strategy finder tab helps you find a working strategy for your connection.
 - Несохранённые правки защищены: при уходе с вкладки или закрытии приложения появится подтверждение, а автоматическое обновление не применяется, пока правки не сохранены или не отменены.
 
 ## Связанные настройки
-- Режим IPSet в Главное → Настройки фильтров определяет, используется ли ipset-all.txt.
+- Режим IPSet в разделе «Главное» → «Настройки фильтров» определяет, используется ли ipset-all.txt.
 - Если нужный домен уже есть в list-exclude-user.txt или его IP в ipset-exclude-user.txt, обход не будет его обрабатывать — проверьте исключения.
 "#,
         body_en: r#"# Purpose
@@ -328,7 +328,7 @@ Official lists (list-general.txt, list-google.txt, list-exclude.txt, ipset-exclu
 Telegram-прокси в ZapretDeck — локальный MTProto-прокси для Telegram Desktop. Он принимает подключения от Telegram на вашем компьютере и передаёт трафик к серверам Telegram через WebSocket (часто через Cloudflare). Это помогает, когда прямое подключение к Telegram замедлено или нестабильно. Компонент отдельный: он не входит в zapret и не является VPN для всего интернета.
 
 ## Как это работает
-- Telegram Desktop подключается к локальному адресу (обычно 127.0.0.1 и выбранный порт) с секретом из ссылки tg://proxy?... .
+- Telegram Desktop подключается к локальному адресу (обычно 127.0.0.1 и выбранный порт) с секретом из ссылки tg://proxy?....
 - Прокси упаковывает MTProto-трафик в защищённое WebSocket-соединение и отправляет его через домены Cloudflare/CF Proxy. Если WebSocket недоступен, используется резервный CF Proxy fallback. Для медиа можно включить HTTP/2.
 - Список DC → IP задаёт, каким IP-адресам Telegram соответствуют дата-центры (DC) при подключении.
 - Telegram-прокси не заменяет VPN и не делает трафик анонимным: Telegram и провайдер по-прежнему видят ваше подключение. Не передавайте ссылку и секрет посторонним.
@@ -336,12 +336,12 @@ Telegram-прокси в ZapretDeck — локальный MTProto-прокси 
 ## Два движка
 - Нативный движок (Rust) встроен в ZapretDeck: работает сразу, не требует установки отдельного клиента, поддерживает основные настройки и журнал.
 - Официальный клиент tg-ws-proxy от Flowseal (GitHub, лицензия MIT): скачивается по кнопке в %APPDATA%\ZapretDeck\tgws. Его можно обновлять, переустанавливать, откатывать и удалять в разделе «Официальный клиент». При запуске он создаёт собственный значок в трее.
-- Выбор движка находится в разделе «Настройки прокси».
+- Выбор движка находится на вкладке «Подключение».
 
 ## Как подключить Telegram
 - Выберите движок, проверьте хост, порт, секрет и DC → IP. Обычно достаточно оставить значения по умолчанию.
 - Нажмите «Запустить». Статус должен стать «работает».
-- Нажмите «Скопировать ссылку» и вставьте её в Telegram Desktop, либо нажмите «Открыть в Telegram». Ссылка имеет вид tg://proxy?server=...&port=...&secret=... .
+- Нажмите «Скопировать ссылку» и вставьте её в Telegram Desktop, либо нажмите «Открыть в Telegram». Ссылка имеет вид tg://proxy?server=...&port=...&secret=....
 - В Telegram Desktop также можно открыть Настройки → Продвинутые настройки → Тип соединения → Прокси и добавить MTProto-прокси вручную с теми же хостом, портом и секретом.
 - Для отключения нажмите «Остановить» и отключите прокси в Telegram Desktop.
 
@@ -352,7 +352,7 @@ Telegram-прокси в ZapretDeck — локальный MTProto-прокси 
 - Свои домены CF Proxy и домены Cloudflare Worker: списки доменов для резервных подключений; обычно работают автоматические значения.
 - Буфер (KB), размер пула, журнал (MB): технические параметры производительности; менять их стоит только при необходимости.
 - Тестовые DC, без TLS (порт 80), подробный журнал: отладочные параметры, обычно не требуются.
-- «Сохранить основные» и «Применить дополнительные» сохраняют настройки; запущенный прокси перезапускается автоматически.
+- «Сохранить основные настройки» и «Применить дополнительные» сохраняют настройки; запущенный прокси перезапускается автоматически.
 
 ## Если не работает
 - Проверьте, что прокси запущен, а Telegram подключён к созданному локальному прокси, а не к старой записи.
@@ -374,12 +374,12 @@ The Telegram proxy in ZapretDeck is a local MTProto proxy for Telegram Desktop. 
 ## Two engines
 - The native Rust engine is built into ZapretDeck: it works immediately, needs no separate client and supports the main settings and logging.
 - The official tg-ws-proxy client by Flowseal (GitHub, MIT license) is downloaded by button into %APPDATA%\ZapretDeck\tgws. It can be updated, reinstalled, rolled back and removed in “Official client”. When started, it creates its own tray icon.
-- The engine is selected in “Proxy settings”.
+- The engine is selected on the “Connection” tab.
 
 ## Connecting Telegram
 - Choose the engine and check the host, port, secret and DC → IP. Defaults usually work.
 - Press “Start”. The status should become “running”.
-- Press “Copy link” and paste it into Telegram Desktop, or press “Open in Telegram”. The link looks like tg://proxy?server=...&port=...&secret=... .
+- Press “Copy link” and paste it into Telegram Desktop, or press “Open in Telegram”. The link looks like tg://proxy?server=...&port=...&secret=....
 - In Telegram Desktop you can also open Settings → Advanced settings → Connection type → Proxy and add an MTProto proxy manually with the same host, port and secret.
 - To disconnect, press “Stop” and disable the proxy in Telegram Desktop.
 
@@ -390,7 +390,7 @@ The Telegram proxy in ZapretDeck is a local MTProto proxy for Telegram Desktop. 
 - Custom CF Proxy domains and Cloudflare Worker domains: domain lists for fallback connections; automatic values usually work.
 - Buffer (KB), pool size, log (MB): technical performance settings; change them only if needed.
 - Test DCs, no TLS (port 80), verbose log: debugging options, normally not needed.
-- “Save basic” and “Apply advanced” save settings; a running proxy restarts automatically.
+- “Save basic settings” and “Apply advanced” save settings; a running proxy restarts automatically.
 
 ## If it does not work
 - Make sure the proxy is running and Telegram uses the created local proxy, not an old entry.
@@ -422,13 +422,13 @@ DPI-детектор помогает понять, как провайдер о
 ## Два движка
 - Нативный движок на Rust встроен в приложение: работает без установки, выполняет проверки самостоятельно и показывает результаты в интерфейсе.
 - Официальный модуль DPI-детектор Runnin4ik/dpi-detector скачивается с GitHub по кнопке, проверяется по SHA-256 и может обновляться, переустанавливаться, откатываться и удаляться в разделе «Официальный модуль». У него собственный интерфейс и отчёты.
-- Нативный движок работает и без официального модуля; движок выбирается в разделе «Настройки DPI-детектора».
+- Нативный движок работает и без официального модуля; движок выбирается на вкладке «Проверка».
 
 ## Как запускать
 - Откройте вкладку DPI-детектор, выберите движок и проверки (тесты).
 - При необходимости укажите свои домены, прокси, таймауты подключения и чтения, параллельность, IPv6, подробный журнал.
 - Нажмите «Запустить проверку». Во время проверки идёт сетевой трафик: не запускайте её во время игр и созвонов и учитывайте ограничения вашего интернета.
-- Остановить проверку можно кнопкой «Остановить».
+- Остановить проверку можно кнопкой «Остановить проверку».
 
 ## Как читать результаты
 - Итоговый вердикт показывает, обнаружены ли признаки DPI-ограничений и насколько серьёзна ситуация.
@@ -457,13 +457,13 @@ The exact check set depends on the engine and selected tests.
 ## Two engines
 - The native Rust engine is built in: it works without installation, runs checks itself and shows results in the UI.
 - The official DPI detector module Runnin4ik/dpi-detector is downloaded from GitHub by button, verified by SHA-256 and can be updated, reinstalled, rolled back and removed in “Official module”. It has its own UI and reports.
-- The native engine works without the official module; the engine is selected in “DPI detector settings”.
+- The native engine works without the official module; the engine is selected on the “Checks” tab.
 
 ## Running checks
 - Open the DPI detector tab, choose the engine and checks (tests).
 - Optionally set custom domains, proxy, connect/read timeouts, concurrency, IPv6, verbose logging.
 - Press “Run check”. Checks generate network traffic: do not run them during games or calls and keep your internet limits in mind.
-- Stop a check with the “Stop” button.
+- Stop a check with the “Stop check” button.
 
 ## Reading results
 - The final verdict shows whether DPI restriction signs were found and how serious they are.
@@ -493,13 +493,13 @@ The exact check set depends on the engine and selected tests.
 ## Резервные копии и откат
 - Если бэкап включён, перед обновлением, переустановкой или восстановлением из бэкапа рядом с папкой zapret создаётся папка вида «<имя zapret> backup <дата>».
 - В разделе «Обновления и бэкапы» задаётся, сколько последних резервных копий хранить. Старые копии сверх лимита удаляются.
-- Восстановить предыдущую версию можно через «Восстановить из бэкапа» или «История обновлений» в разделе «Обновления и бэкапы». Если бэкап отключён, вернуть прежние файлы после замены будет нельзя.
+- Восстановить предыдущую версию можно через «Восстановить» или «История обновлений» в разделе «Обновления и бэкапы». Если бэкап отключён, вернуть прежние файлы после замены будет нельзя.
 
 ## Переустановка zapret
 - «Переустановить zapret» скачивает официальный архив установленной версии и полностью заменяет файлы zapret.
 - Флажок «Сохранить пользовательские списки» (по умолчанию включён) сохраняет list-general-user.txt, list-exclude-user.txt и ipset-exclude-user.txt. Остальные изменённые и дополнительные файлы, пользовательские стратегии, результаты тестов и официальные списки заменяются архивом.
 - Настройки ZapretDeck при переустановке сохраняются.
-- Если вы сняли флажок, пользовательские списки тоже будут заменены файлами из архива (или удалены, если архиве их нет).
+- Если вы сняли флажок, пользовательские списки тоже будут заменены файлами из архива (или удалены, если в архиве их нет).
 
 ## Целостность файлов и скрытие WinDivert
 - Проверка целостности сравнивает официальные файлы zapret с эталоном и сообщает об отсутствующих или изменённых файлах. Свои файлы и папки можно добавить в исключения.
@@ -521,7 +521,7 @@ The exact check set depends on the engine and selected tests.
 ## Backups and rollback
 - With backup enabled, an update, reinstall or backup restore creates a folder like “<zapret name> backup <date>” next to the zapret folder.
 - “Updates and backups” defines how many recent backups to keep. Older copies beyond the limit are removed.
-- Restore a previous version via “Restore from backup” or “Update history” in “Updates and backups”. If backups are disabled, previous files cannot be restored after replacement.
+- Restore a previous version via “Restore” or “Update history” in “Updates and backups”. If backups are disabled, previous files cannot be restored after replacement.
 
 ## Reinstalling zapret
 - “Reinstall zapret” downloads the official archive of the installed version and completely replaces the zapret files.
@@ -560,7 +560,7 @@ The exact check set depends on the engine and selected tests.
 - Режимы обновлений: «Выключено» — проверка не выполняется; «Только уведомлять» — приложение сообщает о новой версии; «Автообновление» — обновление скачивается и устанавливается автоматически, когда приложение не используется.
 - При включённом режиме можно выбрать периодичность проверки и проверку при запуске. Автообновление не применяется, пока запущены тесты или другие операции, открыты диалоги или есть несохранённые правки списков.
 - При включённых бэкапах перед обновлением, переустановкой или восстановлением рядом с папкой zapret создаётся папка вида «<имя zapret> backup <дата>». Настройка «Хранить бэкапов» задаёт, сколько последних копий оставить.
-- Кнопки «Проверить обновления», «Восстановить из бэкапа» и «История обновлений» запускают проверку, откат и просмотр истории. Если бэкапы выключены, вернуть прежние файлы после замены будет нельзя.
+- Кнопки «Проверить обновления», «Восстановить» и «История обновлений» запускают проверку, откат и просмотр истории. Если бэкапы выключены, вернуть прежние файлы после замены будет нельзя.
 
 ## Целостность файлов
 - Проверка сравнивает официальные файлы zapret с эталоном и сообщает об отсутствующих или изменённых файлах; свои файлы и папки можно исключить в окне проверки.
@@ -569,11 +569,11 @@ The exact check set depends on the engine and selected tests.
 
 ## Скрытие WinDivert
 - «Скрывать WinDivert от античитов» заменяет WinDivert.dll и WinDivert64.sys на скрытые файлы windivert-hide. Скрываются только имена службы и файла драйвера; устройство \\.\WinDivert и подпись драйвера не скрываются, защита от античитов не гарантируется.
-- После обновления скрытие применяется заново; при несовместимости тумблер выключается и появляется уведомление. Флажок «Проверять скрытие по репозиторию» сверяет файлы с GitHub.
+- После обновления скрытие применяется заново; при несовместимости тумблер выключается и появляется уведомление. Флажок «Сверять файлы с репозиторием при включении» сверяет файлы с GitHub (репозиторий bol-van/zapret-win-bundle, папка windivert-hide).
 
 ## Расположение zapret
-- В разделе показан полный путь к папке zapret и кнопка «Открыть каталог zapret».
-- Тот же каталог открывается нажатием на значок версии (например, v1.10.0) в верхней панели или по компактной строке с путём внизу левого меню.
+- В разделе показан полный путь к папке zapret и кнопка «Открыть папку zapret».
+- Та же папка открывается нажатием на значок версии (например, v1.10.0) в верхней панели или по компактной строке с путём внизу левого меню.
 "#,
         body_en: r#"# zapret settings section
 The section lives in the ZAPRET group of the left menu. It contains zapret-related options: zapret log, updates and backups, file integrity, WinDivert hiding and zapret location.
@@ -588,7 +588,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Update modes: “Disabled” — no checks; “Notify only” — the app reports a new version; “Auto-update” — the update is downloaded and installed automatically when the app is not in use.
 - When a mode is enabled you can choose the check interval and check at startup. Auto-update is not applied while tests or other operations are running, dialogs are open or lists have unsaved edits.
 - With backups enabled, an update, reinstall or restore creates a folder like “<zapret name> backup <date>” next to the zapret folder. “Keep backups” sets how many recent copies are kept.
-- “Check for updates”, “Restore from backup” and “Update history” start a check, restore a previous version and show history. If backups are disabled, previous files cannot be restored after replacement.
+- “Check for updates”, “Restore” and “Update history” start a check, restore a previous version and show history. If backups are disabled, previous files cannot be restored after replacement.
 
 ## File integrity
 - The check compares official zapret files with the reference and reports missing or modified files; your own files and folders can be excluded in the check window.
@@ -597,7 +597,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 
 ## WinDivert hiding
 - “Hide WinDivert from anti-cheats” replaces WinDivert.dll and WinDivert64.sys with hidden windivert-hide files. Only driver service and file names are hidden; the \\.\WinDivert device and driver signature are not, so anti-cheat protection is not guaranteed.
-- After an update hiding is re-applied; if incompatible, the toggle is turned off and a notification appears. The “Check hiding against repository” checkbox verifies the files against GitHub.
+- After an update hiding is re-applied; if incompatible, the toggle is turned off and a notification appears. The “Verify files against the repository when enabling” checkbox verifies the files against GitHub (the bol-van/zapret-win-bundle repository, windivert-hide folder).
 
 ## zapret location
 - The section shows the full zapret folder path and the “Open zapret folder” button.
@@ -611,13 +611,13 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
         title_ru: "Настройки приложения",
         title_en: "App settings",
         body_ru: r#"# Меню и разделы
-- Левое меню разделено на группы. Группа ZAPRET: Главное, Стратегии, Подбор стратегии, Списки и Настройки zapret. Группа TELEGRAM-ПРОКСИ: Подключение, Настройки прокси, Журнал Telegram-прокси, Официальный клиент. Группа DPI-ДЕТЕКТОР: Проверка, Настройки DPI-детектора, Журнал DPI-детектора, Официальный модуль.
-- Внизу меню закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Нажатие на строку или на значок папки открывает каталог zapret; полный путь и кнопка также есть в разделе «Настройки zapret → Расположение zapret».
-- Пункты меню отмечены иконками. Кнопка с тремя полосками слева вверху сворачивает меню в панель иконок и разворачивает обратно; у иконок есть подсказки, а у Telegram-прокси и DPI-детектора — список подразделов.
+- В левом меню расположены разделы: Главное, Стратегии, Подбор стратегии, Списки, Настройки zapret, Telegram-прокси и DPI-детектор. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Нажатие на строку или на значок папки открывает папку zapret; полный путь и кнопка также есть в разделе «Настройки zapret → Расположение zapret».
+- Подразделы страниц переключаются чипами в верхней части страницы: например, у Telegram-прокси это «Подключение», «Настройки прокси», «Журнал Telegram-прокси» и «Официальный клиент», у DPI-детектора — «Проверка», «Настройки DPI-детектора», «Журнал DPI-детектора» и «Официальный модуль».
+- Пункты меню отмечены иконками. Кнопка с тремя полосками слева вверху сворачивает меню в панель иконок и разворачивает обратно; у иконок есть подсказки.
 - В «Настройках приложения» разделы переключаются компактными вкладками вверху страницы: Запуск и окно, Интерфейс, Журнал приложения, Обновление ZapretDeck, Сброс и удаление данных.
 
 ## Верхняя панель
-- Рядом с названием показана версия ZapretDeck. Бейдж «zapret v…» открывает каталог zapret; при наведении показывается подсказка «Открыть каталог zapret».
+- Рядом с названием показана версия ZapretDeck. Бейдж «zapret v…» открывает папку zapret; при наведении показывается подсказка «Открыть папку zapret».
 - Колокольчик открывает историю уведомлений. Значок «?» рядом открывает справку (также F1).
 - Кнопка-статус обновлений показывает состояние проверки/загрузки и запускает проверку обновлений.
 - RU/EN переключает язык, значок солнца/луны — тему. Кнопки справа сворачивают, разворачивают и закрывают окно.
@@ -649,9 +649,9 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - «Удалить данные приложения» удаляет %APPDATA%\ZapretDeck, закрывает приложение и больше не сохраняет настройки. Файлы zapret не затрагиваются. При необходимости можно также удалить бэкапы zapret и ярлык с рабочего стола.
 "#,
         body_en: r#"# Menu and sections
-- The left menu is split into groups. ZAPRET group: Overview, Strategies, Strategy finder, Lists and zapret settings. TELEGRAM PROXY group: Connection, Proxy settings, Telegram proxy log, Official client. DPI DETECTOR group: Checks, DPI detector settings, DPI detector log, Official module.
-- App settings and a compact zapret folder path row are pinned at the bottom of the menu. Clicking the row or the folder icon opens the zapret folder; the full path and button are also available in “zapret settings → zapret location”.
-- Menu entries have icons. The three-line button in the top-left corner collapses the menu into an icon rail and expands it back; icons have tooltips, and Telegram proxy and DPI detector show a subsection list.
+- The left menu contains Overview, Strategies, Strategy finder, Lists, zapret settings, Telegram proxy and DPI detector. App settings and a compact zapret folder path row are pinned at the bottom of the menu. Clicking the row or the folder icon opens the zapret folder; the full path and button are also available in “zapret settings → zapret location”.
+- Page subsections switch with chips at the top of the page: for example, Telegram proxy has Connection, Proxy settings, Telegram proxy log and Official client; DPI detector has Checks, DPI detector settings, DPI detector log and Official module.
+- Menu entries have icons. The three-line button in the top-left corner collapses the menu into an icon rail and expands it back; icons have tooltips.
 - App settings sections switch with compact chips at the top of the page: Launch and window, Interface, Application log, ZapretDeck update, Reset and data removal.
 
 ## Top bar
@@ -735,7 +735,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 # Списки не сохраняются
 - Пустой файл сохранить нельзя: оставьте хотя бы одну запись или комментарий # Never leave this file empty.
 - Исправьте строки с ошибками: неверный домен или IP, лишние символы, пробелы.
-- При конфликте внешнего изменения выберите «Загрузить с диска» или «Оставьте мои изменения».
+- При конфликте внешнего изменения выберите «Загрузить с диска» или «Оставить мои изменения».
 - Убедитесь, что папка zapret доступна для записи и файл не занят другой программой.
 - Проверьте, что в поле нет только комментариев, если ожидаете записи.
 
@@ -821,6 +821,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Права администратора нужны для установки и запуска службы Windows «zapret», а также для операций с драйвером WinDivert. Без них доступны нативный Telegram-прокси, DPI-детектор и чтение состояния.
 - zapret использует драйвер WinDivert для перехвата пакетов. Это легальный сетевой драйвер, но антивирусы могут относиться к нему настороженно.
 - Скачиваемые компоненты: официальный клиент tg-ws-proxy (GitHub Flowseal, MIT) и официальный модуль DPI-детектор (GitHub Runnin4ik/dpi-detector). Они сохраняются в %APPDATA%\ZapretDeck (tgws и dpidetector) и проверяются по SHA-256. Их можно удалить в любой момент.
+- Скрытие WinDivert использует файлы windivert-hide (WinDivert.dll и Monkey64.sys) из репозитория bol-van/zapret-win-bundle (ветка master); ZapretDeck их не изменяет.
 
 # Что важно понимать
 - zapret не является VPN или прокси для всего трафика и не шифрует его. Он меняет способ отправки пакетов, чтобы обойти DPI-ограничения, но не скрывает ваш IP и не даёт анонимности.
@@ -848,6 +849,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Administrator rights are required to install and start the “zapret” Windows service and for WinDivert driver operations. Without them the native Telegram proxy, DPI detector and status reading remain available.
 - zapret uses the WinDivert driver to intercept packets. It is a legitimate network driver, but antiviruses may be suspicious of it.
 - Downloaded components: the official tg-ws-proxy client (GitHub Flowseal, MIT) and the official DPI detector module (GitHub Runnin4ik/dpi-detector). They are stored in %APPDATA%\ZapretDeck (tgws and dpidetector) and verified by SHA-256. They can be removed at any time.
+- WinDivert hiding uses windivert-hide files (WinDivert.dll and Monkey64.sys) from the bol-van/zapret-win-bundle repository (master branch); ZapretDeck does not modify them.
 
 # What is important to understand
 - zapret is not a VPN or a proxy for all traffic and does not encrypt it. It changes how packets are sent to bypass DPI restrictions, but does not hide your IP or provide anonymity.

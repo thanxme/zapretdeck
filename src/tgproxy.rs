@@ -903,6 +903,10 @@ pub fn load_config_values(lang: &str) -> (ConfigValues, bool) {
         // Migrate settings saved by the stage-1 module layout.
         official_config_path()
     } else {
+        // First access without a saved config: persist the generated defaults
+        // once. Otherwise every call would create a new random secret, so the
+        // Settings form, Connection tab and tg://proxy link would disagree.
+        let _ = save_config_values(&defaults, lang);
         return (defaults, true);
     };
     let text = match fs::read_to_string(&path) {

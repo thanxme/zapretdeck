@@ -312,9 +312,19 @@ impl App {
         let lang = self.settings.lang.clone();
         let old = tgproxy::load_config_values(&lang).0;
         let values = match self.tgproxy_collect_form() {
-            Ok(v) => v,
+            Ok(v) => {
+                self.tg_basic_error = None;
+                self.tg_advanced_error = None;
+                v
+            }
             Err(msg) => {
-                self.notify(NoticeKind::Error, msg);
+                if self.tgproxy_validate_basic(&old).is_err() {
+                    self.tg_basic_error = Some(msg);
+                    self.tg_advanced_error = None;
+                } else {
+                    self.tg_advanced_error = Some(msg);
+                    self.tg_basic_error = None;
+                }
                 return None;
             }
         };
@@ -398,13 +408,16 @@ impl App {
         let lang = self.settings.lang.clone();
         let base = tgproxy::load_config_values(&lang).0;
         match self.tgproxy_validate_basic(&base) {
-            Ok(values) => self.tgproxy_save_values(
-                values,
-                "Основные настройки сохранены.",
-                "Basic settings saved.",
-            ),
+            Ok(values) => {
+                self.tg_basic_error = None;
+                self.tgproxy_save_values(
+                    values,
+                    "Основные настройки сохранены.",
+                    "Basic settings saved.",
+                )
+            }
             Err(msg) => {
-                self.notify(NoticeKind::Error, msg);
+                self.tg_basic_error = Some(msg);
                 false
             }
         }
@@ -414,13 +427,16 @@ impl App {
         let lang = self.settings.lang.clone();
         let base = tgproxy::load_config_values(&lang).0;
         match self.tgproxy_validate_advanced(&base) {
-            Ok(values) => self.tgproxy_save_values(
-                values,
-                "Дополнительные настройки применены.",
-                "Advanced settings applied.",
-            ),
+            Ok(values) => {
+                self.tg_advanced_error = None;
+                self.tgproxy_save_values(
+                    values,
+                    "Дополнительные настройки применены.",
+                    "Advanced settings applied.",
+                )
+            }
             Err(msg) => {
-                self.notify(NoticeKind::Error, msg);
+                self.tg_advanced_error = Some(msg);
                 false
             }
         }
@@ -623,6 +639,9 @@ impl App {
             return;
         }
         if !self.tgproxy_save_form(false) {
+            // Invalid hidden form fields must not fail silently: jump to the
+            // settings tab where the inline error is shown.
+            self.request_nav_scroll("tgproxy_settings");
             return;
         }
         let old = self.settings.tgproxy_engine.clone();
@@ -1175,7 +1194,7 @@ impl App {
         let b_restart = self.lv("Перезапустить", "Restart");
         let b_open_tg = self.lv("Открыть в Telegram", "Open in Telegram");
         let b_copy_link = self.lv("Скопировать ссылку", "Copy link");
-        let b_save = self.lv("Сохранить основные", "Save basic");
+        let b_save = self.lv("Сохранить основные настройки", "Save basic settings");
         let b_apply_advanced = self.lv("Применить дополнительные", "Apply advanced");
         let b_regen = self.lv("Сгенерировать", "Generate");
         let b_integrity = self.lv("Проверить целостность", "Check integrity");
@@ -1313,8 +1332,8 @@ impl App {
             "Write detailed debug events: for the native engine into the Telegram proxy log (the “Telegram proxy log” section), for the official client into its own proxy.log (DEBUG level instead of INFO).",
         );
         let t_save_note = self.lv(
-            "Кнопка «Сохранить» применяет адрес, порт и секрет; запущенный прокси перезапускается автоматически. Остальные параметры находятся в «Дополнительных настройках». Общие настройки хранятся в %APPDATA%\\ZapretDeck\\tgproxy\\config.json; для официального клиента они копируются в его папку.",
-            "“Save” applies the address, port and secret; the running proxy restarts automatically. Other options are under “Advanced settings”. Shared settings are stored in %APPDATA%\\ZapretDeck\\tgproxy\\config.json; for the official client they are copied into its folder.",
+            "Кнопка «Сохранить основные настройки» применяет адрес, порт и секрет; запущенный прокси перезапускается автоматически. Остальные параметры находятся в «Дополнительных настройках». Общие настройки хранятся в %APPDATA%\\ZapretDeck\\tgproxy\\config.json; для официального клиента они копируются в его папку.",
+            "The “Save basic settings” button applies the address, port and secret; the running proxy restarts automatically. Other options are under “Advanced settings”. Shared settings are stored in %APPDATA%\\ZapretDeck\\tgproxy\\config.json; for the official client they are copied into its folder.",
         );
         let t_engine = self.lv("Движок", "Engine");
         let e_native = self.lv(
@@ -1341,14 +1360,18 @@ impl App {
             "Официальный клиент tg-ws-proxy не установлен. Его можно скачать с GitHub по своему решению — нативный движок работает без него.",
             "The official tg-ws-proxy client is not installed. You can download it from GitHub by your own decision — the native engine works without it.",
         );
+        let settings_unavailable_txt = self.lv(
+            "Настройки прокси недоступны, пока официальный клиент не установлен. Установите его во вкладке «Подключение» или выберите нативный движок.",
+            "Proxy settings are unavailable until the official client is installed. Install it on the “Connection” tab or choose the native engine.",
+        );
         let native_note = self.lv(
             "Нативный движок работает внутри ZapretDeck, обновляется вместе с приложением и не требует отдельного значка в трее или проверки целостности. Если Telegram уже настроен на другой прокси, откройте ссылку заново или импортируйте его настройки — секрет должен совпадать.",
             "The native engine runs inside ZapretDeck, updates together with the app and needs no separate tray icon or integrity check. If Telegram is already configured for another proxy, open the link again or import that proxy's settings — the secret must match.",
         );
         let t_advanced = self.lv("Дополнительные настройки", "Advanced settings");
         let advanced_hint = self.lv(
-            "Маршрутизация Telegram (DC → IP, CF Proxy, HTTP/2, свои домены и Cloudflare Worker), буфер сокетов, размер пула WebSocket, журнал, тестовые DC и параметры TLS. Обычно менять их не требуется. Тумблеры применяются сразу, текстовые и числовые поля — кнопкой «Применить».",
-            "Telegram routing (DC → IP, CF Proxy, HTTP/2, custom domains and Cloudflare Worker), socket buffer, WebSocket pool size, log, test DCs and TLS options. Usually no changes are needed. Toggles apply immediately; text and numeric fields apply with “Apply”.",
+            "Маршрутизация Telegram (DC → IP, CF Proxy, HTTP/2, свои домены и Cloudflare Worker), буфер сокетов, размер пула WebSocket, журнал, тестовые DC и параметры TLS. Обычно менять их не требуется. Тумблеры применяются сразу, текстовые и числовые поля — кнопкой «Применить дополнительные».",
+            "Telegram routing (DC → IP, CF Proxy, HTTP/2, custom domains and Cloudflare Worker), socket buffer, WebSocket pool size, log, test DCs and TLS options. Usually no changes are needed. Toggles apply immediately; text and numeric fields apply with “Apply advanced”.",
         );
         let advanced_apply_note = self.lv(
             "Применяет DC → IP, списки доменов, буфер, пул и журнал; запущенный прокси перезапускается автоматически.",
@@ -1374,6 +1397,8 @@ impl App {
             "Есть неприменённые изменения.",
             "There are unapplied changes.",
         );
+        let basic_error_text = self.tg_basic_error.clone();
+        let advanced_error_text = self.tg_advanced_error.clone();
         let official_module_heading = self.lv(
             "Официальный клиент tg-ws-proxy",
             "Official tg-ws-proxy client",
@@ -1400,13 +1425,13 @@ impl App {
         let tg_mode_off = self.lv("Выключено", "Off");
         let tg_mode_notify = self.lv("Только уведомлять", "Notify only");
         let tg_mode_auto = self.lv("Автообновление", "Auto-update");
-        let t_upd_sched = self.lv("Периодичность проверки", "Check interval");
+        let t_upd_sched = self.lv("Расписание проверки обновлений", "Update check schedule");
         let tg_every_hour = self.lv("Раз в час", "Every hour");
         let tg_every_3 = self.lv("Раз в 3 часа", "Every 3 hours");
         let tg_every_6 = self.lv("Раз в 6 часов", "Every 6 hours");
         let tg_every_12 = self.lv("Раз в 12 часов", "Every 12 hours");
         let tg_every_day = self.lv("Раз в сутки", "Every day");
-        let t_upd_startup = self.lv("Проверять при запуске", "Check on startup");
+        let t_upd_startup = self.lv("Проверять обновления при запуске", "Check for updates at startup");
         let l_next_tg = self.lv("Следующая проверка", "Next check");
         let t_tg_keep = self.lv("Хранить бэкапов", "Backups to keep");
         let tg_backup_note = self.lv(
@@ -1852,7 +1877,7 @@ impl App {
         draw_category(ui, &p, &t_settings);
         if !controls_available {
             draw_card(ui, &p, |ui| {
-                draw_muted(ui, &p, &present_txt);
+                draw_muted(ui, &p, &settings_unavailable_txt);
             });
         } else {
             draw_card(ui, &p, |ui| {
@@ -1903,6 +1928,17 @@ impl App {
                             RichText::new(dirty_basic_note.as_str())
                                 .size(TEXT_MUTED)
                                 .color(p.warning),
+                        )
+                        .wrap(),
+                    );
+                }
+                if let Some(err) = &basic_error_text {
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(err.as_str())
+                                .size(TEXT_MUTED)
+                                .color(p.error),
                         )
                         .wrap(),
                     );
@@ -2075,6 +2111,17 @@ impl App {
                         .wrap(),
                     );
                 }
+                if let Some(err) = &advanced_error_text {
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(err.as_str())
+                                .size(TEXT_MUTED)
+                                .color(p.error),
+                        )
+                        .wrap(),
+                    );
+                }
                 ui.add_space(6.0);
                 draw_muted(ui, &p, &advanced_apply_note);
             }
@@ -2166,7 +2213,7 @@ impl App {
                     });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let _ = draw_check(ui, &p, &mut tg_update_startup, &t_upd_startup);
+                    let _ = draw_toggle(ui, &p, &mut tg_update_startup, &t_upd_startup);
                 });
                 ui.add_space(6.0);
                 draw_kv(ui, &p, &l_next_tg, &tg_next_text, None, None, None);

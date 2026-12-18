@@ -9,6 +9,69 @@ use crate::{core, help};
 use eframe::egui;
 use egui::{Color32, RichText, Rounding, Sense, Stroke};
 
+/// Picks a button style from the command semantics, not from its localized
+/// caption. Custom labels such as "Остаться" or "Покинуть без сохранения" must
+/// stay neutral/dangerous instead of accidentally becoming primary.
+fn modal_button_kind(cmd: &ModalCmd, label: &str) -> BtnKind {
+    if matches!(
+        cmd,
+        ModalCmd::ClearResults
+            | ModalCmd::ReinstallZapret
+            | ModalCmd::DeleteAppData
+            | ModalCmd::DiscardListEdits(_)
+            | ModalCmd::LeaveLists(_)
+            | ModalCmd::ExitDiscardLists
+            | ModalCmd::DpiRemoveConfirm
+            | ModalCmd::DpiClearReportsConfirm
+            | ModalCmd::DpiDeleteBackupConfirm(_)
+            | ModalCmd::TgProxyRemoveConfirm
+            | ModalCmd::TgProxyDeleteBackupConfirm(_)
+            | ModalCmd::TgProxyStopExternalConfirm
+    ) {
+        BtnKind::Danger
+    } else if matches!(
+        cmd,
+        ModalCmd::Close
+            | ModalCmd::ExitApp
+            | ModalCmd::DpiShowModuleFile
+            | ModalCmd::DpiLaunchModule
+            | ModalCmd::TgProxyShowModuleFile
+            | ModalCmd::TgProxyLaunchModule
+            | ModalCmd::CancelHideEnable
+    ) {
+        BtnKind::Normal
+    } else if matches!(
+        cmd,
+        ModalCmd::CloseToTray
+            | ModalCmd::SaveListsAndLeave(_)
+            | ModalCmd::SaveListsAndExit
+            | ModalCmd::ResetSettings
+    ) {
+        BtnKind::Primary
+    } else if label.contains("Закрыть")
+        || label.contains("Отмена")
+        || label.contains("Cancel")
+        || label.contains("Остаться")
+        || label.contains("Stay")
+        || label.contains("Вручную")
+        || label.contains("Manually")
+        || label.contains("Добавить")
+        || label.contains("Append")
+        || label == "ОК"
+        || label == "OK"
+        || label == "Позже"
+        || label == "Later"
+        || label == "Взять из приложения"
+        || label == "Use embedded"
+        || label == "Нет"
+        || label == "No"
+    {
+        BtnKind::Normal
+    } else {
+        BtnKind::Primary
+    }
+}
+
 impl App {
     /// Notification history, opened from the bell in the top-left corner.
     /// Entries are kept on disk until the user presses "Clear history".
@@ -23,7 +86,7 @@ impl App {
         let empty = self.lv("Уведомлений пока нет.", "No notifications yet.");
         let mut clear_clicked = false;
 
-        egui::Window::new(title)
+        let win_resp = egui::Window::new(title)
             .id(egui::Id::new("notifications_window"))
             .open(&mut open)
             .collapsible(false)
@@ -96,6 +159,23 @@ impl App {
                 }
             });
 
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            open = false;
+        }
+        if let Some(resp) = win_resp {
+            let rect = resp.response.rect;
+            let clicked_outside = ctx.input(|i| {
+                i.pointer.any_click()
+                    && i.pointer.interact_pos().map_or(false, |pos| {
+                        !rect.contains(pos)
+                            // The bell itself toggles the panel in the top bar.
+                            && !(pos.y < 56.0 && pos.x < 320.0)
+                    })
+            });
+            if clicked_outside {
+                open = false;
+            }
+        }
         if clear_clicked {
             self.notices.clear();
             self.save_notices();
@@ -244,6 +324,13 @@ impl App {
             .filter(|(_, t)| help::matches_query(t, &query, ru))
             .map(|(i, _)| i)
             .collect();
+        // When a search query hides the currently opened topic, jump to the
+        // first matching one so the article always matches what is typed.
+        if !query.trim().is_empty() && !visible.contains(&selected) {
+            if let Some(&first) = visible.first() {
+                selected = first;
+            }
+        }
         let wide = ui.available_width() >= 620.0;
         if wide {
             let toc_w = 220.0_f32.min((ui.available_width() * 0.34).max(160.0));
@@ -460,6 +547,10 @@ impl App {
         let content_w = (screen.width() * 0.55 - 40.0).clamp(280.0, 600.0);
         let body_h = (screen.height() * 0.45).clamp(120.0, 380.0);
         let mut chosen: Option<ModalCmd> = None;
+        let cancel_key = ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+        });
+        let mut dialog_rect = egui::Rect::NOTHING;
         egui::Area::new(egui::Id::new(("modal_area", self.modal_gen)))
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -478,7 +569,7 @@ impl App {
                     },
                 );
                 ui.set_max_width(content_w + 40.0);
-                egui::Frame::none()
+                let frame = egui::Frame::none()
                     .fill(p.surface)
                     .stroke(Stroke::new(1.0_f32, p.border))
                     .rounding(Rounding::same(12.0))
@@ -491,6 +582,7 @@ impl App {
                                 .color(p.text),
                         );
                         ui.add_space(12.0);
+                        style_floating_scroll(ui, &p);
                         let body_scroll = egui::ScrollArea::vertical()
                             .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                             .id_salt(("modal_body", self.modal_gen))
@@ -501,7 +593,7 @@ impl App {
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(modal.body.as_str())
-                                            .font(font_mono(TEXT_MONO))
+                                            .font(font_reg(TEXT_BODY))
                                             .color(p.text),
                                     )
                                     .wrap(),
@@ -530,45 +622,7 @@ impl App {
                             egui::Layout::right_to_left(egui::Align::Center),
                             |ui| {
                                 for (label, cmd) in modal.cmds.iter().rev() {
-                                    let kind = if matches!(
-                                        cmd,
-                                        ModalCmd::ClearResults
-                                            | ModalCmd::ReinstallZapret
-                                            | ModalCmd::DiscardListEdits(_)
-                                            | ModalCmd::TgProxyRemoveConfirm
-                                            | ModalCmd::TgProxyStopExternalConfirm
-                                            | ModalCmd::DpiDeleteBackupConfirm(_)
-                                            | ModalCmd::TgProxyDeleteBackupConfirm(_)
-                                    ) {
-                                        BtnKind::Danger
-                                    } else if matches!(
-                                        cmd,
-                                        ModalCmd::CloseToTray
-                                            | ModalCmd::ExitApp
-                                            | ModalCmd::DpiShowModuleFile
-                                            | ModalCmd::TgProxyShowModuleFile
-                                    ) {
-                                        BtnKind::Normal
-                                    } else if label.contains("Закрыть")
-                                        || label.contains("Отмена")
-                                        || label.contains("Cancel")
-                                        || label.contains("Вручную")
-                                        || label.contains("Manually")
-                                        || label.contains("Добавить")
-                                        || label.contains("Append")
-                                        || label == "ОК"
-                                        || label == "OK"
-                                        || label == "Позже"
-                                        || label == "Later"
-                                        || label == "Взять из приложения"
-                                        || label == "Use embedded"
-                                        || label == "Нет"
-                                        || label == "No"
-                                    {
-                                        BtnKind::Normal
-                                    } else {
-                                        BtnKind::Primary
-                                    };
+                                    let kind = modal_button_kind(cmd, label);
                                     if draw_btn(ui, &p, label, kind, true) {
                                         chosen = Some(cmd.clone());
                                     }
@@ -577,7 +631,34 @@ impl App {
                             },
                         );
                     });
+                dialog_rect = frame.response.rect;
             });
+        if chosen.is_none() && cancel_key {
+            if let Some((_, cmd)) = modal
+                .cmds
+                .iter()
+                .find(|(_, c)| matches!(c, ModalCmd::Close))
+            {
+                chosen = Some(cmd.clone());
+            }
+        }
+        if chosen.is_none() {
+            let clicked_outside = ctx.input(|i| {
+                i.pointer.any_click()
+                    && i.pointer
+                        .interact_pos()
+                        .map_or(false, |pos| !dialog_rect.contains(pos))
+            });
+            if clicked_outside {
+                if let Some((_, cmd)) = modal
+                    .cmds
+                    .iter()
+                    .find(|(_, c)| matches!(c, ModalCmd::Close))
+                {
+                    chosen = Some(cmd.clone());
+                }
+            }
+        }
 
         match chosen {
             None => self.modal = Some(modal),

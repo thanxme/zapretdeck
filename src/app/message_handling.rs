@@ -1556,7 +1556,7 @@ impl App {
                     sb.push_str("\n\n");
                     sb.push_str(self.l(
                         "Состояние обхода, которое было до теста, восстановлено. Чтобы переключиться на лучшую стратегию, нажмите «Службой» или «Включить стратегию»; «Закрыть» оставит как было.",
-                        "The bypass state from before the test has been restored. To switch to the best strategy, use «As service» or «Enable strategy»; «Close» leaves it as it was.",
+                        "The bypass state from before the test has been restored. To switch to the best strategy, use “As service” or “Enable strategy”; “Close” leaves it as it was.",
                     ));
                 }
                 // Offer to apply the best strategy straight from the result.

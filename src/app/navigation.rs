@@ -91,7 +91,10 @@ impl App {
                 self.l("Актуально", "Up to date").to_string(),
                 p.success,
             ),
-            UpdateState::Disabled => (String::new(), p.border),
+            UpdateState::Disabled => (
+                self.l("Проверить обновления", "Check for updates").to_string(),
+                p.text_secondary,
+            ),
         };
         let env_valid = self.env.valid();
         let show_download = !env_valid;
@@ -119,6 +122,12 @@ impl App {
             .l("Проверить обновления", "Check for updates")
             .to_string();
         let min_tip = self.l("Свернуть", "Minimize").to_string();
+        let max_tip = if self.maximized {
+            self.l("Восстановить окно", "Restore window").to_string()
+        } else {
+            self.l("Развернуть", "Maximize").to_string()
+        };
+        let max_glyph = if self.maximized { "\u{E923}" } else { "\u{E922}" };
         let close_tip = self.l("Закрыть", "Close").to_string();
         let header_update = if show_download {
             self.l("Скачать", "Download").to_string()
@@ -129,7 +138,7 @@ impl App {
         let unread = self.notices.iter().any(|n| n.unread);
         let notif_tip = self.lv("Уведомления", "Notifications");
         let help_tip = self.lv("Справка (F1)", "Help (F1)");
-        let open_folder_tip = self.lv("Открыть каталог zapret", "Open zapret folder");
+        let open_folder_tip = self.lv("Открыть папку zapret", "Open zapret folder");
         let sidebar_tip = if self.settings.sidebar_collapsed {
             self.lv("Развернуть меню", "Expand menu")
         } else {
@@ -142,6 +151,7 @@ impl App {
         let mut toggle_theme = false;
         let mut close_clicked = false;
         let mut minimize = false;
+        let mut toggle_maximize = false;
         let mut check_update = false;
         let mut download = false;
         let mut update_now = false;
@@ -269,6 +279,12 @@ impl App {
                 {
                     close_clicked = true;
                 }
+                if chrome_button(ui, &p, max_glyph, &max_tip, false)
+                    .on_hover_text(max_tip.clone())
+                    .clicked()
+                {
+                    toggle_maximize = true;
+                }
                 if chrome_button(ui, &p, "\u{E921}", &min_tip, false)
                     .on_hover_text(min_tip.clone())
                     .clicked()
@@ -379,6 +395,10 @@ impl App {
         }
         if minimize {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        if toggle_maximize {
+            let m = self.maximized;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!m));
         }
         if close_clicked {
             let ctx = ui.ctx().clone();
@@ -549,7 +569,7 @@ impl App {
             return;
         }
         if let Some((_, y)) = self.nav_anchors.iter().find(|(k, _)| *k == key) {
-            let target = self.nav_page_offset + (*y - (self.nav_view_top + 14.0));
+            let target = self.nav_page_offset + (*y - self.nav_view_top);
             self.nav_pending_offset = Some(target.max(0.0));
         }
     }
@@ -658,10 +678,11 @@ impl App {
         );
 
         let path = self.env.base.to_string_lossy().to_string();
-        let open_tip = self.lv("Открыть каталог zapret", "Open zapret folder");
+        let open_tip = self.lv("Открыть папку zapret", "Open zapret folder");
         let footer_h = 38.0 + 2.0 + 30.0 + 10.0;
         let nav_h = (ui.available_height() - footer_h - 8.0).max(120.0);
 
+        style_floating_scroll(ui, &p);
         egui::ScrollArea::vertical()
             .id_salt("side_nav_scroll")
             .max_height(nav_h)
@@ -737,7 +758,7 @@ impl App {
         ui.painter().text(
             egui::pos2(inset.left() + 12.0, inset.center().y),
             egui::Align2::LEFT_CENTER,
-            "\u{E8B7}", // Segoe MDL2 Assets: Folder
+            "\u{E838}", // Segoe MDL2 Assets: FolderOpen
             font_icon(12.0),
             icon_color,
         );
@@ -746,12 +767,35 @@ impl App {
             egui::pos2(text_left, inset.top()),
             egui::pos2((inset.right() - 6.0).max(text_left + 1.0), inset.bottom()),
         );
+        let path_font = font_reg(TEXT_CAPTION);
+        let mut shown_path = path.clone();
+        let text_w = ui.fonts(|f| {
+            f.layout_no_wrap(shown_path.clone(), path_font.clone(), p.text_secondary)
+                .size()
+                .x
+        });
+        if text_w > text_rect.width() {
+            let chars: Vec<char> = path.chars().collect();
+            shown_path = "…".to_string();
+            for start in 1..chars.len() {
+                let candidate = format!("…{}", chars[start..].iter().collect::<String>());
+                let w = ui.fonts(|f| {
+                    f.layout_no_wrap(candidate.clone(), path_font.clone(), p.text_secondary)
+                        .size()
+                        .x
+                });
+                if w <= text_rect.width() {
+                    shown_path = candidate;
+                    break;
+                }
+            }
+        }
         let clipped = ui.painter().with_clip_rect(text_rect);
         clipped.text(
             egui::pos2(text_left, inset.center().y),
             egui::Align2::LEFT_CENTER,
-            &path,
-            font_reg(TEXT_CAPTION),
+            &shown_path,
+            path_font,
             p.text_secondary,
         );
         if resp.has_focus() {
@@ -759,7 +803,7 @@ impl App {
         }
         let resp = resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(open_tip.clone());
+            .on_hover_text(format!("{path}\n{open_tip}"));
         if resp.clicked() {
             self.apply_action(Action::OpenZapretFolder);
         }
@@ -788,6 +832,7 @@ impl App {
         let mut rail_click: Option<Tab> = None;
         let mut module_click: Option<Tab> = None;
 
+        style_floating_scroll(ui, &p);
         egui::ScrollArea::vertical()
             .id_salt("side_rail_scroll")
             .max_height(nav_h)

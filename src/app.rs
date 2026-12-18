@@ -1570,6 +1570,9 @@ pub struct App {
     strategies: Vec<String>,
     selected: Option<String>,
     search: String,
+    // Set when the Strategies tab is opened so the list scrolls to the
+    // selected/running row once; cleared after the list is laid out.
+    scroll_strategy_to_selected: bool,
     tab: Tab,
 
     log: Vec<LogEntry>,
@@ -1660,6 +1663,9 @@ pub struct App {
     diag_reply: Option<Sender<bool>>,
     last_manual: Option<String>,
     last_install: Option<String>,
+    // Whether a Windows service was installed before the current Stop bypass
+    // operation (used to word the result notification accurately).
+    stop_bypass_had_service: bool,
 
     modal: Option<Modal>,
     modal_prev_open: bool,
@@ -2220,6 +2226,10 @@ impl App {
             .iter()
             .map(|&kind| ListEditState::load(&env.lists(), kind))
             .collect();
+        // Prefer the strategy that is actually running (manual or service) over
+        // the first file in the list, so the Strategies page matches Overview.
+        let initial_selected = match_running_strategy(&strategies, status.strategy.as_deref())
+            .or_else(|| strategies.first().cloned());
 
         let mut app = App {
             game_mode: status.game_mode,
@@ -2231,7 +2241,8 @@ impl App {
             auto_update: auto_update_setting,
             start_with_windows: core::is_start_with_windows(),
             is_admin: core::is_admin(),
-            selected: strategies.first().cloned(),
+            selected: initial_selected,
+            scroll_strategy_to_selected: false,
             env,
             settings,
             status,
@@ -2300,6 +2311,7 @@ impl App {
             diag_reply: None,
             last_manual: None,
             last_install: None,
+            stop_bypass_had_service: false,
             modal: None,
             modal_prev_open: false,
             modal_gen: 0,
@@ -3867,7 +3879,11 @@ impl App {
                 self.ipset_mode = self.status.ipset.clone();
                 self.youtube_ws = self.status.youtube_ws.clone();
                 self.refresh_profile();
-                if self.selected.is_none() {
+                if let Some(run) =
+                    match_running_strategy(&self.strategies, self.status.strategy.as_deref())
+                {
+                    self.selected = Some(run);
+                } else if self.selected.is_none() {
                     self.selected = self.strategies.first().cloned();
                 }
                 // An update/download replaced the zapret files; the WPF app
@@ -3928,8 +3944,12 @@ impl App {
                 if kind == OpKind::StopBypass {
                     // Result as a non-blocking notification; no popup to close.
                     let stopped = !self.status.winws && self.status.service == "not_installed";
-                    let (nkind, text) =
-                        stop_bypass_result(self.settings.lang == "ru", code, stopped);
+                    let (nkind, text) = stop_bypass_result(
+                        self.settings.lang == "ru",
+                        code,
+                        stopped,
+                        self.stop_bypass_had_service,
+                    );
                     self.notify(nkind, text);
                     self.refresh_status_soon();
                     self.refresh_tray_tip();
@@ -6186,6 +6206,8 @@ impl App {
                     return;
                 }
                 let ru = self.settings.lang == "ru";
+                let had_service = st.service != "not_installed";
+                self.stop_bypass_had_service = had_service;
                 self.spawn(
                     self.lv("Остановка обхода", "Stopping bypass"),
                     OpKind::StopBypass,
@@ -6205,7 +6227,7 @@ impl App {
                         });
                         // While the window is hidden the UI update loop is
                         // paused, so raise the Windows notification here.
-                        let (_, text) = stop_bypass_result(ru, code, stopped);
+                        let (_, text) = stop_bypass_result(ru, code, stopped, had_service);
                         tray::balloon_if_hidden("ZapretManager", &text);
                     },
                 );
@@ -15487,6 +15509,13 @@ impl App {
             .collect();
         let current = self.selected.clone().unwrap_or_default();
         let mut new_selected: Option<String> = None;
+        let running_strategy = if self.status.winws || self.status.service == "running" {
+            match_running_strategy(&self.strategies, self.status.strategy.as_deref())
+        } else {
+            None
+        };
+        let running_label = self.lv("запущена", "running");
+        let scroll_to_selected = self.scroll_strategy_to_selected;
 
         let list_h = (ui.available_height() - 62.0).max(120.0);
         egui::ScrollArea::vertical()
@@ -15498,11 +15527,17 @@ impl App {
                 ui.set_width(ui.available_width());
                 for name in &list {
                     let selected = name.eq_ignore_ascii_case(&current);
+                    let is_running = running_strategy
+                        .as_deref()
+                        .map_or(false, |r| r.eq_ignore_ascii_case(name));
                     ui.add_space(2.0);
                     let (rect, resp) = ui.allocate_exact_size(
                         egui::vec2(ui.available_width(), 38.0),
                         Sense::click(),
                     );
+                    if scroll_to_selected && selected {
+                        resp.scroll_to_me(Some(egui::Align::Center));
+                    }
                     resp.widget_info(|| {
                         egui::WidgetInfo::selected(
                             egui::WidgetType::SelectableLabel,
@@ -15533,6 +15568,15 @@ impl App {
                         font_reg(TEXT_BODY),
                         p.text,
                     );
+                    if is_running {
+                        ui.painter().text(
+                            egui::pos2(rect.right() - 12.0, rect.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            running_label.as_str(),
+                            font_semi(TEXT_MUTED),
+                            p.success,
+                        );
+                    }
                     if resp.has_focus() {
                         paint_focus_ring(ui, &p, rect, 8.0);
                     }
@@ -15541,6 +15585,7 @@ impl App {
                     }
                 }
             });
+        self.scroll_strategy_to_selected = false;
         if let Some(s) = new_selected {
             self.selected = Some(s);
         }
@@ -22064,16 +22109,26 @@ fn install_result(ru: bool, name: &str, code: i32, state: &str) -> (NoticeKind, 
     }
 }
 
-fn stop_bypass_result(ru: bool, code: i32, stopped: bool) -> (NoticeKind, String) {
+fn stop_bypass_result(
+    ru: bool,
+    code: i32,
+    stopped: bool,
+    had_service: bool,
+) -> (NoticeKind, String) {
     let l = |ru_s: &str, en: &str| if ru { ru_s.to_string() } else { en.to_string() };
     if code == 0 && stopped {
-        (
-            NoticeKind::Success,
+        let text = if had_service {
             l(
                 "Обход остановлен. Служба удалена, драйвер выгружен.",
                 "Bypass stopped. The service was removed and the driver unloaded.",
-            ),
-        )
+            )
+        } else {
+            l(
+                "Обход остановлен. Драйвер выгружен.",
+                "Bypass stopped. The driver was unloaded.",
+            )
+        };
+        (NoticeKind::Success, text)
     } else if stopped {
         (
             NoticeKind::Warning,
@@ -27095,6 +27150,14 @@ impl eframe::App for App {
             if tab == Tab::Overview {
                 self.refresh_status_async();
             }
+            if tab == Tab::Strategies {
+                if let Some(run) =
+                    match_running_strategy(&self.strategies, self.status.strategy.as_deref())
+                {
+                    self.selected = Some(run);
+                }
+                self.scroll_strategy_to_selected = true;
+            }
             if tab == Tab::Finder && self.busy_kind != BusyKind::Test {
                 self.refresh_results();
             }
@@ -27322,6 +27385,28 @@ fn strategy_file_name(name: &str) -> String {
     } else {
         format!("{name}.bat")
     }
+}
+
+/// Comparison key for strategy names: the winws window title contains the
+/// strategy name without `.bat` (for example `general (ALT14)`), while the
+/// strategy list contains file names (`general (ALT14).bat`).
+fn strategy_match_key(name: &str) -> String {
+    let mut key = name.trim().to_ascii_lowercase();
+    if let Some(stripped) = key.strip_suffix(".bat") {
+        key = stripped.trim().to_string();
+    }
+    key
+}
+
+fn match_running_strategy(strategies: &[String], running: Option<&str>) -> Option<String> {
+    let key = strategy_match_key(running?);
+    if key.is_empty() {
+        return None;
+    }
+    strategies
+        .iter()
+        .find(|s| strategy_match_key(s) == key)
+        .cloned()
 }
 
 /// Applies the best strategy using the same launch method that was active
@@ -28847,6 +28932,33 @@ mod tests {
             dpi_localize_official_text("НЕДОСТУПНО", true),
             "НЕДОСТУПНО"
         );
+    }
+
+    #[test]
+    fn running_strategy_match_and_stop_bypass_wording() {
+        let list = vec![
+            "general (ALT).bat".to_string(),
+            "general (ALT14).bat".to_string(),
+        ];
+        assert_eq!(
+            match_running_strategy(&list, Some("general (ALT14)")),
+            Some("general (ALT14).bat".to_string())
+        );
+        assert_eq!(
+            match_running_strategy(&list, Some("GENERAL (ALT14).BAT")),
+            Some("general (ALT14).bat".to_string())
+        );
+        assert_eq!(match_running_strategy(&list, Some("unknown")), None);
+        assert_eq!(match_running_strategy(&list, None), None);
+
+        let (kind, text) = stop_bypass_result(true, 0, true, false);
+        assert!(matches!(kind, NoticeKind::Success));
+        assert!(text.contains("Обход остановлен"));
+        assert!(!text.contains("Служба удалена"));
+        let (_, text_service) = stop_bypass_result(true, 0, true, true);
+        assert!(text_service.contains("Служба удалена"));
+        let (_, text_en) = stop_bypass_result(false, 0, true, false);
+        assert_eq!(text_en, "Bypass stopped. The driver was unloaded.");
     }
 
     #[test]

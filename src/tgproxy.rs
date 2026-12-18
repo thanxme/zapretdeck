@@ -146,6 +146,27 @@ pub fn official_config_path() -> PathBuf {
     data_dir().join("config.json")
 }
 
+fn native_active_marker_path() -> PathBuf {
+    manager_config_dir().join("native-active.flag")
+}
+
+/// Remembers that the built-in native proxy was running when the application
+/// exited, so it can be started automatically on the next launch.
+pub fn mark_native_running(running: bool) {
+    let path = native_active_marker_path();
+    if running {
+        let _ = fs::create_dir_all(manager_config_dir());
+        let _ = fs::write(path, "1");
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Whether the native proxy was left running when the app last exited.
+pub fn native_was_running() -> bool {
+    native_active_marker_path().is_file()
+}
+
 pub fn backups_dir() -> PathBuf {
     component_dir().join("backups")
 }

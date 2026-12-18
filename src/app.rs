@@ -2634,6 +2634,34 @@ impl App {
         if let Some(text) = core::take_pending_notice() {
             app.notify(NoticeKind::Warning, text);
         }
+        // Restore the native Telegram proxy when it was running before the
+        // application was closed. An explicit Stop removes the marker, so a
+        // stopped proxy stays stopped.
+        if tgproxy::native_was_running() {
+            if app.settings.tgproxy_engine == "native" {
+                match app.tgproxy_native_start() {
+                    Ok(()) => {
+                        app.push_tg_log(
+                            "[INFO] Native Telegram proxy started automatically after restart.",
+                        );
+                        let text = app.lv(
+                            "Нативный движок Telegram-прокси запущен автоматически.",
+                            "The native Telegram proxy engine was started automatically.",
+                        );
+                        app.notify(NoticeKind::Success, text);
+                    }
+                    Err(e) => {
+                        let msg = app.tgproxy_native_error_text(&e);
+                        app.push_tg_log(&format!(
+                            "[ERROR] Native Telegram proxy autostart failed: {e}"
+                        ));
+                        app.notify(NoticeKind::Error, msg);
+                    }
+                }
+            } else {
+                tgproxy::mark_native_running(false);
+            }
+        }
 
         // Background scheduler: auto strategy selection + update checks. It runs
         // independently of the UI so it keeps working while hidden in the tray.
@@ -7845,6 +7873,11 @@ impl App {
     }
 
     fn tgproxy_stop_native(&mut self) -> bool {
+        // An explicit stop (Stop button, switching the engine, data cleanup)
+        // clears the auto-start marker. A normal application exit does not
+        // call this function, so the marker survives and the proxy is started
+        // again on the next launch.
+        tgproxy::mark_native_running(false);
         if let Some(mut proxy) = self.native_proxy.take() {
             let was = proxy.is_running();
             proxy.stop();
@@ -7887,6 +7920,7 @@ impl App {
             values.host, values.port
         ));
         self.native_proxy = Some(proxy);
+        tgproxy::mark_native_running(true);
         self.tg_status = tgproxy::status();
         Ok(())
     }

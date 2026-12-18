@@ -45,7 +45,9 @@ https://github.com/thanxme/zapretdeck/releases/latest/download/latest.json
 
 ## Сторонние компоненты
 
-- [zapret](https://github.com/Flowseal/zapret-discord-youtube) — утилиты обхода DPI и официальные списки.
+- [zapret (bol-van)](https://github.com/bol-van/zapret) — оригинальный проект zapret, на котором основан используемый форк.
+- [zapret-discord-youtube (Flowseal)](https://github.com/Flowseal/zapret-discord-youtube) — форк zapret с утилитами обхода DPI и официальными списками, которыми управляет ZapretDeck.
+- [zapret-win-bundle (bol-van)](https://github.com/bol-van/zapret-win-bundle) — источник файлов `windivert-hide` (`WinDivert.dll`, `Monkey64.sys`) для скрытия WinDivert от античитов. Встроенная копия в `assets\windivert-hide` и загрузка для сверки SHA-256 берутся из ветки `master`, папка [`windivert-hide`](https://github.com/bol-van/zapret-win-bundle/tree/master/windivert-hide); ZapretDeck эти файлы не изменяет.
 - [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) — официальный клиент Telegram-прокси (MIT).
 - [dpi-detector](https://github.com/Runnin4ik/dpi-detector) — официальный модуль DPI-детектора (MIT).
 

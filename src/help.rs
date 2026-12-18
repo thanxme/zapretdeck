@@ -360,6 +360,7 @@ Telegram-прокси в ZapretManager — локальный MTProto-прокс
 - Проверьте интернет и доступность Cloudflare, правильность DC → IP и секрета.
 - Посмотрите журнал Telegram-прокси (раздел «Журнал Telegram-прокси»): в карточке журнала есть режимы «События» и «Весь вывод», запись на диск и очистка. Для официального клиента подробный журнал создаётся им самим в его папке.
 - Если Telegram не подключается после смены движка или настроек, перезапустите прокси и заново скопируйте ссылку в Telegram.
+- Если в журнале появляются сообщения «bad client handshake (wrong secret or protocol)», Telegram использует другой секрет или порт: приложение покажет предупреждение — заново откройте ссылку кнопкой «Открыть в Telegram» в разделе «Подключение» и подтвердите настройки в Telegram.
 "#,
         body_en: r#"# What it is and why
 The Telegram proxy in ZapretManager is a local MTProto proxy for Telegram Desktop. It accepts Telegram connections on your computer and forwards traffic to Telegram servers over WebSocket (often through Cloudflare). This helps when a direct connection to Telegram is slow or unstable. It is a separate component: it is not part of zapret and is not a VPN for the whole internet.
@@ -397,6 +398,7 @@ The Telegram proxy in ZapretManager is a local MTProto proxy for Telegram Deskto
 - Check the internet, Cloudflare availability, DC → IP values and the secret.
 - Check the Telegram proxy log (the “Telegram proxy log” section): the log card has “Events” and “All output” modes, disk logging and clearing. For the official client, its detailed log is written by the client itself in its own folder.
 - If Telegram does not connect after changing the engine or settings, restart the proxy and copy the link into Telegram again.
+- If the log shows “bad client handshake (wrong secret or protocol)”, Telegram is using a different secret or port: the app shows a warning — reopen the link with “Open in Telegram” in “Connection” and confirm the settings in Telegram.
 "#,
     },
     Topic {

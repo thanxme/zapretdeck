@@ -807,6 +807,12 @@ fn is_tgproxy_log_line(line: &str) -> bool {
         || line.contains("Native Telegram proxy")
 }
 
+/// Native engine line emitted when a client fails the obfuscated2 handshake.
+/// This usually means Telegram still uses an old secret or port.
+fn is_native_bad_handshake_line(line: &str) -> bool {
+    line.contains("[native]") && line.contains("bad client handshake")
+}
+
 fn is_dpi_log_line(line: &str) -> bool {
     line.starts_with("[DPI]")
         || line.contains("DPI Detector")
@@ -1801,6 +1807,10 @@ pub struct App {
     tg_advanced_open: bool,
     tg_official_open: bool,
     native_proxy: Option<nativeproxy::NativeProxy>,
+    // True while the current native proxy episode has reported a bad client
+    // handshake (Telegram uses a different secret/port) and the warning has
+    // been shown. Cleared when the link is reopened/copied or the proxy restarts.
+    tg_handshake_warned: bool,
     tg_host: String,
     tg_port: String,
     tg_secret: String,
@@ -2424,6 +2434,7 @@ impl App {
             tg_advanced_open: false,
             tg_official_open: false,
             native_proxy: None,
+            tg_handshake_warned: false,
             tg_host: String::new(),
             tg_port: String::new(),
             tg_secret: String::new(),
@@ -3459,6 +3470,33 @@ impl App {
         }
     }
 
+    fn tg_handshake_warning_text(&self) -> String {
+        self.lv(
+            "Telegram подключается к нативному прокси с другим секретом или портом. Заново откройте ссылку кнопкой «Открыть в Telegram» в разделе «Подключение» и подтвердите настройки в Telegram.",
+            "Telegram is connecting to the native proxy with a different secret or port. Reopen the link with the “Open in Telegram” button in “Connection” and confirm the settings in Telegram.",
+        )
+    }
+
+    /// Reacts once to `bad client handshake` lines from the native engine:
+    /// records a journal line, shows a warning notification and keeps a banner
+    /// in the Connection card until the link is reopened/copied or the proxy
+    /// restarts. Repeated handshake failures in the same episode stay quiet.
+    fn note_tg_bad_handshake(&mut self) {
+        if self.quitting
+            || self.settings.tgproxy_engine != "native"
+            || !self.tgproxy_native_is_running()
+            || self.tg_handshake_warned
+        {
+            return;
+        }
+        self.tg_handshake_warned = true;
+        self.push_tg_log(
+            "[WARN] Native Telegram proxy: bad client handshake (wrong secret or port). Reopen the “Open in Telegram” link to update Telegram.",
+        );
+        let text = self.tg_handshake_warning_text();
+        self.notify(NoticeKind::Warning, text);
+    }
+
     /// Background success: keep the history entry and raise a tray balloon
     /// only when the window is not focused, never an in-app toast.
     fn notify_background(&mut self, kind: NoticeKind, text: String) {
@@ -4431,10 +4469,14 @@ impl App {
                 }
             }
             Msg::TgProxyLogLine(line) => {
+                let bad_handshake = is_native_bad_handshake_line(&line);
                 if let Some(entry) = LogEntry::from_plain(&line) {
                     self.tg_log_push(entry, false);
                 } else {
                     self.tg_log_push(LogEntry::from_proxy_line(&line), false);
+                }
+                if bad_handshake {
+                    self.note_tg_bad_handshake();
                 }
             }
             Msg::TgProxySwitchDone {
@@ -6884,11 +6926,16 @@ impl App {
                             "Could not open the Telegram link. Copy it manually.",
                         ),
                     );
+                } else {
+                    // The user has been sent the current link; allow a fresh
+                    // warning if handshake failures continue afterwards.
+                    self.tg_handshake_warned = false;
                 }
             }
             Action::TgProxyCopyLink => {
                 let link = self.tgproxy_current_link();
                 if tgproxy::copy_to_clipboard(&link) {
+                    self.tg_handshake_warned = false;
                     self.notify(
                         NoticeKind::Success,
                         self.lv(
@@ -7877,6 +7924,7 @@ impl App {
         // clears the auto-start marker. A normal application exit does not
         // call this function, so the marker survives and the proxy is started
         // again on the next launch.
+        self.tg_handshake_warned = false;
         tgproxy::mark_native_running(false);
         if let Some(mut proxy) = self.native_proxy.take() {
             let was = proxy.is_running();
@@ -7914,6 +7962,7 @@ impl App {
         }
         let lang = self.settings.lang.clone();
         let values = tgproxy::ensure_manager_config(&lang)?;
+        self.tg_handshake_warned = false;
         let proxy = nativeproxy::NativeProxy::start(&values)?;
         self.push_tg_log(&format!(
             "[INFO] Native Telegram proxy listening on {}:{}",
@@ -16308,6 +16357,12 @@ impl App {
         let mut engine = engine_now.clone();
         let engine_native = engine_now == "native";
         let native_running = self.tgproxy_native_is_running();
+        let handshake_warned = engine_native && native_running && self.tg_handshake_warned;
+        let handshake_warning = if handshake_warned {
+            self.tg_handshake_warning_text()
+        } else {
+            String::new()
+        };
         let running = if engine_native {
             native_running
         } else {
@@ -16963,6 +17018,17 @@ impl App {
                     ui.add(
                         egui::Label::new(
                             RichText::new(note_config_bad.as_str())
+                                .size(TEXT_MUTED)
+                                .color(p.warning),
+                        )
+                        .wrap(),
+                    );
+                }
+                if handshake_warned {
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(handshake_warning.as_str())
                                 .size(TEXT_MUTED)
                                 .color(p.warning),
                         )
@@ -29151,6 +29217,23 @@ mod tests {
         ));
         assert!(!is_tgproxy_log_line(
             "[INFO] Strategy service started."
+        ));
+    }
+
+    #[test]
+    fn native_bad_handshake_line_detection() {
+        assert!(is_native_bad_handshake_line(
+            "2026-12-18 20:00:00 [native] bad client handshake (wrong secret or protocol)"
+        ));
+        assert!(!is_native_bad_handshake_line(
+            "2026-12-18 20:00:00 [native] direct WS connected"
+        ));
+        assert!(!is_native_bad_handshake_line(
+            "2026-12-18 20:00:00 [native] stopped"
+        ));
+        // The UI's own warning line must never re-trigger the detector.
+        assert!(!is_native_bad_handshake_line(
+            "[WARN] Native Telegram proxy: bad client handshake (wrong secret or port)."
         ));
     }
 

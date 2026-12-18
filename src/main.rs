@@ -1,0 +1,128 @@
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
+mod app;
+mod core;
+mod dpi;
+mod dpi_native;
+mod dpi_report;
+mod help;
+mod lists;
+mod nativeproxy;
+mod tgproxy;
+mod tray;
+mod update;
+
+use std::io::Write;
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let dir = std::env::var("APPDATA")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join("ZapretManager");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("error.log");
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "[{}]\n{}\n", core::now_string(), info);
+        }
+    }));
+}
+
+fn main() {
+    install_panic_hook();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let noelevate = args
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case("--noelevate"));
+    let background = args.iter().any(|a| a.eq_ignore_ascii_case("--background"));
+    let restore = args.iter().any(|a| a.eq_ignore_ascii_case("--restore"));
+
+    // Update helper mode: a detached copy of this executable waits for the
+    // old instance to exit, swaps/installs the staged folder, restores the
+    // bypass and starts the new instance. It must run before any single
+    // instance or elevation handling.
+    if let Some(pos) = args
+        .iter()
+        .position(|a| a.eq_ignore_ascii_case("--apply-update"))
+    {
+        if let Some(journal) = args.get(pos + 1) {
+            std::process::exit(update::run_helper(journal));
+        }
+        std::process::exit(1);
+    }
+
+    // ZapretManager self-update helper: replace this executable, create a
+    // backup and relaunch the new (or rolled-back) version automatically.
+    if let Some(pos) = args
+        .iter()
+        .position(|a| a.eq_ignore_ascii_case("--apply-manager-update"))
+    {
+        if let Some(journal) = args.get(pos + 1) {
+            std::process::exit(update::run_manager_helper(journal));
+        }
+        std::process::exit(1);
+    }
+
+    // Helper mode: another launch asked us (elevated) to bring the existing
+    // window back from the tray. Signal its tray thread and exit.
+    if restore {
+        tray::request_show();
+        core::bring_to_front();
+        return;
+    }
+
+    // If another copy is already running, just ask its tray thread to restore
+    // the window and exit. This runs before any elevation, so a second launch
+    // never triggers UAC: WM_TRAY_SHOW is explicitly allowed through UIPI by
+    // the running instance.
+    if core::probe_existing_instance() {
+        tray::request_show();
+        return;
+    }
+
+    if !noelevate && !core::is_admin() {
+        core::elevate(background);
+        return;
+    }
+
+    // Single instance, checked again after the runas relaunch.
+    let instance = match core::acquire_instance() {
+        Some(h) => h,
+        None => {
+            tray::request_show();
+            core::bring_to_front();
+            return;
+        }
+    };
+    let _instance = instance;
+
+    let env = core::Env::from_exe();
+    let mut settings = core::Settings::load();
+    if settings.lang != "ru" && settings.lang != "en" {
+        settings.lang = core::Settings::default().lang;
+    }
+    if settings.window_w < 1024.0 {
+        settings.window_w = 1024.0;
+    }
+    if settings.window_h < 680.0 {
+        settings.window_h = 680.0;
+    }
+
+    tray::start(settings.lang == "ru");
+
+    if let Err(e) = app::run(env, settings, background) {
+        let dir = std::env::var("APPDATA")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join("ZapretManager");
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("error.log"))
+        {
+            let _ = writeln!(f, "[{}] eframe error: {e}\n", core::now_string());
+        }
+    }
+}

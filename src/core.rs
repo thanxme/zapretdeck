@@ -1987,7 +1987,10 @@ fn kill_winws(env: &Env) {
 
 pub fn read_strategy_name(_cwd: &Path) -> Option<String> {
     const KEY_READ: u32 = 0x0002_0019;
-    let hklm = 0x8000_0005usize as Handle;
+    // Predefined HKEY_LOCAL_MACHINE handle (0x80000002). Using the wrong
+    // predefined key here made the service strategy always read as None.
+    const HKEY_LOCAL_MACHINE: usize = 0x8000_0002;
+    let hklm = HKEY_LOCAL_MACHINE as Handle;
     let subkey = wide(r"SYSTEM\CurrentControlSet\Services\zapret");
     let mut hkey: Handle = std::ptr::null_mut();
     let rc = unsafe {

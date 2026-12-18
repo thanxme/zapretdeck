@@ -3,7 +3,7 @@
 //!
 //! The client itself is a separate PyInstaller tray application. The manager
 //! stores it outside the zapret folder (under
-//! `%APPDATA%\ZapretManager\tgws`), keeps it in portable mode (`TgWsProxy_data`
+//! `%APPDATA%\ZapretDeck\tgws`), keeps it in portable mode (`TgWsProxy_data`
 //! next to the exe) so the module can be removed cleanly, and manages its
 //! config, process, updates, backups and integrity.
 
@@ -52,7 +52,7 @@ fn appdata_root() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
 }
 
 pub fn component_dir() -> PathBuf {
@@ -1263,7 +1263,7 @@ pub fn fetch_latest() -> Result<ReleaseInfo, String> {
             "--max-time",
             "20",
             "-H",
-            "User-Agent: ZapretManager",
+            "User-Agent: ZapretDeck",
             "-H",
             "Accept: application/vnd.github+json",
             RELEASES_LATEST_API,
@@ -1303,7 +1303,7 @@ fn download_release_with_progress(
         &release.asset_url,
         &temp,
         &component_dir(),
-        Some("ZapretManager"),
+        Some("ZapretDeck"),
         240,
         2,
         &mut on_download,

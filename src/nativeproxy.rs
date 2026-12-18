@@ -2392,7 +2392,7 @@ unsafe impl Sync for H2Lane {}
 
 impl H2Lane {
     fn connect(host: &str) -> Result<H2Lane, String> {
-        let agent = wide("ZapretManager/1.0");
+        let agent = wide("ZapretDeck/1.0");
         let session = unsafe {
             WinHttpOpen(agent.as_ptr(), 1, std::ptr::null(), std::ptr::null(), 0)
         };

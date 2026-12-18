@@ -1,4 +1,4 @@
-// Core (non-UI) logic for the Rust port of ZapretManager.
+// Core (non-UI) logic for the Rust port of ZapretDeck.
 // Everything here shells out to the original zapret .bat/.ps1 files or reads
 // their state files / the registry. The bypass logic itself is never re-implemented.
 
@@ -20,7 +20,12 @@ const ERROR_ALREADY_EXISTS: u32 = 183;
 const ERROR_ACCESS_DENIED: u32 = 5;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const WINDOW_TITLE: &str = concat!("ZapretManager ", env!("CARGO_PKG_VERSION"));
+pub const WINDOW_TITLE: &str = concat!("ZapretDeck ", env!("CARGO_PKG_VERSION"));
+pub const APP_NAME: &str = "ZapretDeck";
+pub const LEGACY_APP_NAME: &str = "ZapretManager";
+pub const APP_EXE_NAME: &str = "ZapretDeck.exe";
+pub const LEGACY_APP_EXE_NAME: &str = "ZapretManager.exe";
+const LEGACY_MIGRATION_MARKER: &str = ".migrated-from-zapretmanager";
 
 // ===================== Win32 FFI =====================
 type Handle = *mut core::ffi::c_void;
@@ -64,6 +69,92 @@ pub fn now_string() -> String {
     )
 }
 
+// ===================== app data migration =====================
+
+pub fn appdata_base_dir() -> PathBuf {
+    std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+}
+
+pub fn legacy_appdata_dir() -> PathBuf {
+    appdata_base_dir().join(LEGACY_APP_NAME)
+}
+
+fn copy_tree_keep_existing(src: &Path, dst: &Path) -> bool {
+    let mut ok = true;
+    let entries = match fs::read_dir(src) {
+        Ok(rd) => rd,
+        Err(_) => return false,
+    };
+    for entry in entries.flatten() {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let ft = match entry.file_type() {
+            Ok(ft) => ft,
+            Err(_) => {
+                ok = false;
+                continue;
+            }
+        };
+        if ft.is_dir() {
+            if fs::create_dir_all(&to).is_err() {
+                ok = false;
+                continue;
+            }
+            if !copy_tree_keep_existing(&from, &to) {
+                ok = false;
+            }
+        } else if ft.is_file() {
+            // Existing data in the new folder is newer/authoritative; only
+            // missing files are filled in.
+            if to.exists() {
+                continue;
+            }
+            if let Err(_) = fs::copy(&from, &to) {
+                ok = false;
+            }
+        }
+    }
+    ok
+}
+
+/// Copies `%APPDATA%\ZapretManager` to `%APPDATA%\ZapretDeck` while keeping
+/// the old folder untouched as a backup. Existing files in the new folder are
+/// never overwritten; the operation is recorded by a marker so it runs once.
+fn migrate_legacy_appdata_dirs(old: &Path, new: &Path) -> bool {
+    if !old.is_dir() || old == new {
+        return false;
+    }
+    let marker = new.join(LEGACY_MIGRATION_MARKER);
+    if marker.is_file() {
+        return false;
+    }
+    if fs::create_dir_all(new).is_err() {
+        return false;
+    }
+    let ok = copy_tree_keep_existing(old, new);
+    if ok {
+        let _ = fs::write(
+            &marker,
+            format!(
+                "Migrated from {} at {}\nThe old folder is preserved as a backup.\n",
+                old.display(),
+                now_string()
+            ),
+        );
+    }
+    ok
+}
+
+/// One-time migration of user data from the old ZapretManager name. Returns
+/// true when files were copied from the legacy folder.
+pub fn migrate_legacy_appdata() -> bool {
+    let old = legacy_appdata_dir();
+    let new = appdata_base_dir().join(APP_NAME);
+    migrate_legacy_appdata_dirs(&old, &new)
+}
+
 // ===================== application log files =====================
 
 const APP_LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
@@ -73,7 +164,7 @@ pub fn logs_dir() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("logs")
 }
 
@@ -521,7 +612,7 @@ pub fn bring_to_front() {
 
 /// Returns true when another instance already exists.
 pub fn probe_existing_instance() -> bool {
-    let name = wide("ZapretManager_Rust_SingleInstance");
+    let name = wide("ZapretDeck_Rust_SingleInstance");
     unsafe {
         let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         if h.is_null() {
@@ -538,7 +629,7 @@ pub fn probe_existing_instance() -> bool {
 /// Acquires the single-instance mutex. Returns the raw handle (kept alive for the
 /// process lifetime) or None if another instance owns it.
 pub fn acquire_instance() -> Option<usize> {
-    let name = wide("ZapretManager_Rust_SingleInstance");
+    let name = wide("ZapretDeck_Rust_SingleInstance");
     unsafe {
         let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         if h.is_null() {
@@ -584,7 +675,7 @@ pub struct Settings {
     pub update_check_on_startup: bool,
     pub create_backup: bool,
     pub keep_backups: u32,
-    // ZapretManager self-update policy (separate from zapret updates).
+    // ZapretDeck self-update policy (separate from zapret updates).
     // "off" | "notify" | "auto".
     pub manager_update_mode: String,
     pub manager_update_hours: u32,
@@ -745,7 +836,7 @@ fn settings_path() -> PathBuf {
     let dir = std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir());
-    dir.join("ZapretManager").join("settings-rust.ini")
+    dir.join("ZapretDeck").join("settings-rust.ini")
 }
 
 impl Settings {
@@ -2488,7 +2579,7 @@ pub fn install_service(
     let log_path = std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("install-log.txt");
     let mut log_file = {
         let _ = fs::create_dir_all(log_path.parent().unwrap_or(env.base.as_path()));
@@ -2686,7 +2777,7 @@ fn youtube_ws_test_backup_path() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("youtube_ws_test.bak")
 }
 
@@ -2834,7 +2925,7 @@ fn hide_data_dir() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("windivert-hide")
 }
 
@@ -3014,7 +3105,7 @@ fn pending_notice_path() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("pending-notice.txt")
 }
 
@@ -3376,14 +3467,19 @@ pub fn set_auto_update(env: &Env, enabled: bool) {
     }
 }
 
-pub fn is_start_with_windows() -> bool {
+fn run_value_exists(value: &str) -> bool {
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    let (code, out) = capture(
-        "reg.exe",
-        &["query", key, "/v", "ZapretManager"],
-        Path::new("."),
-    );
-    code == 0 && out.contains("ZapretManager")
+    let (code, _) = capture("reg.exe", &["query", key, "/v", value], Path::new("."));
+    code == 0
+}
+
+fn delete_run_value(value: &str) {
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    capture("reg.exe", &["delete", key, "/v", value, "/f"], Path::new("."));
+}
+
+pub fn is_start_with_windows() -> bool {
+    run_value_exists(APP_NAME) || run_value_exists(LEGACY_APP_NAME)
 }
 
 pub fn set_start_with_windows(enabled: bool) {
@@ -3395,15 +3491,14 @@ pub fn set_start_with_windows(enabled: bool) {
         let value = format!("\"{exe}\" --background");
         capture(
             "reg.exe",
-            &["add", key, "/v", "ZapretManager", "/t", "REG_SZ", "/d", &value, "/f"],
+            &["add", key, "/v", APP_NAME, "/t", "REG_SZ", "/d", &value, "/f"],
             Path::new("."),
         );
+        // The old name is removed once the new autostart entry is written.
+        delete_run_value(LEGACY_APP_NAME);
     } else {
-        capture(
-            "reg.exe",
-            &["delete", key, "/v", "ZapretManager", "/f"],
-            Path::new("."),
-        );
+        delete_run_value(APP_NAME);
+        delete_run_value(LEGACY_APP_NAME);
     }
 }
 
@@ -3824,7 +3919,7 @@ pub fn runs_journal_path() -> PathBuf {
     let dir = std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir());
-    dir.join("ZapretManager").join("test-runs-rust.txt")
+    dir.join("ZapretDeck").join("test-runs-rust.txt")
 }
 
 /// Reads the run journal written by the app after each finished test.
@@ -4260,7 +4355,7 @@ fn is_app_file(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_lowercase();
-    if name == "zapretmanager.exe" || name == "zapret-ui-rust.exe" {
+    if name == "zapretdeck.exe" || name == "zapretmanager.exe" || name == "zapret-ui-rust.exe" {
         return true;
     }
     if let Ok(cur) = std::env::current_exe() {
@@ -4708,7 +4803,7 @@ pub fn integrity_path() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("integrity-rust.txt")
 }
 
@@ -4823,6 +4918,7 @@ pub fn resolve_reference_version(env: &Env) -> Result<String, NetError> {
 
 fn is_manager_exe_name(name: &str) -> bool {
     name.eq_ignore_ascii_case("zapret-ui-rust.exe")
+        || name.eq_ignore_ascii_case("zapretdeck.exe")
         || name.eq_ignore_ascii_case("zapretmanager.exe")
 }
 
@@ -5136,7 +5232,9 @@ pub fn create_desktop_shortcut() -> bool {
          $w=New-Object -ComObject WScript.Shell; \
          $old=$deskS+'\\Zapret Manager.lnk'; \
          if(Test-Path -LiteralPath $old){{ Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }}; \
-         $s=$w.CreateShortcut($deskS+'\\ZapretManager.lnk'); \
+         $old2=$deskS+'\\ZapretManager.lnk'; \
+         if(Test-Path -LiteralPath $old2){{ Remove-Item -LiteralPath $old2 -Force -ErrorAction SilentlyContinue }}; \
+         $s=$w.CreateShortcut($deskS+'\\ZapretDeck.lnk'); \
          $s.TargetPath=$exeS; \
          $s.WorkingDirectory=$fso.GetFile('{exe}').ParentFolder.ShortPath; \
          $s.IconLocation=$exeS; \
@@ -5170,23 +5268,39 @@ fn desktop_dir() -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
 }
 
-/// Whether a "ZapretManager" shortcut already exists on the desktop.
+/// Whether a "ZapretDeck" (or legacy "ZapretManager") shortcut already exists.
 pub fn desktop_shortcut_exists() -> bool {
     desktop_dir()
-        .map(|desk| desk.join("ZapretManager.lnk").is_file())
+        .map(|desk| {
+            desk.join("ZapretDeck.lnk").is_file() || desk.join("ZapretManager.lnk").is_file()
+        })
         .unwrap_or(false)
 }
 
-/// Removes the "ZapretManager" shortcut from the desktop if it exists.
+/// Recreates the desktop shortcut under the new name when only the legacy
+/// "ZapretManager.lnk" exists; the old shortcut is removed by the creator.
+pub fn migrate_legacy_shortcut() {
+    let Some(desk) = desktop_dir() else {
+        return;
+    };
+    if desk.join("ZapretManager.lnk").is_file() {
+        let _ = create_desktop_shortcut();
+    }
+}
+
+/// Removes the "ZapretDeck" (and legacy "ZapretManager") shortcut if it exists.
 pub fn remove_desktop_shortcut() -> bool {
-    let Some(path) = desktop_dir().map(|desk| desk.join("ZapretManager.lnk")) else {
+    let Some(desk) = desktop_dir() else {
         return false;
     };
-    if path.is_file() {
-        fs::remove_file(path).is_ok()
-    } else {
-        false
+    let mut removed = false;
+    for name in ["ZapretDeck.lnk", "ZapretManager.lnk"] {
+        let path = desk.join(name);
+        if path.is_file() && fs::remove_file(path).is_ok() {
+            removed = true;
+        }
     }
+    removed
 }
 
 /// Lists the backup folders created next to the zapret directory, newest first.
@@ -5292,7 +5406,7 @@ fn fakes_data_dir() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("fakes")
 }
 
@@ -5947,6 +6061,51 @@ mod tests {
         assert_eq!(scores[0].name, run.strategies[0].name);
         let c_score = scores.iter().find(|s| s.name == "C").unwrap();
         assert!((c_score.total - c.total).abs() < 1e-9);
+    }
+
+    #[test]
+    fn legacy_appdata_migration_keeps_old_folder_and_is_one_time() {
+        let base = temp_base("migrate");
+        let old = base.join("ZapretManager");
+        let new = base.join("ZapretDeck");
+        fs::create_dir_all(old.join("tgproxy")).unwrap();
+        fs::write(old.join("settings-rust.ini"), "lang=ru\n").unwrap();
+        fs::write(old.join("tgproxy").join("config.json"), "{\"port\":1443}\n").unwrap();
+
+        assert!(migrate_legacy_appdata_dirs(&old, &new));
+        assert_eq!(fs::read_to_string(new.join("settings-rust.ini")).unwrap(), "lang=ru\n");
+        assert_eq!(
+            fs::read_to_string(new.join("tgproxy").join("config.json")).unwrap(),
+            "{\"port\":1443}\n"
+        );
+        // The old folder stays untouched as a backup.
+        assert!(old.join("settings-rust.ini").is_file());
+        assert!(old.join("tgproxy").join("config.json").is_file());
+        assert!(new.join(LEGACY_MIGRATION_MARKER).is_file());
+
+        // New data must never be overwritten by a later call or by stale old files.
+        fs::write(new.join("settings-rust.ini"), "lang=en\n").unwrap();
+        fs::write(old.join("settings-rust.ini"), "lang=ru\n").unwrap();
+        fs::write(old.join("new-only-old.txt"), "stale\n").unwrap();
+        assert!(!migrate_legacy_appdata_dirs(&old, &new));
+        assert_eq!(fs::read_to_string(new.join("settings-rust.ini")).unwrap(), "lang=en\n");
+        assert!(!new.join("new-only-old.txt").exists());
+
+        // Without a marker, an existing new folder is merged and its files win.
+        let old2 = base.join("ZapretManager2");
+        let new2 = base.join("ZapretDeck2");
+        fs::create_dir_all(&old2).unwrap();
+        fs::create_dir_all(&new2).unwrap();
+        fs::write(old2.join("settings-rust.ini"), "old\n").unwrap();
+        fs::write(old2.join("notifications-rust.txt"), "copied\n").unwrap();
+        fs::write(new2.join("settings-rust.ini"), "new\n").unwrap();
+        assert!(migrate_legacy_appdata_dirs(&old2, &new2));
+        assert_eq!(fs::read_to_string(new2.join("settings-rust.ini")).unwrap(), "new\n");
+        assert_eq!(
+            fs::read_to_string(new2.join("notifications-rust.txt")).unwrap(),
+            "copied\n"
+        );
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]

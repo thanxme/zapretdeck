@@ -17,12 +17,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "ZapretManager"
-            VALUE "FileDescription", "ZapretManager"
+            VALUE "CompanyName", "ZapretDeck"
+            VALUE "FileDescription", "ZapretDeck"
             VALUE "FileVersion", "@VER_VERSION@"
-            VALUE "InternalName", "ZapretManager"
-            VALUE "OriginalFilename", "ZapretManager.exe"
-            VALUE "ProductName", "ZapretManager"
+            VALUE "InternalName", "ZapretDeck"
+            VALUE "OriginalFilename", "ZapretDeck.exe"
+            VALUE "ProductName", "ZapretDeck"
             VALUE "ProductVersion", "@VER_VERSION@"
         END
     END

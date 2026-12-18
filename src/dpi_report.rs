@@ -2347,7 +2347,7 @@ Google            https://dns.google/dns-query
 
     #[test]
     fn english_native_text_report_is_imported() {
-        let sample = "ZapretManager — DPI detector report (native engine)\n\
+        let sample = "ZapretDeck — DPI detector report (native engine)\n\
 Started: 2026-12-17 04:56:13\n\
 Checks: 01\n\
 Duration: 2.8 s\n\n\
@@ -2405,7 +2405,7 @@ Upload: blocked · 0 B/s · 0 bytes · 0.0 s\n";
 
     #[test]
     fn native_text_report_parser_roundtrip_basics() {
-        let sample = "ZapretManager — отчёт DPI-детектора (нативный движок)\n\
+        let sample = "ZapretDeck — отчёт DPI-детектора (нативный движок)\n\
 Запуск: 2026-12-17 04:56:13\n\
 Проверки: 01\n\
 Длительность: 2.8 s\n\n\

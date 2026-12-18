@@ -51,7 +51,7 @@ fn appdata_root() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
 }
 
 pub fn component_dir() -> PathBuf {
@@ -436,7 +436,7 @@ pub fn fetch_latest() -> Result<ReleaseInfo, String> {
             "--max-time",
             "20",
             "-H",
-            "User-Agent: ZapretManager",
+            "User-Agent: ZapretDeck",
             "-H",
             "Accept: application/vnd.github+json",
             RELEASES_LATEST_API,
@@ -473,7 +473,7 @@ fn download_release_with_progress(
         &release.asset_url,
         &temp,
         &component_dir(),
-        Some("ZapretManager"),
+        Some("ZapretDeck"),
         300,
         2,
         &mut on_download,

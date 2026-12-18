@@ -2572,8 +2572,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "zapret-manager"
-version = "0.9.0"
+name = "zapretdeck"
+version = "0.9.1"
 dependencies = [
  "eframe",
  "png",

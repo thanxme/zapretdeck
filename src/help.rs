@@ -64,11 +64,11 @@ static TOPICS: [Topic; 11] = [
         category_en: "Basics",
         title_ru: "Быстрый старт",
         title_en: "Quick start",
-        body_ru: r#"# Что такое ZapretManager
-ZapretManager — менеджер для Windows, который объединяет управление обходом DPI-блокировок через zapret, локальный Telegram-прокси, проверку DPI-детектором, обновлениями, резервными копиями и целостностью файлов. Приложение не заменяет zapret, а помогает правильно настроить, запустить и обслуживать его.
+        body_ru: r#"# Что такое ZapretDeck
+ZapretDeck — менеджер для Windows, который объединяет управление обходом DPI-блокировок через zapret, локальный Telegram-прокси, проверку DPI-детектором, обновлениями, резервными копиями и целостностью файлов. Приложение не заменяет zapret, а помогает правильно настроить, запустить и обслуживать его.
 
 ## Первый запуск
-- Менеджер работает с папкой zapret, в которой лежит файл ZapretManager.exe. Если файлы zapret не найдены, Главное предложит скачать официальный архив.
+- Менеджер работает с папкой zapret, в которой лежит файл ZapretDeck.exe. Если файлы zapret не найдены, Главное предложит скачать официальный архив.
 - Для запуска службы Windows и работы драйвера WinDivert нужны права администратора. Без них доступны чтение состояния, нативный Telegram-прокси, DPI-детектор и часть настроек.
 - Язык RU/EN и светлая/тёмная тема переключаются в верхней панели. Масштаб интерфейса 100–150% находится в разделе «Настройки приложения → Интерфейс».
 - Левое меню сворачивается в узкую панель иконок и разворачивается обратно кнопкой с тремя полосками в левом верхнем углу; состояние запоминается.
@@ -84,8 +84,8 @@ ZapretManager — менеджер для Windows, который объедин
 - Настройки приложения — запуск и окно, интерфейс, журнал приложения, сброс и удаление данных.
 
 ## Где хранятся данные
-- Настройки, уведомления, история обновлений, журналы и резервные копии списков: %APPDATA%\ZapretManager.
-- Журналы: %APPDATA%\ZapretManager\logs (zapret.log, app.log, tgproxy.log, dpi.log, dpi-official.log).
+- Настройки, уведомления, история обновлений, журналы и резервные копии списков: %APPDATA%\ZapretDeck.
+- Журналы: %APPDATA%\ZapretDeck\logs (zapret.log, app.log, tgproxy.log, dpi.log, dpi-official.log).
 - Резервные копии zapret: рядом с папкой zapret, в папках вида «<имя zapret> backup <дата>».
 - Пользовательские списки: в папке lists внутри папки zapret.
 - Результаты тестов стратегий: utils\test results внутри папки zapret.
@@ -94,11 +94,11 @@ ZapretManager — менеджер для Windows, который объедин
 - Приложение не отправляет телеметрию. Сеть используется для проверки обновлений, загрузки списков и модулей с GitHub, проверок DPI-детектора и работы Telegram-прокси.
 - Справка открывается кнопкой «?» в верхней панели рядом с колокольчиком или клавишей F1. Окно справки не блокирует работу приложения; закрывается по Esc, F1 или крестику.
 "#,
-        body_en: r#"# What ZapretManager is
-ZapretManager is a Windows manager that brings together control of DPI bypass through zapret, a local Telegram proxy, DPI detector checks, updates, backups and file integrity. It does not replace zapret; it helps you configure, run and maintain it.
+        body_en: r#"# What ZapretDeck is
+ZapretDeck is a Windows manager that brings together control of DPI bypass through zapret, a local Telegram proxy, DPI detector checks, updates, backups and file integrity. It does not replace zapret; it helps you configure, run and maintain it.
 
 ## First launch
-- The manager works with a zapret folder containing ZapretManager.exe. If zapret files are not found, Overview offers to download the official archive.
+- The manager works with a zapret folder containing ZapretDeck.exe. If zapret files are not found, Overview offers to download the official archive.
 - Administrator rights are required to install/run the Windows service and manage the WinDivert driver. Without them, status reading, the native Telegram proxy, the DPI detector and some settings remain available.
 - The RU/EN language and light/dark theme are switched in the top bar. Interface scale 100–150% is in “App settings → Interface”.
 - The left menu collapses into a narrow icon rail and expands back with the three-line button in the top-left corner; the state is remembered.
@@ -114,8 +114,8 @@ ZapretManager is a Windows manager that brings together control of DPI bypass th
 - App settings — launch and window, interface, application log, reset and data removal.
 
 ## Where data is stored
-- Settings, notifications, update history, logs and list backups: %APPDATA%\ZapretManager.
-- Logs: %APPDATA%\ZapretManager\logs (zapret.log, app.log, tgproxy.log, dpi.log, dpi-official.log).
+- Settings, notifications, update history, logs and list backups: %APPDATA%\ZapretDeck.
+- Logs: %APPDATA%\ZapretDeck\logs (zapret.log, app.log, tgproxy.log, dpi.log, dpi-official.log).
 - zapret backups: next to the zapret folder, in folders named “<zapret name> backup <date>”.
 - User lists: in the lists folder inside the zapret folder.
 - Strategy test results: utils\test results inside the zapret folder.
@@ -277,7 +277,7 @@ The Strategy finder tab helps you find a working strategy for your connection.
 - Списки редактируются прямо в полях карточек, как в Блокноте: ввод, вставка, удаление и комментарии работают как в обычном текстовом редакторе.
 - Кнопка «Развернуть» / «Свернуть» под полем разворачивает его на весь текст или возвращает компактную высоту. В свёрнутом виде поле прокручивается полосой справа, как журналы: колесо мыши работает над правой полосой, а над остальной частью поля прокручивает страницу.
 - «Сохранить» сохраняет один список, Ctrl+S или «Сохранить все» — все изменённые списки. Кнопка «Отменить правки» возвращает версию файла с диска после подтверждения.
-- Сохранение атомарное: UTF-8 без BOM, переводы строк CRLF, завершающий перевод строки. Перед сохранением предыдущая версия файла копируется в %APPDATA%\ZapretManager\list-backups.
+- Сохранение атомарное: UTF-8 без BOM, переводы строк CRLF, завершающий перевод строки. Перед сохранением предыдущая версия файла копируется в %APPDATA%\ZapretDeck\list-backups.
 - После сохранения изменения вступают в силу только после перезапуска обхода. В карточке и вверху страницы появляется предложение перезапустить обход (если он запущен).
 - При изменении файла вне приложения (например, в Блокноте) неизменённое поле перезагрузится автоматически. Если у вас есть несохранённые правки, появится выбор: «Загрузить с диска» или «Оставить мои изменения».
 - Несохранённые правки защищены: при уходе с вкладки или закрытии приложения появится подтверждение, а автоматическое обновление не применяется, пока правки не сохранены или не отменены.
@@ -308,7 +308,7 @@ Official lists (list-general.txt, list-google.txt, list-exclude.txt, ipset-exclu
 - Lists are edited directly in the card fields, like in Notepad: typing, pasting, deleting and comments work as in a plain text editor.
 - The “Expand” / “Collapse” button below the field expands it to the full text or returns it to compact height. In collapsed mode the field scrolls with the right-hand band like the logs: the wheel scrolls the field over the right band and the page over the rest of the field.
 - “Save” saves one list; Ctrl+S or “Save all” saves all changed lists. “Discard changes” reloads the file version from disk after confirmation.
-- Saving is atomic: UTF-8 without BOM, CRLF line endings, trailing newline. Before saving, the previous file version is copied to %APPDATA%\ZapretManager\list-backups.
+- Saving is atomic: UTF-8 without BOM, CRLF line endings, trailing newline. Before saving, the previous file version is copied to %APPDATA%\ZapretDeck\list-backups.
 - After saving, changes take effect only after the bypass is restarted. The card and the top of the page offer to restart the bypass when it is running.
 - If a file changes outside the app (for example, in Notepad), an unchanged editor reloads automatically. If you have unsaved edits, you can choose “Load from disk” or “Keep my changes”.
 - Unsaved edits are protected: leaving the tab or closing the app asks for confirmation, and automatic updates are not applied while edits are unsaved or unresolved.
@@ -325,7 +325,7 @@ Official lists (list-general.txt, list-google.txt, list-exclude.txt, ipset-exclu
         title_ru: "Telegram-прокси",
         title_en: "Telegram proxy",
         body_ru: r#"# Что это и зачем
-Telegram-прокси в ZapretManager — локальный MTProto-прокси для Telegram Desktop. Он принимает подключения от Telegram на вашем компьютере и передаёт трафик к серверам Telegram через WebSocket (часто через Cloudflare). Это помогает, когда прямое подключение к Telegram замедлено или нестабильно. Компонент отдельный: он не входит в zapret и не является VPN для всего интернета.
+Telegram-прокси в ZapretDeck — локальный MTProto-прокси для Telegram Desktop. Он принимает подключения от Telegram на вашем компьютере и передаёт трафик к серверам Telegram через WebSocket (часто через Cloudflare). Это помогает, когда прямое подключение к Telegram замедлено или нестабильно. Компонент отдельный: он не входит в zapret и не является VPN для всего интернета.
 
 ## Как это работает
 - Telegram Desktop подключается к локальному адресу (обычно 127.0.0.1 и выбранный порт) с секретом из ссылки tg://proxy?... .
@@ -334,8 +334,8 @@ Telegram-прокси в ZapretManager — локальный MTProto-прокс
 - Telegram-прокси не заменяет VPN и не делает трафик анонимным: Telegram и провайдер по-прежнему видят ваше подключение. Не передавайте ссылку и секрет посторонним.
 
 ## Два движка
-- Нативный движок (Rust) встроен в ZapretManager: работает сразу, не требует установки отдельного клиента, поддерживает основные настройки и журнал.
-- Официальный клиент tg-ws-proxy от Flowseal (GitHub, лицензия MIT): скачивается по кнопке в %APPDATA%\ZapretManager\tgws. Его можно обновлять, переустанавливать, откатывать и удалять в разделе «Официальный клиент». При запуске он создаёт собственный значок в трее.
+- Нативный движок (Rust) встроен в ZapretDeck: работает сразу, не требует установки отдельного клиента, поддерживает основные настройки и журнал.
+- Официальный клиент tg-ws-proxy от Flowseal (GitHub, лицензия MIT): скачивается по кнопке в %APPDATA%\ZapretDeck\tgws. Его можно обновлять, переустанавливать, откатывать и удалять в разделе «Официальный клиент». При запуске он создаёт собственный значок в трее.
 - Выбор движка находится в разделе «Настройки прокси».
 
 ## Как подключить Telegram
@@ -363,7 +363,7 @@ Telegram-прокси в ZapretManager — локальный MTProto-прокс
 - Если в журнале появляются сообщения «bad client handshake (wrong secret or protocol)», Telegram использует другой секрет или порт: приложение покажет предупреждение — заново откройте ссылку кнопкой «Открыть в Telegram» в разделе «Подключение» и подтвердите настройки в Telegram.
 "#,
         body_en: r#"# What it is and why
-The Telegram proxy in ZapretManager is a local MTProto proxy for Telegram Desktop. It accepts Telegram connections on your computer and forwards traffic to Telegram servers over WebSocket (often through Cloudflare). This helps when a direct connection to Telegram is slow or unstable. It is a separate component: it is not part of zapret and is not a VPN for the whole internet.
+The Telegram proxy in ZapretDeck is a local MTProto proxy for Telegram Desktop. It accepts Telegram connections on your computer and forwards traffic to Telegram servers over WebSocket (often through Cloudflare). This helps when a direct connection to Telegram is slow or unstable. It is a separate component: it is not part of zapret and is not a VPN for the whole internet.
 
 ## How it works
 - Telegram Desktop connects to a local address (usually 127.0.0.1 and the selected port) with the secret from a tg://proxy?... link.
@@ -372,8 +372,8 @@ The Telegram proxy in ZapretManager is a local MTProto proxy for Telegram Deskto
 - The Telegram proxy does not replace a VPN and does not make traffic anonymous: Telegram and your provider still see your connection. Do not share the link and secret with strangers.
 
 ## Two engines
-- The native Rust engine is built into ZapretManager: it works immediately, needs no separate client and supports the main settings and logging.
-- The official tg-ws-proxy client by Flowseal (GitHub, MIT license) is downloaded by button into %APPDATA%\ZapretManager\tgws. It can be updated, reinstalled, rolled back and removed in “Official client”. When started, it creates its own tray icon.
+- The native Rust engine is built into ZapretDeck: it works immediately, needs no separate client and supports the main settings and logging.
+- The official tg-ws-proxy client by Flowseal (GitHub, MIT license) is downloaded by button into %APPDATA%\ZapretDeck\tgws. It can be updated, reinstalled, rolled back and removed in “Official client”. When started, it creates its own tray icon.
 - The engine is selected in “Proxy settings”.
 
 ## Connecting Telegram
@@ -498,7 +498,7 @@ The exact check set depends on the engine and selected tests.
 ## Переустановка zapret
 - «Переустановить zapret» скачивает официальный архив установленной версии и полностью заменяет файлы zapret.
 - Флажок «Сохранить пользовательские списки» (по умолчанию включён) сохраняет list-general-user.txt, list-exclude-user.txt и ipset-exclude-user.txt. Остальные изменённые и дополнительные файлы, пользовательские стратегии, результаты тестов и официальные списки заменяются архивом.
-- Настройки ZapretManager при переустановке сохраняются.
+- Настройки ZapretDeck при переустановке сохраняются.
 - Если вы сняли флажок, пользовательские списки тоже будут заменены файлами из архива (или удалены, если архиве их нет).
 
 ## Целостность файлов и скрытие WinDivert
@@ -526,7 +526,7 @@ The exact check set depends on the engine and selected tests.
 ## Reinstalling zapret
 - “Reinstall zapret” downloads the official archive of the installed version and completely replaces the zapret files.
 - The “Keep user lists” checkbox (enabled by default) keeps list-general-user.txt, list-exclude-user.txt and ipset-exclude-user.txt. Other modified and extra files, custom strategies, test results and official lists are replaced by the archive.
-- ZapretManager settings are kept during a reinstall.
+- ZapretDeck settings are kept during a reinstall.
 - If you clear the checkbox, user lists are replaced by archive files too (or removed if the archive has none).
 
 ## File integrity and WinDivert hiding
@@ -614,10 +614,10 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Левое меню разделено на группы. Группа ZAPRET: Главное, Стратегии, Подбор стратегии, Списки и Настройки zapret. Группа TELEGRAM-ПРОКСИ: Подключение, Настройки прокси, Журнал Telegram-прокси, Официальный клиент. Группа DPI-ДЕТЕКТОР: Проверка, Настройки DPI-детектора, Журнал DPI-детектора, Официальный модуль.
 - Внизу меню закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Нажатие на строку или на значок папки открывает каталог zapret; полный путь и кнопка также есть в разделе «Настройки zapret → Расположение zapret».
 - Пункты меню отмечены иконками. Кнопка с тремя полосками слева вверху сворачивает меню в панель иконок и разворачивает обратно; у иконок есть подсказки, а у Telegram-прокси и DPI-детектора — список подразделов.
-- В «Настройках приложения» разделы переключаются компактными вкладками вверху страницы: Запуск и окно, Интерфейс, Журнал приложения, Обновление ZapretManager, Сброс и удаление данных.
+- В «Настройках приложения» разделы переключаются компактными вкладками вверху страницы: Запуск и окно, Интерфейс, Журнал приложения, Обновление ZapretDeck, Сброс и удаление данных.
 
 ## Верхняя панель
-- Рядом с названием показана версия ZapretManager. Бейдж «zapret v…» открывает каталог zapret; при наведении показывается подсказка «Открыть каталог zapret».
+- Рядом с названием показана версия ZapretDeck. Бейдж «zapret v…» открывает каталог zapret; при наведении показывается подсказка «Открыть каталог zapret».
 - Колокольчик открывает историю уведомлений. Значок «?» рядом открывает справку (также F1).
 - Кнопка-статус обновлений показывает состояние проверки/загрузки и запускает проверку обновлений.
 - RU/EN переключает язык, значок солнца/луны — тему. Кнопки справа сворачивают, разворачивают и закрывают окно.
@@ -633,29 +633,29 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - «Прокрутка перетаскиванием мыши» (по умолчанию выключена) включает прокрутку страниц, журналов и полей перетаскиванием зажатой кнопкой мыши.
 - «Уведомления в системном трее» показывают всплывающие сообщения Windows, когда окно свёрнуто или не в фокусе; история уведомлений и тосты внутри приложения работают всегда.
 
-## Обновление ZapretManager
+## Обновление ZapretDeck
 - В разделе отображаются текущая версия, состояние проверки, режим обновлений («Выключено», «Только уведомлять», «Автообновление»), проверка при запуске и периодичность.
-- Обновления скачиваются с GitHub (github.com/thanxme/zapret-manager), проверяются по SHA-256 и устанавливаются через помощник: приложение закрывается, заменяет ZapretManager.exe и автоматически запускается снова. При ошибке запуска возвращается предыдущая версия и тоже запускается автоматически.
-- Перед обновлением создаётся резервная копия в %APPDATA%\\ZapretManager\\backups\\manager; можно хранить 3, 5 или 10 последних версий. Кнопки «Восстановить из бэкапа» и «История обновлений» позволяют вернуться к предыдущей версии и посмотреть журнал установок.
+- Обновления скачиваются с GitHub (github.com/thanxme/zapretdeck), проверяются по SHA-256 и устанавливаются через помощник: приложение закрывается, заменяет ZapretDeck.exe и автоматически запускается снова. При ошибке запуска возвращается предыдущая версия и тоже запускается автоматически.
+- Перед обновлением создаётся резервная копия в %APPDATA%\\ZapretDeck\\backups\\manager; можно хранить 3, 5 или 10 последних версий. Кнопки «Восстановить из бэкапа» и «История обновлений» позволяют вернуться к предыдущей версии и посмотреть журнал установок.
 
 ## Журнал приложения
 - Журнал приложения хранит только события приложения: запуск и закрытие, работу с окном и треем, смену языка, темы и масштаба, настройки приложения, уведомления и действия редактора пользовательских списков.
 - События показываются в структурированном виде, сырой вывод в этот журнал не попадает. Переключатель «Сохранять журнал приложения на диск» пишет logs\app.log с ротацией: до 3 файлов по 2 MB. «Очистить» удаляет записи и файлы logs\app.log.
 - Журнал zapret, журнал Telegram-прокси и журнал DPI-детектора ведутся отдельно и в журнал приложения не попадают.
-- Все журналы лежат в %APPDATA%\ZapretManager\logs: zapret.log (журнал zapret), app.log (журнал приложения), tgproxy.log (журнал Telegram-прокси), dpi.log и dpi-official.log (журнал DPI-детектора). Каждый журнал включается на диск отдельным переключателем в своей карточке.
+- Все журналы лежат в %APPDATA%\ZapretDeck\logs: zapret.log (журнал zapret), app.log (журнал приложения), tgproxy.log (журнал Telegram-прокси), dpi.log и dpi-official.log (журнал DPI-детектора). Каждый журнал включается на диск отдельным переключателем в своей карточке.
 
 ## Сброс и удаление данных
 - «Сбросить настройки» удаляет настройки, уведомления, историю обновлений, журналы zapret и приложения вместе с их файлами на диске, временные файлы и папки подготовки обновлений, отключает автозапуск и перезапускает приложение. Файлы zapret, бэкапы и ярлык не затрагиваются.
-- «Удалить данные приложения» удаляет %APPDATA%\ZapretManager, закрывает приложение и больше не сохраняет настройки. Файлы zapret не затрагиваются. При необходимости можно также удалить бэкапы zapret и ярлык с рабочего стола.
+- «Удалить данные приложения» удаляет %APPDATA%\ZapretDeck, закрывает приложение и больше не сохраняет настройки. Файлы zapret не затрагиваются. При необходимости можно также удалить бэкапы zapret и ярлык с рабочего стола.
 "#,
         body_en: r#"# Menu and sections
 - The left menu is split into groups. ZAPRET group: Overview, Strategies, Strategy finder, Lists and zapret settings. TELEGRAM PROXY group: Connection, Proxy settings, Telegram proxy log, Official client. DPI DETECTOR group: Checks, DPI detector settings, DPI detector log, Official module.
 - App settings and a compact zapret folder path row are pinned at the bottom of the menu. Clicking the row or the folder icon opens the zapret folder; the full path and button are also available in “zapret settings → zapret location”.
 - Menu entries have icons. The three-line button in the top-left corner collapses the menu into an icon rail and expands it back; icons have tooltips, and Telegram proxy and DPI detector show a subsection list.
-- App settings sections switch with compact chips at the top of the page: Launch and window, Interface, Application log, ZapretManager update, Reset and data removal.
+- App settings sections switch with compact chips at the top of the page: Launch and window, Interface, Application log, ZapretDeck update, Reset and data removal.
 
 ## Top bar
-- The ZapretManager version is shown next to the app name. The “zapret v…” badge opens the zapret folder; hovering shows the “Open zapret folder” tooltip.
+- The ZapretDeck version is shown next to the app name. The “zapret v…” badge opens the zapret folder; hovering shows the “Open zapret folder” tooltip.
 - The bell opens notification history. The “?” icon next to it opens Help (also F1).
 - The update status pill shows check/download state and starts an update check.
 - RU/EN switches the language, the sun/moon icon switches the theme. Buttons on the right minimize, maximize and close the window.
@@ -671,20 +671,20 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - “Scroll by dragging with the mouse” (off by default) enables drag scrolling for pages, logs and edit fields.
 - “Tray notifications” show Windows balloon messages when the window is minimized or unfocused; notification history and in-app toasts always work.
 
-## ZapretManager update
+## ZapretDeck update
 - The section shows the current version, check status, update mode (“Off”, “Notify only”, “Auto-update”), check at startup and the check interval.
-- Updates are downloaded from GitHub (github.com/thanxme/zapret-manager), verified by SHA-256 and installed through a helper: the app closes, replaces ZapretManager.exe and starts again automatically. If the new version fails to start, the previous version is restored and started automatically too.
-- Before an update a backup is created in %APPDATA%\\ZapretManager\\backups\\manager; you can keep the last 3, 5 or 10 versions. “Restore from backup” and “Update history” let you roll back and inspect past installations.
+- Updates are downloaded from GitHub (github.com/thanxme/zapretdeck), verified by SHA-256 and installed through a helper: the app closes, replaces ZapretDeck.exe and starts again automatically. If the new version fails to start, the previous version is restored and started automatically too.
+- Before an update a backup is created in %APPDATA%\\ZapretDeck\\backups\\manager; you can keep the last 3, 5 or 10 versions. “Restore from backup” and “Update history” let you roll back and inspect past installations.
 
 ## Application log
 - The application log stores application events only: startup and exit, window and tray actions, language/theme/scale changes, app settings, notifications and user-list editor actions.
 - Events are shown in a structured view; raw external output never goes into this log. The “Save application log to disk” toggle writes logs\app.log with rotation: up to 3 files of 2 MB each. “Clear” removes entries and logs\app.log files.
 - The zapret log, Telegram proxy log and DPI detector log are kept separately and never appear in the application log.
-- All logs live in %APPDATA%\ZapretManager\logs: zapret.log (zapret log), app.log (application log), tgproxy.log (Telegram proxy log), dpi.log and dpi-official.log (DPI detector log). Each log has its own disk toggle in its card.
+- All logs live in %APPDATA%\ZapretDeck\logs: zapret.log (zapret log), app.log (application log), tgproxy.log (Telegram proxy log), dpi.log and dpi-official.log (DPI detector log). Each log has its own disk toggle in its card.
 
 ## Reset and data removal
 - “Reset settings” removes settings, notifications, update history, the zapret and application logs together with their files on disk, temporary files and update staging folders, disables autostart and restarts the app. zapret files, backups and the shortcut are not touched.
-- “Delete application data” removes %APPDATA%\ZapretManager, closes the app and stops saving settings. zapret files are not touched. Optionally zapret backups and the desktop shortcut can be removed too.
+- “Delete application data” removes %APPDATA%\ZapretDeck, closes the app and stops saving settings. zapret files are not touched. Optionally zapret backups and the desktop shortcut can be removed too.
 "#,
     },    Topic {
         id: "troubleshooting",
@@ -740,16 +740,16 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Проверьте, что в поле нет только комментариев, если ожидаете записи.
 
 # Приложение не запускается или закрылось
-- Проверьте %APPDATA%\ZapretManager\error.log, logs\app.log и logs\zapret.log.
+- Проверьте %APPDATA%\ZapretDeck\error.log, logs\app.log и logs\zapret.log.
 - Если приложение уже запущено, повторный запуск просто показывает существующее окно из трея.
 - При проблемах со службой или драйвером запустите приложение от имени администратора.
 - Если окно не видно, проверьте значок в системном трее.
 
 # Где искать журналы и отчёты
-- Журналы: %APPDATA%\ZapretManager\logs (zapret.log — журнал zapret, app.log — журнал приложения, tgproxy.log — журнал Telegram-прокси, dpi.log и dpi-official.log — журнал DPI-детектора).
-- История обновлений: %APPDATA%\ZapretManager\update-history-rust.txt.
+- Журналы: %APPDATA%\ZapretDeck\logs (zapret.log — журнал zapret, app.log — журнал приложения, tgproxy.log — журнал Telegram-прокси, dpi.log и dpi-official.log — журнал DPI-детектора).
+- История обновлений: %APPDATA%\ZapretDeck\update-history-rust.txt.
 - Результаты тестов стратегий: utils\test results в папке zapret.
-- Отчёты DPI-детектора: %APPDATA%\ZapretManager\dpidetector\reports и история проверок в интерфейсе.
+- Отчёты DPI-детектора: %APPDATA%\ZapretDeck\dpidetector\reports и история проверок в интерфейсе.
 "#,
         body_en: r#"# The bypass does not work or websites do not open
 - Check Overview → Status: whether the bypass is running and which strategy is used.
@@ -799,16 +799,16 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Check that the field is not comment-only if you expect entries.
 
 # The app does not start or has closed
-- Check %APPDATA%\ZapretManager\error.log, logs\app.log and logs\zapret.log.
+- Check %APPDATA%\ZapretDeck\error.log, logs\app.log and logs\zapret.log.
 - If the app is already running, a second launch simply shows the existing window from the tray.
 - For service or driver problems, run the app as administrator.
 - If the window is not visible, check the system tray icon.
 
 # Where to find logs and reports
-- Logs: %APPDATA%\ZapretManager\logs (zapret.log — zapret log, app.log — application log, tgproxy.log — Telegram proxy log, dpi.log and dpi-official.log — DPI detector log).
-- Update history: %APPDATA%\ZapretManager\update-history-rust.txt.
+- Logs: %APPDATA%\ZapretDeck\logs (zapret.log — zapret log, app.log — application log, tgproxy.log — Telegram proxy log, dpi.log and dpi-official.log — DPI detector log).
+- Update history: %APPDATA%\ZapretDeck\update-history-rust.txt.
 - Strategy test results: utils\test results in the zapret folder.
-- DPI detector reports: %APPDATA%\ZapretManager\dpidetector\reports and check history in the UI.
+- DPI detector reports: %APPDATA%\ZapretDeck\dpidetector\reports and check history in the UI.
 "#,
     },
     Topic {
@@ -820,7 +820,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
         body_ru: r#"# Права и компоненты
 - Права администратора нужны для установки и запуска службы Windows «zapret», а также для операций с драйвером WinDivert. Без них доступны нативный Telegram-прокси, DPI-детектор и чтение состояния.
 - zapret использует драйвер WinDivert для перехвата пакетов. Это легальный сетевой драйвер, но антивирусы могут относиться к нему настороженно.
-- Скачиваемые компоненты: официальный клиент tg-ws-proxy (GitHub Flowseal, MIT) и официальный модуль DPI-детектор (GitHub Runnin4ik/dpi-detector). Они сохраняются в %APPDATA%\ZapretManager (tgws и dpidetector) и проверяются по SHA-256. Их можно удалить в любой момент.
+- Скачиваемые компоненты: официальный клиент tg-ws-proxy (GitHub Flowseal, MIT) и официальный модуль DPI-детектор (GitHub Runnin4ik/dpi-detector). Они сохраняются в %APPDATA%\ZapretDeck (tgws и dpidetector) и проверяются по SHA-256. Их можно удалить в любой момент.
 
 # Что важно понимать
 - zapret не является VPN или прокси для всего трафика и не шифрует его. Он меняет способ отправки пакетов, чтобы обойти DPI-ограничения, но не скрывает ваш IP и не даёт анонимности.
@@ -834,20 +834,20 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Журналы могут содержать домены, IP-адреса и другие данные вашей сети. Не публикуйте их без необходимости.
 
 # Где хранятся данные
-- Настройки, уведомления, история обновлений, журналы, резервные копии списков и скачанные модули: %APPDATA%\ZapretManager.
+- Настройки, уведомления, история обновлений, журналы, резервные копии списков и скачанные модули: %APPDATA%\ZapretDeck.
 - Пользовательские списки: lists в папке zapret.
 - Результаты тестов стратегий: utils\test results в папке zapret.
 - Резервные копии zapret: папки «<имя zapret> backup <дата>» рядом с папкой zapret.
 
 # Удаление данных
 - Настройки приложения → Сброс и удаление данных → «Сбросить настройки» очищает настройки и журналы zapret и приложения, не трогая zapret, бэкапы и ярлык.
-- «Удалить данные приложения» удаляет %APPDATA%\ZapretManager и закрывает приложение; файлы zapret остаются. При необходимости можно удалить также бэкапы zapret и ярлык с рабочего стола.
+- «Удалить данные приложения» удаляет %APPDATA%\ZapretDeck и закрывает приложение; файлы zapret остаются. При необходимости можно удалить также бэкапы zapret и ярлык с рабочего стола.
 - Чтобы удалить приложение полностью, удалите папку zapret вручную после остановки обхода.
 "#,
         body_en: r#"# Rights and components
 - Administrator rights are required to install and start the “zapret” Windows service and for WinDivert driver operations. Without them the native Telegram proxy, DPI detector and status reading remain available.
 - zapret uses the WinDivert driver to intercept packets. It is a legitimate network driver, but antiviruses may be suspicious of it.
-- Downloaded components: the official tg-ws-proxy client (GitHub Flowseal, MIT) and the official DPI detector module (GitHub Runnin4ik/dpi-detector). They are stored in %APPDATA%\ZapretManager (tgws and dpidetector) and verified by SHA-256. They can be removed at any time.
+- Downloaded components: the official tg-ws-proxy client (GitHub Flowseal, MIT) and the official DPI detector module (GitHub Runnin4ik/dpi-detector). They are stored in %APPDATA%\ZapretDeck (tgws and dpidetector) and verified by SHA-256. They can be removed at any time.
 
 # What is important to understand
 - zapret is not a VPN or a proxy for all traffic and does not encrypt it. It changes how packets are sent to bypass DPI restrictions, but does not hide your IP or provide anonymity.
@@ -861,14 +861,14 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Logs may contain domains, IP addresses and other network data. Do not publish them unless necessary.
 
 # Where data is stored
-- Settings, notifications, update history, logs, list backups and downloaded modules: %APPDATA%\ZapretManager.
+- Settings, notifications, update history, logs, list backups and downloaded modules: %APPDATA%\ZapretDeck.
 - User lists: lists in the zapret folder.
 - Strategy test results: utils\test results in the zapret folder.
 - zapret backups: “<zapret name> backup <date>” folders next to the zapret folder.
 
 # Removing data
 - App settings → Reset and data removal → “Reset settings” clears settings and the zapret and application logs without touching zapret, backups or the shortcut.
-- “Delete application data” removes %APPDATA%\ZapretManager and closes the app; zapret files remain. zapret backups and the desktop shortcut can optionally be removed too.
+- “Delete application data” removes %APPDATA%\ZapretDeck and closes the app; zapret files remain. zapret backups and the desktop shortcut can optionally be removed too.
 - To remove the app completely, delete the zapret folder manually after stopping the bypass.
 "#,
     },
@@ -941,7 +941,7 @@ mod tests {
         }
         let all_ru: String = all.iter().map(|t| t.body_ru).collect();
         let all_en: String = all.iter().map(|t| t.body_en).collect();
-        for needle in ["zapret", "Telegram", "DPI", "WinDivert", "ZapretManager.exe"] {
+        for needle in ["zapret", "Telegram", "DPI", "WinDivert", "ZapretDeck.exe"] {
             assert!(all_ru.contains(needle), "RU help misses {needle}");
             assert!(all_en.contains(needle), "EN help misses {needle}");
         }

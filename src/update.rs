@@ -78,7 +78,7 @@ pub fn appdata_dir() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
 }
 
 pub fn history_path() -> PathBuf {
@@ -385,7 +385,7 @@ fn is_app_file(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_lowercase();
-    if name == "zapretmanager.exe" || name == "zapret-ui-rust.exe" {
+    if name == "zapretdeck.exe" || name == "zapretmanager.exe" || name == "zapret-ui-rust.exe" {
         return true;
     }
     if let Ok(cur) = std::env::current_exe() {
@@ -1229,7 +1229,7 @@ fn journal_pairs(
     let app_exe = std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-        .unwrap_or_else(|| "ZapretManager.exe".into());
+        .unwrap_or_else(|| "ZapretDeck.exe".into());
     vec![
         ("mode", if plan.swap { "swap" } else { "inplace" }.into()),
         ("old", plan.old_dir.to_string_lossy().to_string()),
@@ -1456,7 +1456,7 @@ fn clear_app_data_in(dir: &Path) -> usize {
     n
 }
 
-/// Deletes app data in `%APPDATA%\ZapretManager` while keeping backups.
+/// Deletes app data in `%APPDATA%\ZapretDeck` while keeping backups.
 pub fn clear_app_data() -> usize {
     clear_app_data_in(&appdata_dir())
 }
@@ -1485,7 +1485,7 @@ fn clear_appdata_backups_in(dir: &Path) -> usize {
     n
 }
 
-/// Removes all backup folders stored under `%APPDATA%\ZapretManager`:
+/// Removes all backup folders stored under `%APPDATA%\ZapretDeck`:
 /// self-update backups and backups of the official Telegram/DPI components.
 /// Used only by "Delete app data" with the "also delete backups" option.
 pub fn clear_appdata_backups() -> usize {
@@ -1875,10 +1875,10 @@ fn apply_inplace(j: &Journal, log: &Path) -> SwapOutcome {
     }
 }
 
-// ===================== ZapretManager self-update =====================
+// ===================== ZapretDeck self-update =====================
 
 pub const MANAGER_LATEST_URL: &str =
-    "https://github.com/thanxme/zapret-manager/releases/latest/download/latest.json";
+    "https://github.com/thanxme/zapretdeck/releases/latest/download/latest.json";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManagerRelease {
@@ -1954,7 +1954,7 @@ pub fn manager_helper_path() -> PathBuf {
 }
 
 pub fn manager_download_path(version: &str) -> PathBuf {
-    manager_updates_dir().join(format!("ZapretManager-{}.exe", sanitize_version(version)))
+    manager_updates_dir().join(format!("ZapretDeck-{}.exe", sanitize_version(version)))
 }
 
 fn manager_hold_path() -> PathBuf {
@@ -2096,10 +2096,14 @@ pub fn parse_manager_manifest(text: &str) -> Result<ManagerRelease, String> {
         return Err("manifest".into());
     }
     let url = json_string_field(text, "url").ok_or_else(|| "manifest".to_string())?;
-    let test_override = option_env!("ZAPRETMANAGER_TEST_MANIFEST_URL")
+    let test_override = option_env!("ZAPRETDECK_TEST_MANIFEST_URL")
         .map(|s| !s.trim().is_empty())
         .unwrap_or(false);
-    let allowed = url.starts_with("https://github.com/thanxme/zapret-manager/releases/")
+    // The legacy repository URL is accepted for the transition release so
+    // both old and new builds can use the same manifest (GitHub redirects the
+    // old repository paths to the renamed one).
+    let allowed = url.starts_with("https://github.com/thanxme/zapretdeck/releases/")
+        || url.starts_with("https://github.com/thanxme/zapret-manager/releases/")
         || (test_override
             && (url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")));
     if !allowed {
@@ -2124,7 +2128,7 @@ pub fn parse_manager_manifest(text: &str) -> Result<ManagerRelease, String> {
 }
 
 fn curl_text(url: &str, cwd: &Path) -> Result<String, String> {
-    let ua = concat!("ZapretManager/", env!("CARGO_PKG_VERSION"));
+    let ua = concat!("ZapretDeck/", env!("CARGO_PKG_VERSION"));
     let out = hidden_command("curl.exe")
         .args([
             "-fsSL",
@@ -2153,10 +2157,10 @@ fn curl_text(url: &str, cwd: &Path) -> Result<String, String> {
 }
 
 /// Update manifest URL. A test build may override it at compile time with
-/// `ZAPRETMANAGER_TEST_MANIFEST_URL` (e.g. a local HTTP server for U-A checks);
+/// `ZAPRETDECK_TEST_MANIFEST_URL` (e.g. a local HTTP server for U-A checks);
 /// release builds always use the public GitHub URL above.
 pub fn manager_latest_url() -> &'static str {
-    if let Some(url) = option_env!("ZAPRETMANAGER_TEST_MANIFEST_URL") {
+    if let Some(url) = option_env!("ZAPRETDECK_TEST_MANIFEST_URL") {
         let url = url.trim();
         if !url.is_empty() {
             return url;
@@ -2184,7 +2188,7 @@ pub fn download_manager_update(
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_else(std::env::temp_dir);
-    let ua = concat!("ZapretManager/", env!("CARGO_PKG_VERSION"));
+    let ua = concat!("ZapretDeck/", env!("CARGO_PKG_VERSION"));
     core::download_file_with_progress(
         &release.url,
         dest,
@@ -2226,8 +2230,10 @@ pub fn download_manager_update(
 
 fn manager_backup_version(name: &str) -> String {
     let lower = name.to_lowercase();
-    if let Some(rest) = lower.strip_prefix("zapretmanager-v") {
-        return rest.trim_end_matches(".exe").to_string();
+    for prefix in ["zapretdeck-v", "zapretmanager-v"] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            return rest.trim_end_matches(".exe").to_string();
+        }
     }
     String::new()
 }
@@ -2368,6 +2374,18 @@ pub fn start_manager_helper(job: &ManagerUpdateJob) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes the startup marker into the legacy ZapretManager folder when the
+/// old update helper is still waiting for it (one-time transition from 0.9.0).
+pub fn write_legacy_start_marker_if_needed() {
+    let legacy_updates = core::legacy_appdata_dir().join("updates");
+    if legacy_updates.is_dir() {
+        let _ = fs::write(
+            legacy_updates.join("manager-start-ok.txt"),
+            format!("{} {}", core::APP_VERSION, core::now_string()),
+        );
+    }
+}
+
 /// Called by the new instance on startup so the helper can confirm it is alive.
 pub fn write_manager_start_marker() {
     let path = manager_start_marker_path();
@@ -2378,6 +2396,9 @@ pub fn write_manager_start_marker() {
         &path,
         format!("{} {}", core::APP_VERSION, core::now_string()),
     );
+    // Transition from the old ZapretManager updater: its helper checks the
+    // marker in the legacy folder.
+    write_legacy_start_marker_if_needed();
 }
 
 /// Removes stale helper artifacts from an earlier self-update.
@@ -2403,7 +2424,9 @@ pub fn cleanup_manager_staging() {
     if let Ok(rd) = fs::read_dir(&dir) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
-            if name.starts_with("zapretmanager-") && name.ends_with(".exe") {
+            if (name.starts_with("zapretdeck-") || name.starts_with("zapretmanager-"))
+                && name.ends_with(".exe")
+            {
                 let _ = fs::remove_file(e.path());
             }
         }
@@ -2458,7 +2481,7 @@ fn backup_manager_exe(target: &Path, old_version: &str, keep: u32, log: &Path) -
     } else {
         sanitize_version(old_version)
     };
-    let path = dir.join(format!("ZapretManager-v{version}.exe"));
+    let path = dir.join(format!("ZapretDeck-v{version}.exe"));
     fs::copy(target, &path).map_err(|e| {
         append_log(log, &format!("backup copy failed: {e}"));
         "backup".to_string()
@@ -2520,8 +2543,8 @@ pub fn run_manager_helper(journal_path: &str) -> i32 {
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."));
-    let temp_new = dir.join("ZapretManager.exe.new");
-    let old_exe = dir.join("ZapretManager.exe.old");
+    let temp_new = dir.join("ZapretDeck.exe.new");
+    let old_exe = dir.join("ZapretDeck.exe.old");
     let _ = fs::remove_file(&temp_new);
     let _ = fs::remove_file(&old_exe);
 
@@ -3126,7 +3149,7 @@ mod tests {
             r#"{{
               "schema": 1,
               "version": "0.9.1",
-              "url": "https://github.com/thanxme/zapret-manager/releases/download/v0.9.1/ZapretManager.exe",
+              "url": "https://github.com/thanxme/zapretdeck/releases/download/v0.9.1/ZapretDeck.exe",
               "sha256": "{sha}",
               "size": 5162496,
               "notes": "Line 1\nLine 2"
@@ -3137,11 +3160,20 @@ mod tests {
         assert_eq!(rel.size, 5162496);
         assert_eq!(rel.sha256, sha);
         assert!(rel.notes.contains("Line 1"));
-        assert!(rel.url.ends_with("/ZapretManager.exe"));
+        assert!(rel.url.ends_with("/ZapretDeck.exe"));
+
+        // The legacy repository URL and compatibility asset are accepted for
+        // the transition release so old 0.9.0 builds can update too.
+        let legacy_json = json.replace(
+            "https://github.com/thanxme/zapretdeck/releases/download/v0.9.1/ZapretDeck.exe",
+            "https://github.com/thanxme/zapret-manager/releases/download/v0.9.1/ZapretManager.exe",
+        );
+        let legacy_rel = parse_manager_manifest(&legacy_json).expect("legacy manifest");
+        assert!(legacy_rel.url.ends_with("/ZapretManager.exe"));
 
         // Wrong host and invalid hash must be rejected.
         let bad_url = json.replace(
-            "https://github.com/thanxme/zapret-manager/releases/",
+            "https://github.com/thanxme/zapretdeck/releases/",
             "https://example.com/",
         );
         assert!(parse_manager_manifest(&bad_url).is_err());
@@ -3156,12 +3188,16 @@ mod tests {
         assert!(!manager_version_newer("0.9.1", "0.9.1"));
         assert!(!manager_version_newer("1.0.0", "0.9.9"));
         assert!(!manager_version_newer("bad", "0.9.1"));
+
+        // Backup names from both the old and the new brand are listed.
+        assert_eq!(manager_backup_version("ZapretManager-v0.9.0.exe"), "0.9.0");
+        assert_eq!(manager_backup_version("ZapretDeck-v0.9.1.exe"), "0.9.1");
     }
 
     #[test]
     fn clear_app_data_keeps_backups_until_requested() {
         let root = std::env::temp_dir().join(format!(
-            "zapret-manager-clear-test-{}",
+            "zapretdeck-clear-test-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&root);

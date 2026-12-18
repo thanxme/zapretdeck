@@ -33,10 +33,10 @@ fn main() {
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=app.ico");
     println!("cargo:rerun-if-changed=Cargo.toml");
-    println!("cargo:rerun-if-env-changed=ZAPRETMANAGER_TEST_MANIFEST_URL");
-    if let Ok(url) = env::var("ZAPRETMANAGER_TEST_MANIFEST_URL") {
+    println!("cargo:rerun-if-env-changed=ZAPRETDECK_TEST_MANIFEST_URL");
+    if let Ok(url) = env::var("ZAPRETDECK_TEST_MANIFEST_URL") {
         if !url.trim().is_empty() {
-            println!("cargo:rustc-env=ZAPRETMANAGER_TEST_MANIFEST_URL={}", url.trim());
+            println!("cargo:rustc-env=ZAPRETDECK_TEST_MANIFEST_URL={}", url.trim());
         }
     }
 

@@ -958,7 +958,7 @@ fn notices_path() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("notifications-rust.txt")
 }
 
@@ -1264,7 +1264,7 @@ struct Shared {
     update_secs: Arc<AtomicU64>,
     next_update: Arc<Mutex<Instant>>,
     update_running: Arc<AtomicBool>,
-    // ZapretManager self-update: schedule and in-flight guard.
+    // ZapretDeck self-update: schedule and in-flight guard.
     manager_update_check: Arc<AtomicBool>,
     manager_update_secs: Arc<AtomicU64>,
     next_manager_update: Arc<Mutex<Instant>>,
@@ -1718,7 +1718,7 @@ pub struct App {
     pending_auto: bool,
     force_apply_requested: bool,
     auto_progress: Option<f32>,
-    // ZapretManager self-update state (separate from the zapret update flow).
+    // ZapretDeck self-update state (separate from the zapret update flow).
     manager_update_state: ManagerUpdateState,
     manager_remote: Option<update::ManagerRelease>,
     manager_error: Option<String>,
@@ -2170,7 +2170,7 @@ fn tray_tip(valid: bool, st: &core::Status, ru: bool, fallback: Option<&str>) ->
     let l = |ru_s: &'static str, en: &'static str| if ru { ru_s } else { en };
     if !valid {
         return format!(
-            "ZapretManager\n{}",
+            "ZapretDeck\n{}",
             l("Файлы zapret не найдены", "zapret files not found")
         );
     }
@@ -2187,7 +2187,7 @@ fn tray_tip(valid: bool, st: &core::Status, ru: bool, fallback: Option<&str>) ->
     } else {
         (l("остановлен", "stopped"), None)
     };
-    let mut s = format!("ZapretManager\n{}: {}", l("Обход", "Bypass"), mode);
+    let mut s = format!("ZapretDeck\n{}: {}", l("Обход", "Bypass"), mode);
     if let Some(name) = strategy {
         s.push_str(&format!("\n{}: {}", l("Стратегия", "Strategy"), name));
     }
@@ -2546,11 +2546,11 @@ impl App {
             Some(update::ManagerStartNotice::Updated { from }) => {
                 let text = app.lv(
                     &format!(
-                        "ZapretManager обновлён до версии v{} (ранее v{}).",
+                        "ZapretDeck обновлён до версии v{} (ранее v{}).",
                         core::APP_VERSION, from
                     ),
                     &format!(
-                        "ZapretManager was updated to v{} (previously v{}).",
+                        "ZapretDeck was updated to v{} (previously v{}).",
                         core::APP_VERSION, from
                     ),
                 );
@@ -2574,11 +2574,11 @@ impl App {
             Some(update::ManagerStartNotice::Restored { from }) => {
                 let text = app.lv(
                     &format!(
-                        "Восстановлена версия ZapretManager v{} (ранее была v{from}).",
+                        "Восстановлена версия ZapretDeck v{} (ранее была v{from}).",
                         core::APP_VERSION
                     ),
                     &format!(
-                        "Restored ZapretManager v{} (previously v{from}).",
+                        "Restored ZapretDeck v{} (previously v{from}).",
                         core::APP_VERSION
                     ),
                 );
@@ -2592,6 +2592,12 @@ impl App {
             app.sync_fakes_selection();
         }
         // The folder may have a new name after the swap; refresh autostart.
+        // A legacy "ZapretManager" Run value is treated as enabled and moved
+        // to the new "ZapretDeck" value (the old value is removed).
+        if app.start_with_windows && !app.settings.start_with_windows {
+            app.settings.start_with_windows = true;
+            app.save_settings();
+        }
         if app.settings.start_with_windows {
             core::set_start_with_windows(true);
         }
@@ -3463,7 +3469,7 @@ impl App {
         }
         self.push_toast(kind, text.clone());
         if !self.window_focused {
-            tray::balloon("ZapretManager", &text);
+            tray::balloon("ZapretDeck", &text);
         }
     }
 
@@ -3499,7 +3505,7 @@ impl App {
     fn notify_background(&mut self, kind: NoticeKind, text: String) {
         self.push_notice(kind, text.clone(), true);
         if !self.window_focused {
-            tray::balloon("ZapretManager", &text);
+            tray::balloon("ZapretDeck", &text);
         }
     }
 
@@ -5530,7 +5536,7 @@ impl App {
                             self.manager_update_state = ManagerUpdateState::Available;
                             if changed {
                                 self.push_app_log(&format!(
-                                    "[UPDATE] ZapretManager update available: v{} -> v{}",
+                                    "[UPDATE] ZapretDeck update available: v{} -> v{}",
                                     core::APP_VERSION, rel.version
                                 ));
                             }
@@ -5544,11 +5550,11 @@ impl App {
                                 self.manager_notified_version = Some(rel.version.clone());
                                 let text = self.lv(
                                     &format!(
-                                        "Доступно обновление ZapretManager v{}.",
+                                        "Доступно обновление ZapretDeck v{}.",
                                         rel.version
                                     ),
                                     &format!(
-                                        "ZapretManager update v{} is available.",
+                                        "ZapretDeck update v{} is available.",
                                         rel.version
                                     ),
                                 );
@@ -5565,11 +5571,11 @@ impl App {
                                     NoticeKind::Success,
                                     self.lv(
                                         &format!(
-                                            "Установлена последняя версия ZapretManager (v{}).",
+                                            "Установлена последняя версия ZapretDeck (v{}).",
                                             core::APP_VERSION
                                         ),
                                         &format!(
-                                            "The latest ZapretManager version is installed (v{}).",
+                                            "The latest ZapretDeck version is installed (v{}).",
                                             core::APP_VERSION
                                         ),
                                     ),
@@ -5581,7 +5587,7 @@ impl App {
                         self.manager_update_state = ManagerUpdateState::Error;
                         self.manager_error = Some(e.clone());
                         self.push_app_log(&format!(
-                            "[ERROR] Could not check ZapretManager updates: {e}"
+                            "[ERROR] Could not check ZapretDeck updates: {e}"
                         ));
                         if manual {
                             let text = self.manager_update_error_text(&e);
@@ -5619,7 +5625,7 @@ impl App {
                         self.manager_update_state = ManagerUpdateState::Ready;
                         self.manager_error = None;
                         self.push_app_log(&format!(
-                            "[UPDATE] ZapretManager v{} downloaded and verified.",
+                            "[UPDATE] ZapretDeck v{} downloaded and verified.",
                             rel.version
                         ));
                         if self.manager_install_after_download {
@@ -5631,19 +5637,19 @@ impl App {
                     Err(e) => {
                         if e == "cancelled" {
                             self.manager_update_state = ManagerUpdateState::Available;
-                            self.push_app_log("[UPDATE] ZapretManager update download cancelled.");
+                            self.push_app_log("[UPDATE] ZapretDeck update download cancelled.");
                             self.notify_quiet(
                                 NoticeKind::Info,
                                 self.lv(
-                                    "Загрузка обновления ZapretManager отменена.",
-                                    "ZapretManager update download cancelled.",
+                                    "Загрузка обновления ZapretDeck отменена.",
+                                    "ZapretDeck update download cancelled.",
                                 ),
                             );
                         } else {
                             self.manager_update_state = ManagerUpdateState::Error;
                             self.manager_error = Some(e.clone());
                             self.push_app_log(&format!(
-                                "[ERROR] Could not download ZapretManager update: {e}"
+                                "[ERROR] Could not download ZapretDeck update: {e}"
                             ));
                             let text = self.manager_update_error_text(&e);
                             if self.manager_auto {
@@ -6024,7 +6030,7 @@ impl App {
         body
     }
 
-    /// Extra diagnostics built into ZapretManager (beyond service.bat):
+    /// Extra diagnostics built into ZapretDeck (beyond service.bat):
     /// bypass/service/driver state, WinDivert hiding, driver files, saved
     /// integrity result and administrator rights.
     fn diagnostics_extra_body(&self) -> String {
@@ -6168,8 +6174,8 @@ impl App {
         ];
         let mut out = self
             .lv(
-                "Дополнительная диагностика ZapretManager:",
-                "Additional ZapretManager diagnostics:",
+                "Дополнительная диагностика ZapretDeck:",
+                "Additional ZapretDeck diagnostics:",
             )
             .to_string();
         for line in lines {
@@ -6333,7 +6339,7 @@ impl App {
                         // While the window is hidden the UI update loop is
                         // paused, so raise the Windows notification here.
                         let (_, text) = stop_bypass_result(ru, code, stopped, had_service);
-                        tray::balloon_if_hidden("ZapretManager", &text);
+                        tray::balloon_if_hidden("ZapretDeck", &text);
                     },
                 );
             }
@@ -6428,18 +6434,18 @@ impl App {
                             (
                                 self.lv(
                                     &format!(
-                                        "Установить ZapretManager v{}?",
+                                        "Установить ZapretDeck v{}?",
                                         rel.version
                                     ),
-                                    &format!("Install ZapretManager v{}?", rel.version),
+                                    &format!("Install ZapretDeck v{}?", rel.version),
                                 ),
                                 self.lv(
                                     &format!(
-                                        "Приложение закроется, заменит ZapretManager.exe на версию v{} и автоматически запустится снова. Текущая версия будет сохранена в резервных копиях, если включено резервное копирование.{notes_block}",
+                                        "Приложение закроется, заменит ZapretDeck.exe на версию v{} и автоматически запустится снова. Текущая версия будет сохранена в резервных копиях, если включено резервное копирование.{notes_block}",
                                         rel.version
                                     ),
                                     &format!(
-                                        "The app will close, replace ZapretManager.exe with v{} and start again automatically. The current version will be saved as a backup when backup creation is enabled.{notes_block}",
+                                        "The app will close, replace ZapretDeck.exe with v{} and start again automatically. The current version will be saved as a backup when backup creation is enabled.{notes_block}",
                                         rel.version
                                     ),
                                 ),
@@ -6450,11 +6456,11 @@ impl App {
                             (
                                 self.lv(
                                     &format!(
-                                        "Скачать и установить ZapretManager v{}?",
+                                        "Скачать и установить ZapretDeck v{}?",
                                         rel.version
                                     ),
                                     &format!(
-                                        "Download and install ZapretManager v{}?",
+                                        "Download and install ZapretDeck v{}?",
                                         rel.version
                                     ),
                                 ),
@@ -6653,8 +6659,8 @@ impl App {
                     self.modal = Some(Modal {
                         title: self.lv("Ярлык на рабочем столе", "Desktop shortcut"),
                         body: self.lv(
-                            "Ярлык создан.\n\nКак проверить: сверните окно — на рабочем столе появится «ZapretManager».",
-                            "Shortcut created.\n\nTo verify: minimize the window — «ZapretManager» now appears on the desktop.",
+                            "Ярлык создан.\n\nКак проверить: сверните окно — на рабочем столе появится «ZapretDeck».",
+                            "Shortcut created.\n\nTo verify: minimize the window — «ZapretDeck» now appears on the desktop.",
                         ),
                         cmds: vec![(self.lv("Закрыть", "Close"), ModalCmd::Close)],
                     });
@@ -6706,8 +6712,8 @@ impl App {
                         .to_string(),
                     body: self
                         .lv(
-                            "Будут удалены официальный модуль Runnin4ik/dpi-detector, его резервные версии и сведения об установке из %APPDATA%\\ZapretManager\\dpidetector. Отчёты в папке reports сохранятся. Нативный движок продолжит работать; файлы zapret и настройки Telegram-прокси не затрагиваются.",
-                            "The official Runnin4ik/dpi-detector module, its backups and installation metadata in %APPDATA%\\ZapretManager\\dpidetector will be removed. Reports in the reports folder are kept. The native engine will keep working; zapret files and Telegram proxy settings are not touched.",
+                            "Будут удалены официальный модуль Runnin4ik/dpi-detector, его резервные версии и сведения об установке из %APPDATA%\\ZapretDeck\\dpidetector. Отчёты в папке reports сохранятся. Нативный движок продолжит работать; файлы zapret и настройки Telegram-прокси не затрагиваются.",
+                            "The official Runnin4ik/dpi-detector module, its backups and installation metadata in %APPDATA%\\ZapretDeck\\dpidetector will be removed. Reports in the reports folder are kept. The native engine will keep working; zapret files and Telegram proxy settings are not touched.",
                         )
                         .to_string(),
                     cmds: vec![
@@ -6744,8 +6750,8 @@ impl App {
                         .to_string(),
                     body: self
                         .lv(
-                            "Будут удалены все сохранённые отчёты DPI-детектора в %APPDATA%\\ZapretManager\\dpidetector\\reports и история проверок в папке history. Текущие результаты на экране тоже будут очищены. Файлы zapret, официальный модуль и его резервные копии не затрагиваются.",
-                            "All saved DPI detector reports in %APPDATA%\\ZapretManager\\dpidetector\\reports and the check history in the history folder will be deleted. The current results on screen will also be cleared. zapret files, the official module and its backups are not affected.",
+                            "Будут удалены все сохранённые отчёты DPI-детектора в %APPDATA%\\ZapretDeck\\dpidetector\\reports и история проверок в папке history. Текущие результаты на экране тоже будут очищены. Файлы zapret, официальный модуль и его резервные копии не затрагиваются.",
+                            "All saved DPI detector reports in %APPDATA%\\ZapretDeck\\dpidetector\\reports and the check history in the history folder will be deleted. The current results on screen will also be cleared. zapret files, the official module and its backups are not affected.",
                         )
                         .to_string(),
                     cmds: vec![
@@ -6812,8 +6818,8 @@ impl App {
                         .to_string(),
                     body: self
                         .lv(
-                            "Будет скачан компонент tg-ws-proxy (github.com/Flowseal/tg-ws-proxy, лицензия MIT) — последний релиз TgWsProxy_windows.exe для Windows 10+ x64.\n\nФайл сохраняется в %APPDATA%\\ZapretManager\\tgws, проверяется SHA-256 из релиза GitHub и может быть удалён в любой момент.\n\nПредупреждение: это сторонний компонент, и его обновление может привести к несовместимости или поломке. Перед каждым обновлением сохраняется предыдущая версия, которую можно вернуть в разделе «Официальный клиент».",
-                            "The tg-ws-proxy component (github.com/Flowseal/tg-ws-proxy, MIT license) will be downloaded — the latest TgWsProxy_windows.exe release for Windows 10+ x64.\n\nThe file is stored in %APPDATA%\\ZapretManager\\tgws, verified against the GitHub release SHA-256 and can be removed at any time.\n\nWarning: this is a third-party component and its update may cause incompatibility or breakage. The previous version is saved before every update and can be restored in “Official client”.",
+                            "Будет скачан компонент tg-ws-proxy (github.com/Flowseal/tg-ws-proxy, лицензия MIT) — последний релиз TgWsProxy_windows.exe для Windows 10+ x64.\n\nФайл сохраняется в %APPDATA%\\ZapretDeck\\tgws, проверяется SHA-256 из релиза GitHub и может быть удалён в любой момент.\n\nПредупреждение: это сторонний компонент, и его обновление может привести к несовместимости или поломке. Перед каждым обновлением сохраняется предыдущая версия, которую можно вернуть в разделе «Официальный клиент».",
+                            "The tg-ws-proxy component (github.com/Flowseal/tg-ws-proxy, MIT license) will be downloaded — the latest TgWsProxy_windows.exe release for Windows 10+ x64.\n\nThe file is stored in %APPDATA%\\ZapretDeck\\tgws, verified against the GitHub release SHA-256 and can be removed at any time.\n\nWarning: this is a third-party component and its update may cause incompatibility or breakage. The previous version is saved before every update and can be restored in “Official client”.",
                         )
                         .to_string(),
                     cmds: vec![
@@ -7107,8 +7113,8 @@ impl App {
                         .to_string(),
                     body: self
                         .lv(
-                            "Удалить официальный клиент tg-ws-proxy вместе с резервными версиями, журналом и отчётом целостности из %APPDATA%\\ZapretManager\\tgws?\n\nЕсли запущен управляемый официальный клиент, он будет остановлен. Общие настройки Telegram-прокси сохраняются, нативный движок продолжает работать. Файлы zapret и настройки ZapretManager не затрагиваются. Официальный клиент можно будет скачать заново.",
-                            "Remove the official tg-ws-proxy client together with backup versions, log and integrity report from %APPDATA%\\ZapretManager\\tgws?\n\nIf the managed official client is running, it will be stopped. Shared Telegram proxy settings are kept and the native engine keeps running. zapret files and ZapretManager settings are not affected. The official client can be downloaded again later.",
+                            "Удалить официальный клиент tg-ws-proxy вместе с резервными версиями, журналом и отчётом целостности из %APPDATA%\\ZapretDeck\\tgws?\n\nЕсли запущен управляемый официальный клиент, он будет остановлен. Общие настройки Telegram-прокси сохраняются, нативный движок продолжает работать. Файлы zapret и настройки ZapretDeck не затрагиваются. Официальный клиент можно будет скачать заново.",
+                            "Remove the official tg-ws-proxy client together with backup versions, log and integrity report from %APPDATA%\\ZapretDeck\\tgws?\n\nIf the managed official client is running, it will be stopped. Shared Telegram proxy settings are kept and the native engine keeps running. zapret files and ZapretDeck settings are not affected. The official client can be downloaded again later.",
                         )
                         .to_string(),
                     cmds: vec![
@@ -7143,12 +7149,12 @@ impl App {
                         .to_string(),
                     body: if self.settings.lang == "ru" {
                         format!(
-                            "Найдены настройки другого tg-ws-proxy:\n{}\n\nИмпортировать из него хост, порт, секрет, DC → IP и остальные общие настройки? Текущие настройки Telegram-прокси в ZapretManager будут заменены. Исходный файл не изменяется.\n\nЕсли прокси запущен, он будет перезапущен автоматически.",
+                            "Найдены настройки другого tg-ws-proxy:\n{}\n\nИмпортировать из него хост, порт, секрет, DC → IP и остальные общие настройки? Текущие настройки Telegram-прокси в ZapretDeck будут заменены. Исходный файл не изменяется.\n\nЕсли прокси запущен, он будет перезапущен автоматически.",
                             path.display()
                         )
                     } else {
                         format!(
-                            "Settings of another tg-ws-proxy were found:\n{}\n\nImport host, port, secret, DC → IP and other shared settings from it? The current Telegram proxy settings in ZapretManager will be replaced. The source file is not modified.\n\nIf the proxy is running, it will be restarted automatically.",
+                            "Settings of another tg-ws-proxy were found:\n{}\n\nImport host, port, secret, DC → IP and other shared settings from it? The current Telegram proxy settings in ZapretDeck will be replaced. The source file is not modified.\n\nIf the proxy is running, it will be restarted automatically.",
                             path.display()
                         )
                     },
@@ -7183,13 +7189,13 @@ impl App {
                         .to_string(),
                     body: if self.settings.lang == "ru" {
                         format!(
-                            "Обнаружены запущенные процессы tg-ws-proxy вне папки ZapretManager ({}):\n{}\nОстановить все эти процессы, чтобы освободить порт для выбранного движка? Незавершённые соединения Telegram будут разорваны.",
+                            "Обнаружены запущенные процессы tg-ws-proxy вне папки ZapretDeck ({}):\n{}\nОстановить все эти процессы, чтобы освободить порт для выбранного движка? Незавершённые соединения Telegram будут разорваны.",
                             info.len(),
                             list
                         )
                     } else {
                         format!(
-                            "Running tg-ws-proxy processes outside the ZapretManager folder were found ({}):\n{}\nStop all of them to free the port for the selected engine? Open Telegram connections will be interrupted.",
+                            "Running tg-ws-proxy processes outside the ZapretDeck folder were found ({}):\n{}\nStop all of them to free the port for the selected engine? Open Telegram connections will be interrupted.",
                             info.len(),
                             list
                         )
@@ -7302,7 +7308,7 @@ impl App {
             // The UI may be hidden to tray (its update loop is paused), so
             // show the system notification from this background thread too.
             let (_, text) = list_result(ru, hosts, outcome);
-            tray::balloon_if_hidden("ZapretManager", &text);
+            tray::balloon_if_hidden("ZapretDeck", &text);
         });
     }
 
@@ -8327,10 +8333,10 @@ impl App {
             }
             "external_running" => {
                 if ru {
-                    "Уже запущен другой экземпляр TgWsProxy (не из папки ZapretManager). Закройте его и повторите."
+                    "Уже запущен другой экземпляр TgWsProxy (не из папки ZapretDeck). Закройте его и повторите."
                         .to_string()
                 } else {
-                    "Another TgWsProxy instance (not from the ZapretManager folder) is running. Close it and retry."
+                    "Another TgWsProxy instance (not from the ZapretDeck folder) is running. Close it and retry."
                         .to_string()
                 }
             }
@@ -8376,10 +8382,10 @@ impl App {
             }
             "backup_failed" => {
                 if ru {
-                    "Не удалось сохранить резервную копию текущей версии. Операция отменена. Проверьте свободное место и права доступа к %APPDATA%\\ZapretManager\\tgws."
+                    "Не удалось сохранить резервную копию текущей версии. Операция отменена. Проверьте свободное место и права доступа к %APPDATA%\\ZapretDeck\\tgws."
                         .to_string()
                 } else {
-                    "Could not save a backup of the current version. The operation was cancelled. Check free disk space and access rights to %APPDATA%\\ZapretManager\\tgws."
+                    "Could not save a backup of the current version. The operation was cancelled. Check free disk space and access rights to %APPDATA%\\ZapretDeck\\tgws."
                         .to_string()
                 }
             }
@@ -8500,7 +8506,7 @@ impl App {
                     kind: OpKind::Manual,
                 });
                 let (_, text) = manual_result(ru, &name, code);
-                tray::balloon_if_hidden("ZapretManager", &text);
+                tray::balloon_if_hidden("ZapretDeck", &text);
             });
             return;
         }
@@ -8520,7 +8526,7 @@ impl App {
                 kind: OpKind::Manual,
             });
             let (_, text) = manual_result(ru, &name, code);
-            tray::balloon_if_hidden("ZapretManager", &text);
+            tray::balloon_if_hidden("ZapretDeck", &text);
         });
     }
 
@@ -8583,7 +8589,7 @@ impl App {
             });
             let st = core::read_status(&env);
             let (_, text) = install_result(ru, &name, code, &st.service);
-            tray::balloon_if_hidden("ZapretManager", &text);
+            tray::balloon_if_hidden("ZapretDeck", &text);
         });
     }
 
@@ -9469,9 +9475,9 @@ impl App {
             }
             "rollback_launch_failed" => {
                 if ru {
-                    "Предыдущая версия восстановлена, но не запустилась автоматически. Запустите ZapretManager вручную.".to_string()
+                    "Предыдущая версия восстановлена, но не запустилась автоматически. Запустите ZapretDeck вручную.".to_string()
                 } else {
-                    "The previous version was restored but did not start automatically. Start ZapretManager manually.".to_string()
+                    "The previous version was restored but did not start automatically. Start ZapretDeck manually.".to_string()
                 }
             }
             "copy" => {
@@ -9566,9 +9572,9 @@ impl App {
             }
             _ => {
                 if ru {
-                    "Не удалось выполнить обновление ZapretManager. Подробности — в журнале обновлений.".to_string()
+                    "Не удалось выполнить обновление ZapretDeck. Подробности — в журнале обновлений.".to_string()
                 } else {
-                    "Could not update ZapretManager. See the update history for details.".to_string()
+                    "Could not update ZapretDeck. See the update history for details.".to_string()
                 }
             }
         }
@@ -9644,8 +9650,8 @@ impl App {
         self.busy_kind = BusyKind::Op;
         self.busy_label = self
             .lv(
-                "Загрузка обновления ZapretManager",
-                "Downloading ZapretManager update",
+                "Загрузка обновления ZapretDeck",
+                "Downloading ZapretDeck update",
             )
             .to_string();
         self.busy_started = Some(Instant::now());
@@ -9655,7 +9661,7 @@ impl App {
         self.progress_indeterminate = true;
         self.progress_cancel = Some(cancel.clone());
         self.push_app_log(&format!(
-            "[UPDATE] Downloading ZapretManager v{}...",
+            "[UPDATE] Downloading ZapretDeck v{}...",
             rel.version
         ));
         std::thread::spawn(move || {
@@ -9723,7 +9729,7 @@ impl App {
             restore: false,
         };
         self.push_app_log(&format!(
-            "[UPDATE] Starting ZapretManager update: v{} -> v{}",
+            "[UPDATE] Starting ZapretDeck update: v{} -> v{}",
             core::APP_VERSION, release.version
         ));
         match update::start_manager_helper(&job) {
@@ -9804,7 +9810,7 @@ impl App {
         };
         self.manager_update_state = ManagerUpdateState::Installing;
         self.push_app_log(&format!(
-            "[UPDATE] Restoring ZapretManager v{version} from backup..."
+            "[UPDATE] Restoring ZapretDeck v{version} from backup..."
         ));
         match update::start_manager_helper(&job) {
             Ok(()) => {
@@ -9832,12 +9838,12 @@ impl App {
         if backups.is_empty() {
             self.modal = Some(Modal {
                 title: self
-                    .lv("Восстановление ZapretManager", "Restore ZapretManager")
+                    .lv("Восстановление ZapretDeck", "Restore ZapretDeck")
                     .to_string(),
                 body: self
                     .lv(
-                        "Резервных копий ZapretManager пока нет. Они создаются перед обновлением, если включено резервное копирование.",
-                        "There are no ZapretManager backups yet. They are created before an update when backup creation is enabled.",
+                        "Резервных копий ZapretDeck пока нет. Они создаются перед обновлением, если включено резервное копирование.",
+                        "There are no ZapretDeck backups yet. They are created before an update when backup creation is enabled.",
                     )
                     .to_string(),
                 cmds: vec![(self.lv("Закрыть", "Close"), ModalCmd::Close)],
@@ -9860,14 +9866,14 @@ impl App {
         self.modal = Some(Modal {
             title: self
                 .lv(
-                    "Восстановить ZapretManager из бэкапа?",
-                    "Restore ZapretManager from backup?",
+                    "Восстановить ZapretDeck из бэкапа?",
+                    "Restore ZapretDeck from backup?",
                 )
                 .to_string(),
             body: self
                 .lv(
-                    "Выберите версию. Текущий ZapretManager.exe будет заменён выбранной резервной копией, приложение автоматически перезапустится.",
-                    "Choose a version. The current ZapretManager.exe will be replaced with the selected backup and the app will restart automatically.",
+                    "Выберите версию. Текущий ZapretDeck.exe будет заменён выбранной резервной копией, приложение автоматически перезапустится.",
+                    "Choose a version. The current ZapretDeck.exe will be replaced with the selected backup and the app will restart automatically.",
                 )
                 .to_string(),
             cmds,
@@ -9879,8 +9885,8 @@ impl App {
         let ru = self.settings.lang == "ru";
         let body = if entries.is_empty() {
             self.lv(
-                "История обновлений ZapretManager пока пуста.",
-                "ZapretManager update history is empty.",
+                "История обновлений ZapretDeck пока пуста.",
+                "ZapretDeck update history is empty.",
             )
         } else {
             let mut out = String::new();
@@ -9928,8 +9934,8 @@ impl App {
         self.modal = Some(Modal {
             title: self
                 .lv(
-                    "История обновлений ZapretManager",
-                    "ZapretManager update history",
+                    "История обновлений ZapretDeck",
+                    "ZapretDeck update history",
                 )
                 .to_string(),
             body,
@@ -10335,7 +10341,7 @@ impl App {
                         kind: OpKind::Manual,
                     });
                     let (_, text) = manual_result(ru, &name, code);
-                    tray::balloon_if_hidden("ZapretManager", &text);
+                    tray::balloon_if_hidden("ZapretDeck", &text);
                 });
             }
             ModalCmd::SwitchService(name) => self.switch_to_service(name),
@@ -12860,23 +12866,73 @@ impl App {
                 toggle_sidebar = true;
             }
             ui.add_space(6.0);
-            if let Some(tex) = &icon {
-                ui.add(egui::Image::new(egui::load::SizedTexture::new(
-                    tex.id(),
-                    egui::vec2(24.0, 24.0),
-                )));
-                ui.add_space(8.0);
+            // Brand block: painted (non-selectable) text that also acts as a
+            // window drag handle, like the free part of the title bar.
+            {
+                let brand = "ZapretDeck";
+                let ver = format!("v{}", core::APP_VERSION);
+                let name_font = font_semi(TEXT_CARD);
+                let ver_font = font_reg(TEXT_CAPTION);
+                let name_w = ui.fonts(|f| {
+                    f.layout_no_wrap(brand.to_owned(), name_font.clone(), p.text)
+                        .size()
+                        .x
+                });
+                let ver_w = ui.fonts(|f| {
+                    f.layout_no_wrap(ver.clone(), ver_font.clone(), p.text_secondary)
+                        .size()
+                        .x
+                });
+                let icon_w = if icon.is_some() { 24.0 + 8.0 } else { 0.0 };
+                let brand_w = icon_w + name_w + 6.0 + ver_w;
+                let (rect, brand_resp) = ui.allocate_exact_size(
+                    egui::vec2(brand_w, 24.0),
+                    Sense {
+                        click: true,
+                        drag: true,
+                        focusable: false,
+                    },
+                );
+                brand_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, brand)
+                });
+                if brand_resp.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if brand_resp.double_clicked() {
+                    let m = self.maximized;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!m));
+                }
+                let cy = rect.center().y;
+                let mut x = rect.left();
+                let painter = ui.painter();
+                if let Some(tex) = &icon {
+                    let icon_rect =
+                        egui::Rect::from_min_size(egui::pos2(x, cy - 12.0), egui::vec2(24.0, 24.0));
+                    painter.image(
+                        tex.id(),
+                        icon_rect,
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                    x += icon_w;
+                }
+                painter.text(
+                    egui::pos2(x, cy),
+                    egui::Align2::LEFT_CENTER,
+                    brand,
+                    name_font,
+                    p.text,
+                );
+                x += name_w + 6.0;
+                painter.text(
+                    egui::pos2(x, cy),
+                    egui::Align2::LEFT_CENTER,
+                    ver.as_str(),
+                    ver_font,
+                    p.text_secondary,
+                );
             }
-            ui.label(
-                RichText::new("ZapretManager")
-                    .font(font_semi(TEXT_CARD))
-                    .color(p.text),
-            );
-            ui.label(
-                RichText::new(format!("v{}", core::APP_VERSION))
-                    .font(font_reg(TEXT_CAPTION))
-                    .color(p.text_secondary),
-            );
             ui.add_space(6.0);
             if bell_button(ui, &p, unread, &notif_tip)
                 .on_hover_text(notif_tip.clone())
@@ -13177,7 +13233,7 @@ impl App {
                 ),
                 (
                     "app_settings_update",
-                    self.lv("Обновление ZapretManager", "ZapretManager update"),
+                    self.lv("Обновление ZapretDeck", "ZapretDeck update"),
                 ),
                 (
                     "app_settings_reset",
@@ -13701,21 +13757,21 @@ impl App {
             }
             ProgressStage::ManagerUpdate(phase) => match phase {
                 ModulePhase::CheckUpdate => self.lv(
-                    "Проверка обновлений ZapretManager",
-                    "Checking ZapretManager updates",
+                    "Проверка обновлений ZapretDeck",
+                    "Checking ZapretDeck updates",
                 ),
                 ModulePhase::Download => {
-                    self.lv("Скачивание ZapretManager", "Downloading ZapretManager")
+                    self.lv("Скачивание ZapretDeck", "Downloading ZapretDeck")
                 }
                 ModulePhase::Verify => self.lv(
-                    "Проверка SHA-256 ZapretManager",
-                    "Verifying ZapretManager SHA-256",
+                    "Проверка SHA-256 ZapretDeck",
+                    "Verifying ZapretDeck SHA-256",
                 ),
                 ModulePhase::Install => self.lv(
-                    "Установка ZapretManager",
-                    "Installing ZapretManager",
+                    "Установка ZapretDeck",
+                    "Installing ZapretDeck",
                 ),
-                _ => self.lv("Обновление ZapretManager", "ZapretManager update"),
+                _ => self.lv("Обновление ZapretDeck", "ZapretDeck update"),
             },
         }
     }
@@ -16248,12 +16304,12 @@ impl App {
         let t_settings = self.lv("Настройки прокси", "Proxy settings");
         let t_integrity_upd = self.lv("Официальный клиент", "Official client");
         let t_desc = self.lv(
-            "Локальный MTProto-прокси для Telegram Desktop, передающий трафик через WebSocket. В ZapretManager встроен нативный движок на Rust; дополнительно можно скачать официальный клиент tg-ws-proxy от Flowseal (GitHub, MIT). Это отдельное решение, не входящее в zapret.",
-            "Local MTProto proxy for Telegram Desktop that forwards traffic over WebSocket. ZapretManager includes a built-in native Rust engine; optionally you can download the official tg-ws-proxy client by Flowseal (GitHub, MIT). It is a separate solution, not part of zapret.",
+            "Локальный MTProto-прокси для Telegram Desktop, передающий трафик через WebSocket. В ZapretDeck встроен нативный движок на Rust; дополнительно можно скачать официальный клиент tg-ws-proxy от Flowseal (GitHub, MIT). Это отдельное решение, не входящее в zapret.",
+            "Local MTProto proxy for Telegram Desktop that forwards traffic over WebSocket. ZapretDeck includes a built-in native Rust engine; optionally you can download the official tg-ws-proxy client by Flowseal (GitHub, MIT). It is a separate solution, not part of zapret.",
         );
         let t_attr = self.lv(
-            "Официальный клиент tg-ws-proxy распространяется под лицензией MIT; исходный код: github.com/Flowseal/tg-ws-proxy. Он скачивается по решению пользователя в %APPDATA%\\ZapretManager\\tgws и может быть удалён в любой момент.",
-            "The official tg-ws-proxy client is distributed under the MIT license; source code: github.com/Flowseal/tg-ws-proxy. It is downloaded by user choice into %APPDATA%\\ZapretManager\\tgws and can be removed at any time.",
+            "Официальный клиент tg-ws-proxy распространяется под лицензией MIT; исходный код: github.com/Flowseal/tg-ws-proxy. Он скачивается по решению пользователя в %APPDATA%\\ZapretDeck\\tgws и может быть удалён в любой момент.",
+            "The official tg-ws-proxy client is distributed under the MIT license; source code: github.com/Flowseal/tg-ws-proxy. It is downloaded by user choice into %APPDATA%\\ZapretDeck\\tgws and can be removed at any time.",
         );
         let t_warn = self.lv(
             "Предупреждение: обновление стороннего компонента может привести к несовместимости или поломке. Перед обновлением сохраняется предыдущая версия — её можно вернуть в разделе «Официальный клиент».",
@@ -16327,12 +16383,12 @@ impl App {
             "When started, tg-ws-proxy creates its own system tray icon — it is a separate application.",
         );
         let note_external = self.lv(
-            "Обнаружен запущенный TgWsProxy не из папки ZapretManager. Остановите его, чтобы освободить порт и избежать конфликта с выбранным движком.",
-            "A TgWsProxy instance not from the ZapretManager folder is running. Stop it to free the port and avoid a conflict with the selected engine.",
+            "Обнаружен запущенный TgWsProxy не из папки ZapretDeck. Остановите его, чтобы освободить порт и избежать конфликта с выбранным движком.",
+            "A TgWsProxy instance not from the ZapretDeck folder is running. Stop it to free the port and avoid a conflict with the selected engine.",
         );
         let note_import = self.lv(
-            "Найдены настройки другого tg-ws-proxy, отличающиеся от настроек ZapretManager. Их можно импортировать: хост, порт, секрет, DC → IP и остальные общие параметры.",
-            "Settings of another tg-ws-proxy that differ from ZapretManager settings were found. You can import host, port, secret, DC → IP and other shared options.",
+            "Найдены настройки другого tg-ws-proxy, отличающиеся от настроек ZapretDeck. Их можно импортировать: хост, порт, секрет, DC → IP и остальные общие параметры.",
+            "Settings of another tg-ws-proxy that differ from ZapretDeck settings were found. You can import host, port, secret, DC → IP and other shared options.",
         );
         let repair_note = self.lv(
             "Переустановка скачивает последний релиз с GitHub, проверяет SHA-256 и заменяет файлы официального клиента. Используйте её, если файл изменён, повреждён или отсутствует. Повреждённый файл не сохраняется в резервные версии.",
@@ -16405,8 +16461,8 @@ impl App {
             "Write detailed debug events: for the native engine into the Telegram proxy log (the “Telegram proxy log” section), for the official client into its own proxy.log (DEBUG level instead of INFO).",
         );
         let t_save_note = self.lv(
-            "Кнопка «Сохранить» применяет адрес, порт и секрет; запущенный прокси перезапускается автоматически. Остальные параметры находятся в «Дополнительных настройках». Общие настройки хранятся в %APPDATA%\\ZapretManager\\tgproxy\\config.json; для официального клиента они копируются в его папку.",
-            "“Save” applies the address, port and secret; the running proxy restarts automatically. Other options are under “Advanced settings”. Shared settings are stored in %APPDATA%\\ZapretManager\\tgproxy\\config.json; for the official client they are copied into its folder.",
+            "Кнопка «Сохранить» применяет адрес, порт и секрет; запущенный прокси перезапускается автоматически. Остальные параметры находятся в «Дополнительных настройках». Общие настройки хранятся в %APPDATA%\\ZapretDeck\\tgproxy\\config.json; для официального клиента они копируются в его папку.",
+            "“Save” applies the address, port and secret; the running proxy restarts automatically. Other options are under “Advanced settings”. Shared settings are stored in %APPDATA%\\ZapretDeck\\tgproxy\\config.json; for the official client they are copied into its folder.",
         );
         let t_engine = self.lv("Движок", "Engine");
         let e_native = self.lv(
@@ -16422,20 +16478,20 @@ impl App {
             "The native engine supports a WebSocket pool (DC → IP, SNI and fronting), HTTP/2 for media through CF Proxy, CF Proxy WebSocket fallback (Flowseal list or custom domains), Cloudflare Worker and a direct TCP connection to the DC as fallback. The official client is a separate Flowseal application with its own tray icon. Switching a running engine interrupts active Telegram connections.",
         );
         let native_engine_note = self.lv(
-            "Нативный движок на Rust встроен в ZapretManager, не требует скачивания и поддерживает те же маршруты, что и официальный клиент. При переключении движка запущенный прокси перезапускается.",
+            "Нативный движок на Rust встроен в ZapretDeck, не требует скачивания и поддерживает те же маршруты, что и официальный клиент. При переключении движка запущенный прокси перезапускается.",
             "The built-in native Rust engine needs no download and supports the same routes as the official client. Switching engines restarts a running proxy.",
         );
         let official_engine_note = self.lv(
-            "Официальный клиент Flowseal — отдельное приложение tg-ws-proxy со своим значком в трее. Скачивается по решению пользователя; обновлениями управляет ZapretManager с бэкапом и откатом. При переключении движка запущенный прокси перезапускается.",
-            "The Flowseal official client is a separate tg-ws-proxy application with its own tray icon. It is downloaded by user choice; updates are managed by ZapretManager with backup and rollback. Switching engines restarts a running proxy.",
+            "Официальный клиент Flowseal — отдельное приложение tg-ws-proxy со своим значком в трее. Скачивается по решению пользователя; обновлениями управляет ZapretDeck с бэкапом и откатом. При переключении движка запущенный прокси перезапускается.",
+            "The Flowseal official client is a separate tg-ws-proxy application with its own tray icon. It is downloaded by user choice; updates are managed by ZapretDeck with backup and rollback. Switching engines restarts a running proxy.",
         );
         let module_missing_official = self.lv(
             "Официальный клиент tg-ws-proxy не установлен. Его можно скачать с GitHub по своему решению — нативный движок работает без него.",
             "The official tg-ws-proxy client is not installed. You can download it from GitHub by your own decision — the native engine works without it.",
         );
         let native_note = self.lv(
-            "Нативный движок работает внутри ZapretManager, обновляется вместе с приложением и не требует отдельного значка в трее или проверки целостности. Если Telegram уже настроен на другой прокси, откройте ссылку заново или импортируйте его настройки — секрет должен совпадать.",
-            "The native engine runs inside ZapretManager, updates together with the app and needs no separate tray icon or integrity check. If Telegram is already configured for another proxy, open the link again or import that proxy's settings — the secret must match.",
+            "Нативный движок работает внутри ZapretDeck, обновляется вместе с приложением и не требует отдельного значка в трее или проверки целостности. Если Telegram уже настроен на другой прокси, откройте ссылку заново или импортируйте его настройки — секрет должен совпадать.",
+            "The native engine runs inside ZapretDeck, updates together with the app and needs no separate tray icon or integrity check. If Telegram is already configured for another proxy, open the link again or import that proxy's settings — the secret must match.",
         );
         let t_advanced = self.lv("Дополнительные настройки", "Advanced settings");
         let advanced_hint = self.lv(
@@ -16512,8 +16568,8 @@ impl App {
             )
         } else if tg_update_mode == "notify" {
             self.lv(
-                "Только уведомления: ZapretManager проверяет обновления официального клиента и сообщает о новой версии; установка выполняется вручную.",
-                "Notifications only: ZapretManager checks for official client updates and reports a new version; installation is manual.",
+                "Только уведомления: ZapretDeck проверяет обновления официального клиента и сообщает о новой версии; установка выполняется вручную.",
+                "Notifications only: ZapretDeck checks for official client updates and reports a new version; installation is manual.",
             )
         } else {
             self.lv(
@@ -16616,8 +16672,8 @@ impl App {
             },
         };
         let update_managed_note = self.lv(
-            "Встроенное самообновление tg-ws-proxy отключено: обновлениями управляет ZapretManager с проверкой SHA-256, резервной копией и возможностью отката.",
-            "The built-in tg-ws-proxy self-update is disabled: updates are managed by ZapretManager with SHA-256 verification, a backup and rollback.",
+            "Встроенное самообновление tg-ws-proxy отключено: обновлениями управляет ZapretDeck с проверкой SHA-256, резервной копией и возможностью отката.",
+            "The built-in tg-ws-proxy self-update is disabled: updates are managed by ZapretDeck with SHA-256 verification, a backup and rollback.",
         );
         let (upd_txt, upd_color) = match &remote {
             Some(r) => {
@@ -16686,8 +16742,8 @@ impl App {
             }
         };
         let remove_note = self.lv(
-            "Удаляет официальный клиент tg-ws-proxy, все его резервные версии, журнал и отчёт целостности из %APPDATA%\\ZapretManager\\tgws. Общие настройки Telegram-прокси сохраняются для нативного движка. Если официальный клиент запущен, он будет остановлен. Файлы zapret не затрагиваются.",
-            "Removes the official tg-ws-proxy client, all its backup versions, log and integrity report from %APPDATA%\\ZapretManager\\tgws. Shared Telegram proxy settings are kept for the native engine. If the official client is running, it will be stopped. zapret files are not touched.",
+            "Удаляет официальный клиент tg-ws-proxy, все его резервные версии, журнал и отчёт целостности из %APPDATA%\\ZapretDeck\\tgws. Общие настройки Telegram-прокси сохраняются для нативного движка. Если официальный клиент запущен, он будет остановлен. Файлы zapret не затрагиваются.",
+            "Removes the official tg-ws-proxy client, all its backup versions, log and integrity report from %APPDATA%\\ZapretDeck\\tgws. Shared Telegram proxy settings are kept for the native engine. If the official client is running, it will be stopped. zapret files are not touched.",
         );
 
         self.nav_anchors.clear();
@@ -18766,8 +18822,8 @@ impl App {
         let t_reset = self.lv("Сброс и удаление данных", "Reset and data removal");
         let b_open_folder = self.lv("Открыть каталог zapret", "Open zapret folder");
         let location_note = self.lv(
-            "Папка, в которой zapret установлен и используется ZapretManager. Здесь находятся стратегии, списки, служебные скрипты и файлы приложения.",
-            "The folder where zapret is installed and used by ZapretManager. It contains strategies, lists, helper scripts and application files.",
+            "Папка, в которой zapret установлен и используется ZapretDeck. Здесь находятся стратегии, списки, служебные скрипты и файлы приложения.",
+            "The folder where zapret is installed and used by ZapretDeck. It contains strategies, lists, helper scripts and application files.",
         );
         let t_start = self.lv("Запускать вместе с Windows", "Start with Windows");
         let start_hint = self.lv(
@@ -19114,7 +19170,7 @@ impl App {
                     );
                 });
 
-                let t_app_update = self.lv("Обновление ZapretManager", "ZapretManager update");
+                let t_app_update = self.lv("Обновление ZapretDeck", "ZapretDeck update");
                 let t_mgr_current = self.lv("Текущая версия", "Current version");
                 let t_mgr_status = self.lv("Состояние", "Status");
                 let t_mgr_mode = self.lv("Режим обновлений", "Update mode");
@@ -19134,7 +19190,7 @@ impl App {
                     self.lv("Восстановить из бэкапа", "Restore from backup");
                 let b_mgr_history = self.lv("История обновлений", "Update history");
                 let mgr_backup_dir_text =
-                    "%APPDATA%\\ZapretManager\\backups\\manager".to_string();
+                    "%APPDATA%\\ZapretDeck\\backups\\manager".to_string();
                 let mgr_state = self.manager_update_state;
                 let (mgr_status_text, mgr_status_color) = match mgr_state {
                     ManagerUpdateState::Disabled => (
@@ -19157,8 +19213,8 @@ impl App {
                     ),
                     ManagerUpdateState::UpToDate => (
                         self.lv(
-                            "Установлена последняя версия ZapretManager.",
-                            "The latest ZapretManager version is installed.",
+                            "Установлена последняя версия ZapretDeck.",
+                            "The latest ZapretDeck version is installed.",
                         ),
                         p.success,
                     ),
@@ -19401,10 +19457,10 @@ impl App {
                         &p,
                         &self.lv(
                             &format!(
-                                "Резервные копии ZapretManager сохраняются в {mgr_backup_dir_text}. После установки приложение автоматически запускается снова; при ошибке запуска восстанавливается предыдущая версия."
+                                "Резервные копии ZapretDeck сохраняются в {mgr_backup_dir_text}. После установки приложение автоматически запускается снова; при ошибке запуска восстанавливается предыдущая версия."
                             ),
                             &format!(
-                                "ZapretManager backups are stored in {mgr_backup_dir_text}. After installation the app starts again automatically; if it fails to start, the previous version is restored."
+                                "ZapretDeck backups are stored in {mgr_backup_dir_text}. After installation the app starts again automatically; if it fails to start, the previous version is restored."
                             ),
                         ),
                     );
@@ -20015,8 +20071,8 @@ impl App {
                 _ => mode_off.clone(),
             };
             let text = self.lv(
-                &format!("Режим обновлений ZapretManager переключён: {mode_label}."),
-                &format!("ZapretManager update mode switched: {mode_label}."),
+                &format!("Режим обновлений ZapretDeck переключён: {mode_label}."),
+                &format!("ZapretDeck update mode switched: {mode_label}."),
             );
             self.push_app_log(&format!("[UI] {text}"));
             self.notify_quiet(NoticeKind::Info, text);
@@ -20100,13 +20156,13 @@ impl App {
             "Save Telegram proxy log to disk",
         );
         let log_hint = self.lv(
-            "Журнал менеджера хранит события нативного движка и действия ZapretManager с Telegram-прокси. На диск пишутся файлы logs\\tgproxy.log с ротацией: до 3 файлов по 2 MB. Подробный журнал официального клиента создаётся самим клиентом в его папке TgWsProxy_data\\proxy.log; переключатель записи на диск на него не влияет.",
-            "The manager log stores native engine events and ZapretManager actions for the Telegram proxy. On disk, logs\\tgproxy.log is rotated up to 3 files of 2 MB each. The official client's detailed proxy.log is written by the client itself into its TgWsProxy_data folder; the disk toggle does not affect it.",
+            "Журнал менеджера хранит события нативного движка и действия ZapretDeck с Telegram-прокси. На диск пишутся файлы logs\\tgproxy.log с ротацией: до 3 файлов по 2 MB. Подробный журнал официального клиента создаётся самим клиентом в его папке TgWsProxy_data\\proxy.log; переключатель записи на диск на него не влияет.",
+            "The manager log stores native engine events and ZapretDeck actions for the Telegram proxy. On disk, logs\\tgproxy.log is rotated up to 3 files of 2 MB each. The official client's detailed proxy.log is written by the client itself into its TgWsProxy_data folder; the disk toggle does not affect it.",
         );
         let disk_note = if log_to_file {
             self.lv(
-                "Файл: %APPDATA%\\ZapretManager\\logs\\tgproxy.log — до 3 файлов по 2 MB. Новые записи журнала менеджера сохраняются автоматически.",
-                "File: %APPDATA%\\ZapretManager\\logs\\tgproxy.log — up to 3 files of 2 MB each. New manager log entries are saved automatically.",
+                "Файл: %APPDATA%\\ZapretDeck\\logs\\tgproxy.log — до 3 файлов по 2 MB. Новые записи журнала менеджера сохраняются автоматически.",
+                "File: %APPDATA%\\ZapretDeck\\logs\\tgproxy.log — up to 3 files of 2 MB each. New manager log entries are saved automatically.",
             )
         } else {
             self.lv(
@@ -20164,8 +20220,8 @@ impl App {
             }
         }
         let official_source_note = self.lv(
-            "Подробный журнал создаётся официальным клиентом tg-ws-proxy в %APPDATA%\\ZapretManager\\tgws\\TgWsProxy_data\\proxy.log. Переключатель записи на диск управляет только журналом менеджера и нативного движка.",
-            "The detailed log is written by the official tg-ws-proxy client to %APPDATA%\\ZapretManager\\tgws\\TgWsProxy_data\\proxy.log. The disk toggle controls only the manager and native engine log.",
+            "Подробный журнал создаётся официальным клиентом tg-ws-proxy в %APPDATA%\\ZapretDeck\\tgws\\TgWsProxy_data\\proxy.log. Переключатель записи на диск управляет только журналом менеджера и нативного движка.",
+            "The detailed log is written by the official tg-ws-proxy client to %APPDATA%\\ZapretDeck\\tgws\\TgWsProxy_data\\proxy.log. The disk toggle controls only the manager and native engine log.",
         );
         let b_events = self.lv("События", "Events");
         let b_raw = self.lv("Весь вывод", "All output");
@@ -20448,11 +20504,11 @@ impl App {
         let disk_note = if *log_to_file {
             if ru {
                 format!(
-                    "Файлы: %APPDATA%\\ZapretManager\\logs\\{file_name} — до 3 файлов по 2 MB. Новые записи сохраняются автоматически."
+                    "Файлы: %APPDATA%\\ZapretDeck\\logs\\{file_name} — до 3 файлов по 2 MB. Новые записи сохраняются автоматически."
                 )
             } else {
                 format!(
-                    "Files: %APPDATA%\\ZapretManager\\logs\\{file_name} — up to 3 files of 2 MB each. New entries are saved automatically."
+                    "Files: %APPDATA%\\ZapretDeck\\logs\\{file_name} — up to 3 files of 2 MB each. New entries are saved automatically."
                 )
             }
         } else {
@@ -20829,9 +20885,9 @@ impl App {
         }
         let ru = self.settings.lang == "ru";
         let title = if ru {
-            "Справка — ZapretManager"
+            "Справка — ZapretDeck"
         } else {
-            "Help — ZapretManager"
+            "Help — ZapretDeck"
         };
         let mut builder = egui::ViewportBuilder::default()
             .with_title(title)
@@ -22623,12 +22679,12 @@ impl App {
         let blocked = self.tgproxy_module_launch_blocked_reason();
         let mut body = if ru {
             format!(
-                "Официальный клиент tg-ws-proxy\nВерсия: {version}\nПуть: {}\n\n«Запустить» откроет официальный клиент в отдельном окне консоли из его папки %APPDATA%\\ZapretManager\\tgws. «Показать файл» откроет папку клиента в проводнике и выделит exe.",
+                "Официальный клиент tg-ws-proxy\nВерсия: {version}\nПуть: {}\n\n«Запустить» откроет официальный клиент в отдельном окне консоли из его папки %APPDATA%\\ZapretDeck\\tgws. «Показать файл» откроет папку клиента в проводнике и выделит exe.",
                 exe.display()
             )
         } else {
             format!(
-                "Official tg-ws-proxy client\nVersion: {version}\nPath: {}\n\n“Launch” opens the official client in a separate console window from its folder %APPDATA%\\ZapretManager\\tgws. “Show file” opens the client folder in Explorer and selects the exe.",
+                "Official tg-ws-proxy client\nVersion: {version}\nPath: {}\n\n“Launch” opens the official client in a separate console window from its folder %APPDATA%\\ZapretDeck\\tgws. “Show file” opens the client folder in Explorer and selects the exe.",
                 exe.display()
             )
         };
@@ -23060,8 +23116,8 @@ impl App {
                 "Could not save the installed module metadata.",
             ),
             "backup_failed" => self.lv(
-                "Не удалось сохранить резервную копию текущей версии. Операция отменена. Проверьте свободное место и права доступа к %APPDATA%\\ZapretManager\\dpidetector.",
-                "Could not save a backup of the current version. The operation was cancelled. Check free disk space and access rights to %APPDATA%\\ZapretManager\\dpidetector.",
+                "Не удалось сохранить резервную копию текущей версии. Операция отменена. Проверьте свободное место и права доступа к %APPDATA%\\ZapretDeck\\dpidetector.",
+                "Could not save a backup of the current version. The operation was cancelled. Check free disk space and access rights to %APPDATA%\\ZapretDeck\\dpidetector.",
             ),
             "backup_invalid" => self.lv(
                 "Резервная копия повреждена или недоступна.",
@@ -23613,8 +23669,8 @@ impl App {
             draw_muted(ui, &p, &t_desc);
             ui.add_space(10.0);
             let hint = self.lv(
-                "Нативный движок работает внутри ZapretManager, не требует загрузок и показывает результаты структурированными таблицами. Официальный модуль — отдельная программа Runnin4ik/dpi-detector (MIT), скачивается по вашему решению в %APPDATA%\\ZapretManager\\dpidetector и показывает подробный вывод в журнале. Для официального модуля нужна Windows 10 1809 или новее. При переключении результаты прошлой проверки очищаются; во время выполнения операции переключение недоступно.",
-                "The native engine runs inside ZapretManager, needs no downloads and shows structured result tables. The official module is a separate Runnin4ik/dpi-detector program (MIT), downloaded on demand into %APPDATA%\\ZapretManager\\dpidetector and shows detailed output in the log. The official module requires Windows 10 1809 or newer. Switching clears previous results; it is not available while an operation is running.",
+                "Нативный движок работает внутри ZapretDeck, не требует загрузок и показывает результаты структурированными таблицами. Официальный модуль — отдельная программа Runnin4ik/dpi-detector (MIT), скачивается по вашему решению в %APPDATA%\\ZapretDeck\\dpidetector и показывает подробный вывод в журнале. Для официального модуля нужна Windows 10 1809 или новее. При переключении результаты прошлой проверки очищаются; во время выполнения операции переключение недоступно.",
+                "The native engine runs inside ZapretDeck, needs no downloads and shows structured result tables. The official module is a separate Runnin4ik/dpi-detector program (MIT), downloaded on demand into %APPDATA%\\ZapretDeck\\dpidetector and shows detailed output in the log. The official module requires Windows 10 1809 or newer. Switching clears previous results; it is not available while an operation is running.",
             );
             ui.horizontal(|ui| {
                 ui.label(
@@ -23663,8 +23719,8 @@ impl App {
                     )
                 } else {
                     self.lv(
-                        "Официальный модуль Runnin4ik/dpi-detector — отдельный exe, скачивается в %APPDATA%\\ZapretManager\\dpidetector. Его подробный вывод показывается в разделе «Журнал DPI-детектора».",
-                        "The official Runnin4ik/dpi-detector module is a separate exe downloaded into %APPDATA%\\ZapretManager\\dpidetector. Its detailed output is shown in “DPI detector log”.",
+                        "Официальный модуль Runnin4ik/dpi-detector — отдельный exe, скачивается в %APPDATA%\\ZapretDeck\\dpidetector. Его подробный вывод показывается в разделе «Журнал DPI-детектора».",
+                        "The official Runnin4ik/dpi-detector module is a separate exe downloaded into %APPDATA%\\ZapretDeck\\dpidetector. Its detailed output is shown in “DPI detector log”.",
                     )
                 },
             );
@@ -24429,8 +24485,8 @@ impl App {
                 &p,
                 if self.settings.dpi_log_to_file {
                     self.lv(
-                        "Файлы: %APPDATA%\\ZapretManager\\logs\\dpi.log и dpi-official.log — до 3 файлов по 2 MB каждый. Новые записи сохраняются автоматически.",
-                        "Files: %APPDATA%\\ZapretManager\\logs\\dpi.log and dpi-official.log — up to 3 files of 2 MB each. New entries are saved automatically.",
+                        "Файлы: %APPDATA%\\ZapretDeck\\logs\\dpi.log и dpi-official.log — до 3 файлов по 2 MB каждый. Новые записи сохраняются автоматически.",
+                        "Files: %APPDATA%\\ZapretDeck\\logs\\dpi.log and dpi-official.log — up to 3 files of 2 MB each. New entries are saved automatically.",
                     )
                 } else {
                     self.lv(
@@ -24839,10 +24895,10 @@ impl App {
                 &p,
                 self.lv(
                     &format!(
-                        "Папка: %APPDATA%\\ZapretManager\\dpidetector\\reports · Файлов отчётов: {reports_count} · История проверок: {history_count} · Размер: {size_txt}"
+                        "Папка: %APPDATA%\\ZapretDeck\\dpidetector\\reports · Файлов отчётов: {reports_count} · История проверок: {history_count} · Размер: {size_txt}"
                     ),
                     &format!(
-                        "Folder: %APPDATA%\\ZapretManager\\dpidetector\\reports · Report files: {reports_count} · Check history: {history_count} · Size: {size_txt}"
+                        "Folder: %APPDATA%\\ZapretDeck\\dpidetector\\reports · Report files: {reports_count} · Check history: {history_count} · Size: {size_txt}"
                     ),
                 ),
             );
@@ -25066,8 +25122,8 @@ impl App {
             let official_visible = self.settings.dpi_engine != "native" || self.dpi_official_open;
             if official_visible {
         let module_hint = self.lv(
-            "Официальный консольный модуль Runnin4ik/dpi-detector распространяется по лицензии MIT. ZapretManager скачивает его с GitHub, проверяет SHA-256 и хранит отдельно в %APPDATA%\\ZapretManager\\dpidetector. Права администратора и установка драйверов не требуются. Для запуска нужна Windows 10 1809 или новее.",
-            "The official Runnin4ik/dpi-detector console module is distributed under the MIT license. ZapretManager downloads it from GitHub, verifies SHA-256 and stores it separately in %APPDATA%\\ZapretManager\\dpidetector. No administrator rights or drivers are needed. Windows 10 1809 or newer is required to run it.",
+            "Официальный консольный модуль Runnin4ik/dpi-detector распространяется по лицензии MIT. ZapretDeck скачивает его с GitHub, проверяет SHA-256 и хранит отдельно в %APPDATA%\\ZapretDeck\\dpidetector. Права администратора и установка драйверов не требуются. Для запуска нужна Windows 10 1809 или новее.",
+            "The official Runnin4ik/dpi-detector console module is distributed under the MIT license. ZapretDeck downloads it from GitHub, verifies SHA-256 and stores it separately in %APPDATA%\\ZapretDeck\\dpidetector. No administrator rights or drivers are needed. Windows 10 1809 or newer is required to run it.",
         );
         draw_card(ui, &p, |ui| {
             ui.horizontal(|ui| {
@@ -25089,8 +25145,8 @@ impl App {
                 ui,
                 &p,
                 self.lv(
-                    "Официальный консольный модуль DPI Detector. ZapretManager скачивает его с GitHub, проверяет SHA-256 и хранит отдельно от файлов zapret. Для запуска требуется Windows 10 1809 или новее; права администратора и драйверы не нужны.",
-                    "The official DPI Detector console module. ZapretManager downloads it from GitHub, verifies SHA-256 and stores it separately from zapret files. Windows 10 1809 or newer is required to run it; no administrator rights or drivers are needed.",
+                    "Официальный консольный модуль DPI Detector. ZapretDeck скачивает его с GitHub, проверяет SHA-256 и хранит отдельно от файлов zapret. Для запуска требуется Windows 10 1809 или новее; права администратора и драйверы не нужны.",
+                    "The official DPI Detector console module. ZapretDeck downloads it from GitHub, verifies SHA-256 and stores it separately from zapret files. Windows 10 1809 or newer is required to run it; no administrator rights or drivers are needed.",
                 ),
             );
             ui.add_space(10.0);
@@ -25410,8 +25466,8 @@ impl App {
                     ui,
                     &p,
                     self.lv(
-                        "Удаляются только файлы модуля в %APPDATA%\\ZapretManager\\dpidetector. Файлы zapret и настройки Telegram-прокси не затрагиваются.",
-                        "Only module files in %APPDATA%\\ZapretManager\\dpidetector are removed. zapret files and Telegram proxy settings are not touched.",
+                        "Удаляются только файлы модуля в %APPDATA%\\ZapretDeck\\dpidetector. Файлы zapret и настройки Telegram-прокси не затрагиваются.",
+                        "Only module files in %APPDATA%\\ZapretDeck\\dpidetector are removed. zapret files and Telegram proxy settings are not touched.",
                     ),
                 );
             }
@@ -25438,8 +25494,8 @@ impl App {
                 )
             } else if dpi_update_mode == "notify" {
                 self.lv(
-                    "Только уведомления: ZapretManager проверяет обновления официального модуля и сообщает о новой версии; установка выполняется вручную.",
-                    "Notifications only: ZapretManager checks for official module updates and reports a new version; installation is manual.",
+                    "Только уведомления: ZapretDeck проверяет обновления официального модуля и сообщает о новой версии; установка выполняется вручную.",
+                    "Notifications only: ZapretDeck checks for official module updates and reports a new version; installation is manual.",
                 )
             } else {
                 self.lv(
@@ -26898,7 +26954,7 @@ fn dpi_native_report_text(
     // Saved reports use a stable English technical format independent of the
     // UI language; localized labels are shown in the app UI.
     s.push_str(&format!(
-        "ZapretManager — DPI detector report (native engine)\nStarted: {started}\nChecks: {tests}\nDuration: {:.1} s\n\n",
+        "ZapretDeck — DPI detector report (native engine)\nStarted: {started}\nChecks: {tests}\nDuration: {:.1} s\n\n",
         elapsed
     ));
     if let Some(info) = &rep.net {
@@ -27971,7 +28027,7 @@ fn update_cycle(env: core::Env, tx: UiSender, shared: Shared) {
     }
 }
 
-/// Background self-update cycle for ZapretManager (auto mode). Runs on the
+/// Background self-update cycle for ZapretDeck (auto mode). Runs on the
 /// update scheduler thread so automatic updates also work while the window is
 /// hidden in the tray. Downloads + verifies the GitHub release, waits for a
 /// safe idle moment, starts the helper and exits so it can relaunch the app.

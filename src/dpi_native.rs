@@ -718,7 +718,7 @@ fn winhttp_request(
     read_timeout: Duration,
 ) -> Result<(u16, Vec<u8>), String> {
     let (secure, host, port, path) = parse_http_url(url)?;
-    let agent = wide("ZapretManager-DPI");
+    let agent = wide("ZapretDeck-DPI");
     let session = WinHandle(unsafe {
         WinHttpOpen(
             agent.as_ptr(),
@@ -2996,7 +2996,7 @@ fn telegram_download(
         return crash();
     };
     let _ = secure;
-    let agent = wide("ZapretManager-DPI");
+    let agent = wide("ZapretDeck-DPI");
     let session = WinHandle(unsafe {
         WinHttpOpen(agent.as_ptr(), 1, std::ptr::null(), std::ptr::null(), 0)
     });

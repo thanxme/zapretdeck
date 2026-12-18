@@ -237,7 +237,7 @@ pub fn request_show() {
         }
         return;
     }
-    let class = wide("ZapretManagerRustTray");
+    let class = wide("ZapretDeckRustTray");
     unsafe {
         let h = FindWindowW(class.as_ptr(), std::ptr::null());
         if !h.is_null() {
@@ -362,7 +362,7 @@ fn update_tooltip(hwnd: HWND) {
     let tip = TRAY_TIP
         .lock()
         .map(|t| t.clone())
-        .unwrap_or_else(|_| "ZapretManager".to_string());
+        .unwrap_or_else(|_| "ZapretDeck".to_string());
     let mut data: NotifyIconDataW = unsafe { std::mem::zeroed() };
     data.cb_size = std::mem::size_of::<NotifyIconDataW>() as u32;
     data.h_wnd = hwnd;
@@ -494,7 +494,7 @@ pub fn start(lang_ru: bool) {
     std::thread::spawn(|| {
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
-            let class_name = wide("ZapretManagerRustTray");
+            let class_name = wide("ZapretDeckRustTray");
             let wc = WndClassW {
                 style: 0,
                 lpfn_wnd_proc: Some(wnd_proc),
@@ -509,7 +509,7 @@ pub fn start(lang_ru: bool) {
             };
             RegisterClassW(&wc);
 
-            let title = wide("ZapretManager tray");
+            let title = wide("ZapretDeck tray");
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
@@ -549,7 +549,7 @@ pub fn start(lang_ru: bool) {
                 .map(|t| t.clone())
                 .unwrap_or_default();
             let tip = if tip.is_empty() {
-                "ZapretManager".to_string()
+                "ZapretDeck".to_string()
             } else {
                 tip
             };

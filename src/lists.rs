@@ -362,7 +362,7 @@ pub fn backup_root() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("ZapretManager")
+        .join("ZapretDeck")
         .join("list-backups")
 }
 

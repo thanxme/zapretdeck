@@ -20,6 +20,33 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// Message sender that wakes the egui event loop when a background worker
+/// posts an update. Without this the UI would have to poll the channel on a
+/// timer even when nothing changes, keeping the CPU busy while idle.
+#[derive(Clone)]
+struct UiSender {
+    tx: mpsc::Sender<Msg>,
+    ctx: Arc<Mutex<Option<egui::Context>>>,
+}
+
+impl UiSender {
+    fn new(tx: mpsc::Sender<Msg>, ctx: Arc<Mutex<Option<egui::Context>>>) -> Self {
+        Self { tx, ctx }
+    }
+
+    fn send(&self, msg: Msg) -> Result<(), mpsc::SendError<Msg>> {
+        let res = self.tx.send(msg);
+        if res.is_ok() && tray::main_window_visible() {
+            if let Ok(guard) = self.ctx.lock() {
+                if let Some(ctx) = guard.as_ref() {
+                    ctx.request_repaint();
+                }
+            }
+        }
+        res
+    }
+}
+
 // Unified typographic scale. Keep all text on these steps; technical text
 // (console log, hashes, file names) uses the monospace pair.
 const TEXT_TITLE: f32 = 24.0;
@@ -1382,7 +1409,7 @@ impl Shared {
     }
 }
 
-fn send_tg_progress(tx: &Sender<Msg>, token: &'static str, frac: Option<f32>) {
+fn send_tg_progress(tx: &UiSender, token: &'static str, frac: Option<f32>) {
     let msg = match token {
         "check" => Msg::ProgressIndeterminate(ProgressStage::TgClient(ModulePhase::CheckUpdate)),
         "download" => match frac {
@@ -1405,7 +1432,7 @@ fn send_tg_progress(tx: &Sender<Msg>, token: &'static str, frac: Option<f32>) {
     let _ = tx.send(msg);
 }
 
-fn send_dpi_progress(tx: &Sender<Msg>, token: &'static str, frac: Option<f32>) {
+fn send_dpi_progress(tx: &UiSender, token: &'static str, frac: Option<f32>) {
     let msg = match token {
         "check" => {
             Msg::ProgressIndeterminate(ProgressStage::DpiModule(ModulePhase::CheckUpdate))
@@ -1433,7 +1460,7 @@ fn send_dpi_progress(tx: &Sender<Msg>, token: &'static str, frac: Option<f32>) {
     let _ = tx.send(msg);
 }
 
-fn send_integrity_progress(tx: &Sender<Msg>, token: &'static str, frac: Option<f32>) {
+fn send_integrity_progress(tx: &UiSender, token: &'static str, frac: Option<f32>) {
     let msg = match token {
         "download" => match frac {
             Some(f) => Msg::Progress {
@@ -1457,7 +1484,7 @@ fn send_integrity_progress(tx: &Sender<Msg>, token: &'static str, frac: Option<f
     let _ = tx.send(msg);
 }
 
-fn send_list_progress(tx: &Sender<Msg>, hosts: bool, frac: Option<f32>) {
+fn send_list_progress(tx: &UiSender, hosts: bool, frac: Option<f32>) {
     let stage = ProgressStage::ListUpdate {
         hosts,
         phase: ModulePhase::Download,
@@ -1599,8 +1626,9 @@ pub struct App {
     tg_official_log: Vec<LogEntry>,
     tg_official_log_refresh_at: f64,
     tg_official_log_gen: u64,
-    tx: Sender<Msg>,
+    tx: UiSender,
     rx: Receiver<Msg>,
+    ctx_holder: Arc<Mutex<Option<egui::Context>>>,
     shared: Shared,
     busy: bool,
     busy_kind: BusyKind,
@@ -2160,7 +2188,9 @@ fn tray_tip(valid: bool, st: &core::Status, ru: bool, fallback: Option<&str>) ->
 
 impl App {
     fn new(env: core::Env, settings: core::Settings, background: bool) -> App {
-        let (tx, rx) = mpsc::channel::<Msg>();
+        let (raw_tx, rx) = mpsc::channel::<Msg>();
+        let ctx_holder = Arc::new(Mutex::new(None::<egui::Context>));
+        let tx = UiSender::new(raw_tx, ctx_holder.clone());
         // If a previous run was interrupted during a strategy test, restore
         // the user's YouTube WS mode before reading the status.
         core::recover_test_youtube_ws(&env);
@@ -2272,6 +2302,7 @@ impl App {
             tg_official_log_gen: 0,
             tx: tx.clone(),
             rx,
+            ctx_holder: ctx_holder.clone(),
             shared,
             busy: false,
             busy_kind: BusyKind::Idle,
@@ -3602,7 +3633,7 @@ impl App {
 
     fn spawn<F>(&mut self, label: String, kind: OpKind, f: F)
     where
-        F: FnOnce(core::Env, Sender<Msg>, Arc<AtomicBool>) + Send + 'static,
+        F: FnOnce(core::Env, UiSender, Arc<AtomicBool>) + Send + 'static,
     {
         if self.busy || self.shared.testing.load(Ordering::SeqCst) {
             return;
@@ -6095,9 +6126,12 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(400));
         }
         if let Some(at) = self.hide_at {
-            if Instant::now() >= at {
+            let now = Instant::now();
+            if now >= at {
                 self.hide_at = None;
                 tray::hide_main_window();
+            } else if tray::main_window_visible() {
+                ctx.request_repaint_after(at - now);
             }
         }
 
@@ -12350,7 +12384,7 @@ fn pill(
 }
 
 fn make_diag_ask(
-    tx: Sender<Msg>,
+    tx: UiSender,
     cancel: Arc<AtomicBool>,
     kind: DiagAskKind,
 ) -> Box<dyn FnMut(&str) -> String + Send> {
@@ -27050,6 +27084,11 @@ fn dpi_native_report_text(
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if let Ok(mut guard) = self.ctx_holder.lock() {
+            if guard.is_none() {
+                *guard = Some(ctx.clone());
+            }
+        }
         self.ensure_icon(ctx);
         if !self.window_rounded {
             self.window_rounded = true;
@@ -27360,13 +27399,23 @@ impl eframe::App for App {
             || self.shared.tgproxy_busy.load(Ordering::Relaxed)
             || self.shared.update_running.load(Ordering::Relaxed)
             || self.shared.lists_running.load(Ordering::Relaxed);
-        // Keep progress smooth while work is running, but avoid waking the
-        // event loop five times a second while the app is idle. While the
-        // window is hidden in the tray, do not schedule repaints at all:
+        // Background workers wake the UI through UiSender, so idle pages such
+        // as Overview / Telegram connection do not need a polling repaint at
+        // all. Keep a 1 s cadence only for pages that display live polling
+        // data (lists file checks, DPI status, settings countdowns, logs).
+        // While the window is hidden in the tray, do not schedule repaints:
         // eframe/winit would otherwise spin in ControlFlow::Poll because a
         // hidden window never delivers RedrawRequested (100% CPU on one core).
         if tray::main_window_visible() {
-            ctx.request_repaint_after(Duration::from_millis(if active { 150 } else { 1000 }));
+            if active {
+                ctx.request_repaint_after(Duration::from_millis(150));
+            } else {
+                let periodic = matches!(self.tab, Tab::Lists | Tab::Dpi | Tab::AppSettings)
+                    || (self.tab == Tab::TgProxy && self.nav_active == "tgproxy_log");
+                if periodic {
+                    ctx.request_repaint_after(Duration::from_millis(1000));
+                }
+            }
         }
     }
 
@@ -27429,7 +27478,7 @@ fn match_running_strategy(strategies: &[String], running: Option<&str>) -> Optio
 /// service (the historical auto-select behaviour).
 fn apply_best_like(
     env: &core::Env,
-    tx: &Sender<Msg>,
+    tx: &UiSender,
     prior: Option<&PriorBypass>,
     name: &str,
 ) -> bool {
@@ -27455,7 +27504,7 @@ fn apply_best_like(
     }
 }
 
-fn restore_prior_bypass(env: &core::Env, tx: &Sender<Msg>, prior: &PriorBypass) -> bool {
+fn restore_prior_bypass(env: &core::Env, tx: &UiSender, prior: &PriorBypass) -> bool {
     // The test cancel flag may still be set; restoration must always run.
     let cancel = AtomicBool::new(false);
     let mut log = |s: &str| {
@@ -27532,7 +27581,7 @@ impl Drop for TestWsGuard {
 
 fn spawn_test_job(
     env: core::Env,
-    tx: Sender<Msg>,
+    tx: UiSender,
     cancel: Arc<AtomicBool>,
     shared: Shared,
     mode: TestMode,
@@ -27860,7 +27909,7 @@ fn update_error_text(code: &str, ru: bool) -> String {
 /// for a safe idle moment to apply it, because the UI loop is paused while the
 /// window is hidden in the tray. Holds `update_running` for the whole cycle so
 /// no second check starts while an update is staged.
-fn update_cycle(env: core::Env, tx: Sender<Msg>, shared: Shared) {
+fn update_cycle(env: core::Env, tx: UiSender, shared: Shared) {
     let local = core::local_version(&env);
     let remote = core::remote_version();
     let github_offline = matches!(&remote, Err(core::NetError::GithubUnavailable));
@@ -28007,7 +28056,7 @@ fn update_cycle(env: core::Env, tx: Sender<Msg>, shared: Shared) {
 /// update scheduler thread so automatic updates also work while the window is
 /// hidden in the tray. Downloads + verifies the GitHub release, waits for a
 /// safe idle moment, starts the helper and exits so it can relaunch the app.
-fn manager_update_cycle(tx: Sender<Msg>, shared: Shared) {
+fn manager_update_cycle(tx: UiSender, shared: Shared) {
     let finish = |shared: &Shared| shared.manager_update_running.store(false, Ordering::SeqCst);
     let cwd = std::env::temp_dir();
     let release = match update::fetch_manager_release(&cwd) {
@@ -28135,7 +28184,7 @@ fn manager_update_cycle(tx: Sender<Msg>, shared: Shared) {
         std::thread::sleep(Duration::from_secs(2));
     }
 }
-fn tgproxy_update_cycle(tx: Sender<Msg>, shared: Shared) {
+fn tgproxy_update_cycle(tx: UiSender, shared: Shared) {
     let result = tgproxy::fetch_latest();
     match result {
         Ok(release) => {
@@ -28176,7 +28225,7 @@ fn tgproxy_update_cycle(tx: Sender<Msg>, shared: Shared) {
     shared.tgproxy_check_running.store(false, Ordering::SeqCst);
 }
 
-fn dpi_update_cycle(tx: Sender<Msg>, shared: Shared) {
+fn dpi_update_cycle(tx: UiSender, shared: Shared) {
     let result = dpi::fetch_latest();
     match result {
         Ok(release) => {
@@ -28217,7 +28266,7 @@ fn dpi_update_cycle(tx: Sender<Msg>, shared: Shared) {
     shared.dpi_update_running.store(false, Ordering::SeqCst);
 }
 
-fn start_scheduler(env: core::Env, tx: Sender<Msg>, shared: Shared) {
+fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
     std::thread::spawn(move || {
         let mut last_strategies = env.strategies();
         let mut last_polled_status: Option<core::Status> = None;
@@ -29112,7 +29161,8 @@ mod tests {
 
     #[test]
     fn module_progress_never_reports_false_100_percent() {
-        let (tx, rx) = mpsc::channel::<Msg>();
+        let (raw_tx, rx) = mpsc::channel::<Msg>();
+        let tx = UiSender::new(raw_tx, Arc::new(Mutex::new(None)));
         send_tg_progress(&tx, "download", Some(1.0));
         send_dpi_progress(&tx, "download", Some(1.0));
         send_integrity_progress(&tx, "download", Some(1.0));

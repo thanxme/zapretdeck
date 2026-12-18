@@ -426,7 +426,8 @@ fn start_cf_domain_refresh(
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                if std::time::Instant::now() >= next {
+                let now = std::time::Instant::now();
+                if now >= next {
                     let fetched = fetch_cf_domains();
                     if fetched.len() >= 3 {
                         if let Ok(mut guard) = domains.lock() {
@@ -438,7 +439,12 @@ fn start_cf_domain_refresh(
                     }
                     next = std::time::Instant::now() + Duration::from_secs(3600);
                 }
-                thread::sleep(Duration::from_millis(500));
+                let wait = next.saturating_duration_since(std::time::Instant::now());
+                if !wait.is_zero() {
+                    // Sleep until the next refresh (or an explicit unpark on
+                    // stop) instead of polling stop twice a second.
+                    thread::park_timeout(wait);
+                }
             }
         })
         .ok()
@@ -559,6 +565,8 @@ pub struct NativeProxy {
     join: Option<JoinHandle<()>>,
     pool: Option<Arc<WsPool>>,
     pool_thread: Option<JoinHandle<()>>,
+    cf_thread: Option<JoinHandle<()>>,
+    wake_addr: SocketAddr,
     h2: Option<Arc<H2Runtime>>,
 }
 
@@ -582,18 +590,23 @@ impl NativeProxy {
                 "start_failed".to_string()
             }
         })?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|_| "start_failed".to_string())?;
+        let wake_ip = if cfg.host.is_unspecified() {
+            Ipv4Addr::LOCALHOST
+        } else {
+            cfg.host
+        };
+        let wake_addr = SocketAddr::from((wake_ip, cfg.port));
         let running = Arc::new(AtomicBool::new(true));
         let active_clients = Arc::new(AtomicUsize::new(0));
-        if cfg.cfproxy && cfg.cfproxy_user_domains.is_empty() {
-            let _ = start_cf_domain_refresh(
+        let cf_thread = if cfg.cfproxy && cfg.cfproxy_user_domains.is_empty() {
+            start_cf_domain_refresh(
                 cfg.cf_domains.clone(),
                 stop.clone(),
                 cfg.verbose,
-            );
-        }
+            )
+        } else {
+            None
+        };
         let pool_thread = cfg.pool.as_ref().and_then(|p| p.start_background());
         let stop2 = stop.clone();
         let running2 = running.clone();
@@ -607,9 +620,15 @@ impl NativeProxy {
                     true,
                     &format!("listening on {}:{}", cfg2.host, cfg2.port),
                 );
+                // Blocking accept: no periodic wakeups while idle. NativeProxy::stop
+                // wakes it with a short self-connection to the listening address.
                 while !stop2.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((stream, _peer)) => {
+                            if stop2.load(Ordering::Relaxed) {
+                                drop(stream);
+                                break;
+                            }
                             if active2.fetch_add(1, Ordering::SeqCst) >= MAX_CONCURRENT_CLIENTS {
                                 active2.fetch_sub(1, Ordering::SeqCst);
                                 native_log(
@@ -633,9 +652,6 @@ impl NativeProxy {
                                 active2.fetch_sub(1, Ordering::SeqCst);
                             }
                         }
-                        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(20));
-                        }
                         Err(e) => {
                             if stop2.load(Ordering::Relaxed) {
                                 break;
@@ -645,7 +661,6 @@ impl NativeProxy {
                         }
                     }
                 }
-                listener.set_nonblocking(false).ok();
                 drop(listener);
                 running2.store(false, Ordering::SeqCst);
                 native_log(cfg2.verbose, true, "stopped");
@@ -657,6 +672,8 @@ impl NativeProxy {
             join: Some(join),
             pool: cfg.pool.clone(),
             pool_thread,
+            cf_thread,
+            wake_addr,
             h2: cfg.h2.clone(),
         })
     }
@@ -669,10 +686,20 @@ impl NativeProxy {
         if let Some(h2) = self.h2.take() {
             h2.close();
         }
+        if let Some(join) = self.cf_thread.take() {
+            // Wake the hourly domain refresh so it can observe `stop`; the
+            // thread is detached because it may be inside a network request.
+            join.thread().unpark();
+        }
+        if self.join.is_some() {
+            // Wake the blocking accept() in the listener thread.
+            let _ = TcpStream::connect_timeout(&self.wake_addr, Duration::from_millis(300));
+        }
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
         if let Some(join) = self.pool_thread.take() {
+            join.thread().unpark();
             let _ = join.join();
         }
         self.running.store(false, Ordering::SeqCst);
@@ -2170,7 +2197,9 @@ impl WsPool {
                     && !pool.closed.load(Ordering::Relaxed)
                 {
                     pool.maintain();
-                    thread::sleep(Duration::from_millis(250));
+                    // Wake on stop via unpark(); otherwise check pool state
+                    // only every two seconds to keep idle CPU at zero.
+                    thread::park_timeout(Duration::from_secs(2));
                 }
             })
             .ok()

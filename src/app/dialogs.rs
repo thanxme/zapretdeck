@@ -9,6 +9,13 @@ use crate::{core, help};
 use eframe::egui;
 use egui::{Color32, RichText, Rounding, Sense, Stroke};
 
+/// Whether an outside click may dismiss a dialog this frame. A dialog that was
+/// closed or replaced (`prev_open == false` or a different `key`) is fresh:
+/// the click that opened it must not be treated as an outside click.
+pub(super) fn modal_allows_outside_click(prev_open: bool, prev_key: u64, key: u64) -> bool {
+    prev_open && prev_key == key
+}
+
 /// Picks a button style from the command semantics, not from its localized
 /// caption. Custom labels such as "Остаться" or "Покинуть без сохранения" must
 /// stay neutral/dangerous instead of accidentally becoming primary.
@@ -707,6 +714,9 @@ impl App {
     }
 
     pub(super) fn draw_modal(&mut self, ctx: &egui::Context) {
+        // A dialog ignores outside clicks on its first frame: the click that
+        // opened it (for example the title-bar X button) is outside its rect
+        // and would otherwise dismiss the dialog immediately.
         let modal = match self.modal.take() {
             Some(m) => m,
             None => {
@@ -733,7 +743,10 @@ impl App {
             .map(|(label, _)| label)
             .hash(&mut key_hasher);
         let modal_key = key_hasher.finish();
-        if !self.modal_prev_open || self.modal_key != modal_key {
+        let outside_click_allowed =
+            modal_allows_outside_click(self.modal_prev_open, self.modal_key, modal_key);
+        let modal_fresh = !outside_click_allowed;
+        if modal_fresh {
             self.modal_gen = self.modal_gen.wrapping_add(1);
         }
         self.modal_key = modal_key;
@@ -855,7 +868,7 @@ impl App {
                 chosen = Some(cmd.clone());
             }
         }
-        if chosen.is_none() {
+        if chosen.is_none() && outside_click_allowed {
             let clicked_outside = ctx.input(|i| {
                 i.pointer.any_click()
                     && i.pointer
@@ -883,6 +896,11 @@ impl App {
             Some(cmd) => {
                 self.modal = None;
                 self.run_modal_cmd(cmd);
+                if self.modal.is_some() {
+                    // A follow-up dialog was opened by this command: treat it
+                    // as fresh on the next frame.
+                    self.modal_prev_open = false;
+                }
                 if self.quitting {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }

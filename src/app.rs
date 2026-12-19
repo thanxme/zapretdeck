@@ -3687,6 +3687,24 @@ mod tests {
     }
 
     #[test]
+    fn modal_ignores_the_click_that_opened_it() {
+        // A dialog that just opened (or replaced another one) is on its first
+        // frame: an outside click must not dismiss it immediately.
+        assert!(!super::dialogs::modal_allows_outside_click(false, 0, 0));
+        assert!(!super::dialogs::modal_allows_outside_click(true, 1, 2));
+        // The dialog was already open on the previous frame: outside click closes.
+        assert!(super::dialogs::modal_allows_outside_click(true, 1, 1));
+    }
+
+    #[test]
+    fn dpi_controls_follow_engine_and_module_presence() {
+        assert!(super::dpi_page::dpi_controls_available("native", false));
+        assert!(super::dpi_page::dpi_controls_available("native", true));
+        assert!(!super::dpi_page::dpi_controls_available("official", false));
+        assert!(super::dpi_page::dpi_controls_available("official", true));
+    }
+
+    #[test]
     fn module_progress_never_reports_false_100_percent() {
         let (raw_tx, rx) = mpsc::channel::<Msg>();
         let tx = UiSender::new(raw_tx, Arc::new(Mutex::new(None)));

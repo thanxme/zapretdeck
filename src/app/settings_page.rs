@@ -1339,6 +1339,8 @@ impl App {
         }
         if close_to_tray != self.settings.close_to_tray {
             self.settings.close_to_tray = close_to_tray;
+            // An explicit toggle answers the one-time "close or tray" question.
+            self.settings.close_ask_done = true;
             self.save_settings();
             if !close_to_tray {
                 // Auto-selection and auto-update only work while the app keeps

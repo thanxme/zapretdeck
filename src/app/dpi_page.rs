@@ -9,6 +9,12 @@ use egui::{Color32, RichText, Rounding, Stroke};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+/// Controls and settings are available only for the built-in native engine or
+/// when the official module is installed (same rule as the Telegram proxy).
+pub(super) fn dpi_controls_available(engine: &str, present: bool) -> bool {
+    engine == "native" || present
+}
+
 impl App {
     pub(super) fn dpi_reload_all(&mut self) {
         self.dpi_present = dpi::is_installed();
@@ -1192,6 +1198,10 @@ impl App {
                     .color(p.warning),
                 );
             }
+            // Like the official Telegram client, the official DPI module's
+            // controls and settings are unavailable until it is installed.
+            let controls_available = dpi_controls_available(&engine_new, present);
+            if controls_available {
             ui.add_space(10.0);
             draw_separator(ui, &p, 0.0, 10.0);
             let checks_hint = self.lv(
@@ -1388,6 +1398,7 @@ impl App {
                     "Check progress and percentage are shown in the bottom status bar. “Stop” interrupts the check; results remain until the next run or until cleared.",
                 ),
             );
+            }
         });
         if engine_new != engine && !running && !busy {
             self.settings.dpi_engine = engine_new.clone();
@@ -1687,6 +1698,23 @@ impl App {
         self.nav_anchor(ui, "dpi_settings");
         ui.add_space(16.0);
         draw_category(ui, &p, &self.lv("Настройки DPI-детектора", "DPI detector settings"));
+        let engine_is_native = self.settings.dpi_engine == "native";
+        // Same rule as the Telegram proxy page: while the official module is
+        // selected but not installed, its settings stay hidden behind an
+        // explanatory card. The native engine works without any downloads.
+        let settings_available = dpi_controls_available(&self.settings.dpi_engine, present);
+        if !settings_available {
+            draw_card(ui, &p, |ui| {
+                draw_muted(
+                    ui,
+                    &p,
+                    self.lv(
+                        "Настройки DPI-детектора недоступны, пока официальный модуль не установлен. Установите его в разделе «Официальный модуль» или выберите нативный движок.",
+                        "DPI detector settings are unavailable until the official module is installed. Install it in the “Official module” section or choose the native engine.",
+                    ),
+                );
+            });
+        } else {
         let ct_parsed = self
             .dpi_connect_timeout_edit
             .trim()
@@ -1697,7 +1725,6 @@ impl App {
             .trim()
             .replace(',', ".")
             .parse::<f32>();
-        let engine_is_native = self.settings.dpi_engine == "native";
         let fields_dirty = self.dpi_concurrency_edit != self.settings.dpi_concurrency
             || self.dpi_proxy_edit.trim() != self.settings.dpi_proxy
             || (engine_is_native
@@ -1891,6 +1918,7 @@ impl App {
                 self.settings.dpi_verbose = verbose;
                 self.save_settings();
             }
+        }
         }
 
         // Log section.
@@ -2832,7 +2860,7 @@ impl App {
                     }
                 });
             }
-            if !self.dpi_backups.is_empty() {
+            if present && !self.dpi_backups.is_empty() {
                 ui.add_space(10.0);
                 draw_separator(ui, &p, 0.0, 10.0);
                 ui.label(

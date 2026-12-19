@@ -2368,55 +2368,60 @@ impl App {
             ui.add_enabled_ui(reports_autoclean, |ui| {
                 let keep_count_lbl = self.lv("Хранить отчётов", "Reports to keep");
                 let keep_days_lbl = self.lv("Удалять старше", "Delete older than");
-                ui.horizontal(|ui| {
-                    combo_row(
-                        ui,
-                        &keep_count_lbl,
-                        font_reg(TEXT_BODY),
-                        p.text_secondary,
-                        10.0,
-                        |ui| {
-                            egui::ComboBox::from_id_salt("dpi_reports_keep_count")
-                                .app_style(&p)
-                                .width(150.0)
-                                .selected_text(keep_count_label(reports_keep_count))
-                                .show_ui(ui, |ui| {
-                                    for preset in [5u32, 10, 20, 50, 0] {
-                                        ui.selectable_value(
-                                            &mut reports_keep_count,
-                                            preset,
-                                            keep_count_label(preset),
-                                        );
-                                    }
-                                })
-                                .response
-                        },
-                    );
-                    ui.add_space(16.0);
-                    combo_row(
-                        ui,
-                        &keep_days_lbl,
-                        font_reg(TEXT_BODY),
-                        p.text_secondary,
-                        10.0,
-                        |ui| {
-                            egui::ComboBox::from_id_salt("dpi_reports_keep_days")
-                                .app_style(&p)
-                                .width(130.0)
-                                .selected_text(keep_days_label(reports_keep_days))
-                                .show_ui(ui, |ui| {
-                                    for preset in [7u32, 14, 30, 90, 0] {
-                                        ui.selectable_value(
-                                            &mut reports_keep_days,
-                                            preset,
-                                            keep_days_label(preset),
-                                        );
-                                    }
-                                })
-                                .response
-                        },
-                    );
-                });
+                // Two dropdowns in one row: each label+combo pair sits in its
+                // own top-anchored cell so both boxes share the same baseline.
+                let row = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 36.0),
+                    egui::Sense::hover(),
+                ).0;
+                let count_resp = combo_row_at(
+                    ui,
+                    row.min,
+                    &keep_count_lbl,
+                    font_reg(TEXT_BODY),
+                    p.text_secondary,
+                    10.0,
+                    |ui| {
+                        egui::ComboBox::from_id_salt("dpi_reports_keep_count")
+                            .app_style(&p)
+                            .width(150.0)
+                            .selected_text(keep_count_label(reports_keep_count))
+                            .show_ui(ui, |ui| {
+                                for preset in [5u32, 10, 20, 50, 0] {
+                                    ui.selectable_value(
+                                        &mut reports_keep_count,
+                                        preset,
+                                        keep_count_label(preset),
+                                    );
+                                }
+                            })
+                            .response
+                    },
+                );
+                combo_row_at(
+                    ui,
+                    egui::pos2(count_resp.rect.right() + 16.0, row.top()),
+                    &keep_days_lbl,
+                    font_reg(TEXT_BODY),
+                    p.text_secondary,
+                    10.0,
+                    |ui| {
+                        egui::ComboBox::from_id_salt("dpi_reports_keep_days")
+                            .app_style(&p)
+                            .width(130.0)
+                            .selected_text(keep_days_label(reports_keep_days))
+                            .show_ui(ui, |ui| {
+                                for preset in [7u32, 14, 30, 90, 0] {
+                                    ui.selectable_value(
+                                        &mut reports_keep_days,
+                                        preset,
+                                        keep_days_label(preset),
+                                    );
+                                }
+                            })
+                            .response
+                    },
+                );
             });
             ui.add_space(6.0);
             draw_muted(

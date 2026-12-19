@@ -1144,6 +1144,32 @@ pub(super) fn combo_row(
     resp
 }
 
+/// Places a `combo_row` cell at an absolute position. Used when several
+/// dropdowns share one row: egui shifts every ComboBox after the first one
+/// down inside a horizontal layout, so each pair gets its own top-anchored
+/// cell at the same row top instead.
+pub(super) fn combo_row_at(
+    ui: &mut egui::Ui,
+    pos: egui::Pos2,
+    label: &str,
+    font: egui::FontId,
+    color: Color32,
+    gap: f32,
+    add: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    let cell = egui::Rect::from_min_size(
+        pos,
+        egui::vec2((ui.max_rect().right() - pos.x).max(1.0), 40.0),
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(cell)
+            .layout(egui::Layout::left_to_right(egui::Align::Min)),
+        |ui| combo_row(ui, label, font, color, gap, add),
+    )
+    .inner
+}
+
 /// Gives every `ComboBox` the app's chevron icon instead of egui's solid
 /// triangle, so dropdowns match the rest of the Segoe MDL2 iconography.
 pub(super) trait ComboStyleExt {
@@ -1482,5 +1508,6 @@ pub(super) fn list_issue_text(ru: bool, kind: lists::ListKind, issue: &lists::Is
         }
     }
 }
+
 
 

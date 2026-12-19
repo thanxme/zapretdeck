@@ -1947,6 +1947,9 @@ pub struct App {
     help_open: bool,
     help_query: String,
     help_selected: usize,
+    // Theme/lang key of the last DWM title-bar styling applied to the native
+    // help viewport (None while the help window is closed).
+    help_chrome_key: Option<String>,
     window_focused: bool,
     window_rounded: bool,
 
@@ -2349,6 +2352,7 @@ impl App {
             help_open: false,
             help_query: String::new(),
             help_selected: 0,
+            help_chrome_key: None,
             window_focused: !background,
             window_rounded: false,
             gf_tcp_min,

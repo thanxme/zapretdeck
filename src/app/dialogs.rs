@@ -72,6 +72,146 @@ fn modal_button_kind(cmd: &ModalCmd, label: &str) -> BtnKind {
     }
 }
 
+/// Matches the native help window title bar to the app theme. On Windows 11
+/// this also recolours the caption, border and title text; older Windows
+/// versions simply ignore the colour attributes and use the dark flag.
+#[cfg(target_os = "windows")]
+fn apply_help_titlebar(ru: bool, dark: bool, p: &Palette) -> bool {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
+    }
+    // raw-dylib links straight against the system DLL without needing an
+    // import library from the MinGW toolchain.
+    #[link(name = "dwmapi", kind = "raw-dylib")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            attr: u32,
+            value: *const c_void,
+            size: u32,
+        ) -> i32;
+    }
+    fn colorref(c: Color32) -> u32 {
+        (c.r() as u32) | ((c.g() as u32) << 8) | ((c.b() as u32) << 16)
+    }
+    let title = if ru {
+        "Справка — ZapretDeck"
+    } else {
+        "Help — ZapretDeck"
+    };
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), wide.as_ptr());
+        if hwnd.is_null() {
+            return false;
+        }
+        let flag: i32 = if dark { 1 } else { 0 };
+        let flag_ptr = &flag as *const i32 as *const c_void;
+        // 20 — Windows 10 2004+, 19 — Windows 10 1809/1903.
+        let _ = DwmSetWindowAttribute(hwnd, 20, flag_ptr, 4);
+        let _ = DwmSetWindowAttribute(hwnd, 19, flag_ptr, 4);
+        // 35 caption, 36 text, 34 border (Windows 11+).
+        let caption = colorref(p.bg);
+        let text = colorref(p.text);
+        let border = colorref(p.border);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            35,
+            &caption as *const u32 as *const c_void,
+            4,
+        );
+        let _ = DwmSetWindowAttribute(hwnd, 36, &text as *const u32 as *const c_void, 4);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            34,
+            &border as *const u32 as *const c_void,
+            4,
+        );
+        true
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_help_titlebar(_ru: bool, _dark: bool, _p: &Palette) -> bool {
+    false
+}
+
+/// Empty state for a help search with no results. Returns true when the user
+/// pressed "Reset search".
+fn draw_help_empty_state(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    ru: bool,
+    query: &str,
+    height: f32,
+) -> bool {
+    let mut reset = false;
+    let full_w = ui.available_width();
+    ui.allocate_ui_with_layout(
+        egui::vec2(full_w, height.max(140.0)),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            ui.add_space((height * 0.16).clamp(16.0, 72.0));
+            ui.label(
+                RichText::new("\u{E721}") // Search
+                    .font(font_icon(24.0))
+                    .color(p.text_secondary),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(if ru {
+                    "Ничего не найдено"
+                } else {
+                    "Nothing found"
+                })
+                .font(font_semi(TEXT_CARD))
+                .color(p.text),
+            );
+            ui.add_space(4.0);
+            let q = query.trim();
+            let desc = if ru {
+                format!(
+                    "По запросу «{q}» ничего нет. Измените запрос или сбросьте поиск."
+                )
+            } else {
+                format!(
+                    "Nothing matches “{q}”. Change the query or reset the search."
+                )
+            };
+            let desc_w = ui.available_width().min(460.0).max(160.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(desc_w, 0.0),
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(desc).size(TEXT_MUTED).color(p.text_secondary),
+                        )
+                        .wrap(),
+                    );
+                },
+            );
+            ui.add_space(12.0);
+            if draw_btn(
+                ui,
+                p,
+                if ru {
+                    "Сбросить поиск"
+                } else {
+                    "Reset search"
+                },
+                BtnKind::Normal,
+                true,
+            ) {
+                reset = true;
+            }
+        },
+    );
+    reset
+}
+
 impl App {
     /// Notification history, opened from the bell in the top-left corner.
     /// Entries are kept on disk until the user presses "Clear history".
@@ -208,6 +348,7 @@ impl App {
     /// to an embedded egui window only if the backend lacks viewport support.
     pub(super) fn draw_help_window(&mut self, ctx: &egui::Context) {
         if !self.help_open {
+            self.help_chrome_key = None;
             return;
         }
         let ru = self.settings.lang == "ru";
@@ -293,6 +434,12 @@ impl App {
         }
         // Native viewport: fills its own OS window. Its content height follows
         // the current window size, so resizing keeps the layout usable.
+        let chrome_key = format!("{}|{}", self.settings.theme, ru);
+        if self.help_chrome_key.as_deref() != Some(chrome_key.as_str())
+            && apply_help_titlebar(ru, self.settings.theme == "Dark", &p)
+        {
+            self.help_chrome_key = Some(chrome_key);
+        }
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
@@ -331,6 +478,11 @@ impl App {
         } else {
             "For example: lists, Telegram, DPI…"
         };
+        let clear_tip = if ru {
+            "Очистить поиск"
+        } else {
+            "Clear search"
+        };
         let no_results = if ru {
             "Ничего не найдено."
         } else {
@@ -344,14 +496,21 @@ impl App {
             .collect();
         // When a search query hides the currently opened topic, jump to the
         // first matching one so the article always matches what is typed.
+        let mut scroll_selected_into_view = false;
         if !query.trim().is_empty() && !visible.contains(&selected) {
             if let Some(&first) = visible.first() {
                 selected = first;
+                scroll_selected_into_view = true;
             }
         }
+        let mut reset_search = false;
         let wide = ui.available_width() >= 620.0;
         if wide {
-            let toc_w = 220.0_f32.min((ui.available_width() * 0.34).max(160.0));
+            // A little wider than before so the search placeholder and the
+            // longest topic titles fit without clipping.
+            let toc_w = 240.0_f32.min((ui.available_width() * 0.34).max(160.0));
+            let toc_h = (body_h - 64.0).max(100.0);
+            let search_w = (toc_w - 4.0).max(100.0);
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(
                     egui::vec2(toc_w, body_h),
@@ -363,17 +522,17 @@ impl App {
                                 .color(p.text_secondary),
                         );
                         ui.add_space(4.0);
-                        let _ = draw_input(
+                        let edit_resp = draw_search_input(
                             ui,
                             p,
                             &mut query,
-                            (toc_w - 20.0).max(100.0),
+                            search_w,
                             search_hint,
-                        )
-                        .labelled_by(lbl.id);
+                            clear_tip,
+                        );
+                        let _ = edit_resp.labelled_by(lbl.id);
                         ui.add_space(8.0);
-                        let toc_h = (body_h - 54.0).max(100.0);
-                        style_floating_scroll(ui, &p);
+                        style_floating_scroll(ui, p);
                         egui::ScrollArea::vertical()
                             .drag_to_scroll(drag_scroll)
                             .id_salt("help_toc_scroll")
@@ -381,11 +540,15 @@ impl App {
                             .min_scrolled_height(toc_h)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                // Leave the floating scrollbar column clear.
+                                let list_w = (ui.available_width() - 8.0).max(80.0);
+                                ui.set_width(list_w);
                                 if visible.is_empty() {
+                                    ui.add_space(4.0);
                                     draw_muted(ui, p, no_results);
                                 } else {
                                     let mut last_cat: Option<&'static str> = None;
+                                    let mut selected_rect: Option<egui::Rect> = None;
                                     for &idx in &visible {
                                         let t = &topics[idx];
                                         let cat = help::category(t, ru);
@@ -393,13 +556,24 @@ impl App {
                                             if last_cat.is_some() {
                                                 ui.add_space(8.0);
                                             }
-                                            ui.label(
-                                                RichText::new(cat)
-                                                    .font(font_semi(TEXT_CAPTION))
-                                                    .color(p.text_secondary),
-                                            );
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(15.0);
+                                                ui.label(
+                                                    RichText::new(cat)
+                                                        .font(font_semi(TEXT_CAPTION))
+                                                        .color(p.text_secondary),
+                                                );
+                                            });
                                             ui.add_space(2.0);
                                             last_cat = Some(cat);
+                                        }
+                                        if idx == selected && scroll_selected_into_view {
+                                            let top_left = ui.cursor().min;
+                                            let w = ui.available_width();
+                                            selected_rect = Some(egui::Rect::from_min_size(
+                                                top_left,
+                                                egui::vec2(w, 26.0),
+                                            ));
                                         }
                                         if nav_sub_item(
                                             ui,
@@ -409,6 +583,12 @@ impl App {
                                         ) {
                                             selected = idx;
                                         }
+                                    }
+                                    if let Some(rect) = selected_rect {
+                                        ui.scroll_to_rect(
+                                            rect.expand2(egui::vec2(0.0, 8.0)),
+                                            Some(egui::Align::Center),
+                                        );
                                     }
                                 }
                             });
@@ -425,35 +605,47 @@ impl App {
                     egui::vec2(article_w, body_h),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        draw_help_article(
-                            ui,
-                            p,
-                            &topics[selected],
-                            ru,
-                            body_h,
-                            drag_scroll,
-                        );
+                        if visible.is_empty() {
+                            if draw_help_empty_state(ui, p, ru, &query, body_h) {
+                                reset_search = true;
+                            }
+                        } else {
+                            draw_help_article(
+                                ui,
+                                p,
+                                &topics[selected],
+                                ru,
+                                body_h,
+                                drag_scroll,
+                            );
+                        }
                     },
                 );
             });
         } else {
             // Narrow layout: the table of contents collapses into a dropdown
             // above the article.
+            let full_w = ui.available_width().max(120.0);
+            // Same outer width as the ComboBox below, so both right edges line up.
+            let field_w = (full_w - 4.0).max(140.0);
             let lbl = ui.label(
                 RichText::new(search_label)
                     .font(font_semi(TEXT_MUTED))
                     .color(p.text_secondary),
             );
             ui.add_space(4.0);
-            let full_w = ui.available_width().max(120.0);
-            let input_w = (full_w - 20.0).max(100.0);
-            let _ = draw_input(ui, p, &mut query, input_w, search_hint).labelled_by(lbl.id);
+            let edit_resp =
+                draw_search_input(ui, p, &mut query, field_w, search_hint, clear_tip);
+            let _ = edit_resp.labelled_by(lbl.id);
             ui.add_space(6.0);
+            let article_h = (body_h - 74.0).max(140.0);
             if visible.is_empty() {
-                draw_muted(ui, p, no_results);
+                if draw_help_empty_state(ui, p, ru, &query, article_h) {
+                    reset_search = true;
+                }
             } else {
                 egui::ComboBox::from_id_salt("help_topic_select").app_style(&p)
-                    .width((full_w - 4.0).max(140.0))
+                    .width(field_w)
                     .selected_text(help::title(&topics[selected], ru))
                     .show_ui(ui, |ui| {
                         for &idx in &visible {
@@ -464,17 +656,19 @@ impl App {
                             );
                         }
                     });
+                ui.add_space(8.0);
+                draw_help_article(
+                    ui,
+                    p,
+                    &topics[selected],
+                    ru,
+                    article_h,
+                    drag_scroll,
+                );
             }
-            ui.add_space(8.0);
-            let article_h = (body_h - 74.0).max(140.0);
-            draw_help_article(
-                ui,
-                p,
-                &topics[selected],
-                ru,
-                article_h,
-                drag_scroll,
-            );
+        }
+        if reset_search {
+            query.clear();
         }
         self.help_query = query;
         self.help_selected = selected;

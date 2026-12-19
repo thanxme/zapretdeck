@@ -1101,6 +1101,83 @@ pub(super) fn draw_input(
         .inner
 }
 
+/// Search field with an in-field clear button. `outer_w` is the outer width
+/// including the frame padding, so callers can align it with buttons or
+/// combo boxes on the same column.
+pub(super) fn draw_search_input(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    value: &mut String,
+    outer_w: f32,
+    hint: &str,
+    clear_tip: &str,
+) -> egui::Response {
+    let inner_w = (outer_w - 16.0).max(60.0);
+    let button_w = 24.0;
+    let edit_w = (inner_w - button_w).max(40.0);
+    egui::Frame::none()
+        .fill(p.surface)
+        .stroke(Stroke::new(1.0_f32, p.border))
+        .rounding(Rounding::same(6.0))
+        .inner_margin(Margin::symmetric(8.0, 0.0))
+        .show(ui, |ui| {
+            ui.set_width(inner_w);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let edit = ui.add(
+                    egui::TextEdit::singleline(value)
+                        .frame(false)
+                        .hint_text(hint)
+                        .text_color(p.text)
+                        .desired_width(edit_w)
+                        .margin(egui::vec2(0.0, 0.0))
+                        .vertical_align(egui::Align::Center)
+                        .min_size(egui::vec2(edit_w, 30.0)),
+                );
+                let can_clear = !value.is_empty();
+                let (brect, bresp) = ui.allocate_exact_size(
+                    egui::vec2(button_w, 30.0),
+                    if can_clear {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
+                );
+                if can_clear {
+                    bresp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, clear_tip)
+                    });
+                    let hot = bresp.hovered() || bresp.has_focus();
+                    if hot {
+                        ui.painter().rect_filled(
+                            brect.shrink(3.0),
+                            Rounding::same(5.0),
+                            p.surface_alt,
+                        );
+                    }
+                    ui.painter().text(
+                        brect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "\u{E711}", // Segoe MDL2 Assets: Cancel (X)
+                        font_icon(9.0),
+                        if hot { p.accent } else { p.text_secondary },
+                    );
+                    if bresp.has_focus() {
+                        paint_focus_ring(ui, p, brect, 6.0);
+                    }
+                    let tip_resp =
+                        bresp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if tip_resp.on_hover_text(clear_tip).clicked() {
+                        value.clear();
+                    }
+                }
+                edit
+            })
+            .inner
+        })
+        .inner
+}
+
 /// Single-line row with vertically centered children (label + input/combo).
 /// `ui.horizontal` top-aligns children, which made text labels sit 6-7 px
 /// above the value inside taller inputs and combo boxes.
@@ -1327,6 +1404,119 @@ pub(super) fn draw_list_editor(
     resp
 }
 
+fn help_is_edge_punct(c: char) -> bool {
+    matches!(
+        c,
+        '«' | '»' | '“' | '”' | '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';'
+            | ':' | '!' | '?' | '…'
+    )
+}
+
+fn help_is_code_token(core: &str) -> bool {
+    if core.is_empty() {
+        return false;
+    }
+    let lower = core.to_ascii_lowercase();
+    if lower.contains('\\')
+        || (core.starts_with('%') && core.ends_with('%'))
+        || lower.contains("://")
+    {
+        return true;
+    }
+    if matches!(core, "F1" | "Esc") {
+        return true;
+    }
+    if lower.starts_with("ctrl+") || lower.starts_with("alt+") {
+        return true;
+    }
+    if let Some((_, ext)) = lower.rsplit_once('.') {
+        return matches!(
+            ext,
+            "log" | "exe" | "bat" | "json" | "txt" | "ini" | "sys" | "dll" | "md" | "png" | "zip"
+        );
+    }
+    false
+}
+
+/// Builds a wrapped help paragraph where technical tokens (paths, file names,
+/// `%APPDATA%`, shortcuts) are picked out in a monospace pill.
+fn help_inline_job(text: &str, p: &Palette, wrap_width: f32) -> egui::text::LayoutJob {
+    let normal = egui::TextFormat {
+        font_id: font_reg(TEXT_BODY),
+        color: p.text,
+        ..Default::default()
+    };
+    let code = egui::TextFormat {
+        font_id: font_mono(TEXT_MONO_SMALL),
+        color: p.text,
+        background: p.surface_alt,
+        ..Default::default()
+    };
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap_width.max(60.0);
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut end = rest.len();
+        let mut seen_ws = false;
+        for (i, c) in rest.char_indices() {
+            if c.is_whitespace() {
+                seen_ws = true;
+            } else if seen_ws {
+                end = i;
+                break;
+            }
+        }
+        let chunk = &rest[..end];
+        rest = &rest[end..];
+        let trimmed = chunk.trim_end_matches(char::is_whitespace);
+        let ws = &chunk[trimmed.len()..];
+        if trimmed.is_empty() {
+            job.append(chunk, 0.0, normal.clone());
+            continue;
+        }
+        let mut core = trimmed;
+        let mut lead = String::new();
+        let mut trail = String::new();
+        while let Some(c) = core.chars().next() {
+            if help_is_edge_punct(c) {
+                lead.push(c);
+                core = &core[c.len_utf8()..];
+            } else {
+                break;
+            }
+        }
+        while let Some(c) = core.chars().last() {
+            if help_is_edge_punct(c) || c == '.' {
+                trail.insert(0, c);
+                core = &core[..core.len() - c.len_utf8()];
+            } else {
+                break;
+            }
+        }
+        if help_is_code_token(core) {
+            if !lead.is_empty() {
+                job.append(&lead, 0.0, normal.clone());
+            }
+            job.append(core, 0.0, code.clone());
+            if !trail.is_empty() {
+                job.append(&trail, 0.0, normal.clone());
+            }
+        } else {
+            job.append(trimmed, 0.0, normal.clone());
+        }
+        if !ws.is_empty() {
+            job.append(ws, 0.0, normal.clone());
+        }
+    }
+    job
+}
+
+fn help_inline_label(ui: &mut egui::Ui, p: &Palette, text: &str) {
+    let width = ui.available_width();
+    let job = help_inline_job(text, p, width);
+    ui.add(egui::Label::new(job).wrap());
+}
+
 /// Scrollable help article. Lines use a tiny markup: `# ` heading, `## `
 /// subheading, `- ` bullet; blank lines separate paragraphs.
 pub(super) fn draw_help_article(
@@ -1345,7 +1535,10 @@ pub(super) fn draw_help_article(
         .min_scrolled_height(height)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            // Keep the floating scrollbar column clear and leave breathing
+            // room below the last paragraph.
+            let content_w = (ui.available_width() - 10.0).max(120.0);
+            ui.set_width(content_w);
             ui.add(
                 egui::Label::new(
                     RichText::new(help::category(topic, ru))
@@ -1365,14 +1558,17 @@ pub(super) fn draw_help_article(
             );
             ui.add_space(8.0);
             draw_separator(ui, p, 0.0, 10.0);
+            let mut first_block = true;
             for line in help::body(topic, ru).lines() {
                 let line = line.trim_end();
                 if line.is_empty() {
-                    ui.add_space(6.0);
+                    ui.add_space(7.0);
                     continue;
                 }
                 if let Some(rest) = line.strip_prefix("# ") {
-                    ui.add_space(4.0);
+                    if !first_block {
+                        ui.add_space(10.0);
+                    }
                     ui.add(
                         egui::Label::new(
                             RichText::new(rest)
@@ -1381,9 +1577,12 @@ pub(super) fn draw_help_article(
                         )
                         .wrap(),
                     );
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
+                    first_block = false;
                 } else if let Some(rest) = line.strip_prefix("## ") {
-                    ui.add_space(2.0);
+                    if !first_block {
+                        ui.add_space(8.0);
+                    }
                     ui.add(
                         egui::Label::new(
                             RichText::new(rest)
@@ -1392,29 +1591,43 @@ pub(super) fn draw_help_article(
                         )
                         .wrap(),
                     );
-                    ui.add_space(2.0);
-                } else if let Some(rest) = line.strip_prefix("- ") {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(format!("• {rest}"))
-                                .font(font_reg(TEXT_BODY))
-                                .color(p.text),
-                        )
-                        .wrap(),
-                    );
-                    ui.add_space(2.0);
-                } else {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(line)
-                                .font(font_reg(TEXT_BODY))
-                                .color(p.text),
-                        )
-                        .wrap(),
-                    );
                     ui.add_space(3.0);
+                    first_block = false;
+                } else if let Some(rest) = line.strip_prefix("- ") {
+                    let row_w = ui.available_width();
+                    let bullet_w = 16.0;
+                    let text_w = (row_w - bullet_w).max(60.0);
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(bullet_w, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.add(egui::Label::new(
+                                    RichText::new("•")
+                                        .font(font_reg(TEXT_BODY))
+                                        .color(p.text_secondary),
+                                ));
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(text_w, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(text_w);
+                                help_inline_label(ui, p, rest);
+                            },
+                        );
+                    });
+                    ui.add_space(5.0);
+                    first_block = false;
+                } else {
+                    help_inline_label(ui, p, line);
+                    ui.add_space(4.0);
+                    first_block = false;
                 }
             }
+            ui.add_space(14.0);
         });
 }
 

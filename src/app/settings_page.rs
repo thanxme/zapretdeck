@@ -4,6 +4,13 @@ use crate::{core, tray, update};
 use eframe::egui;
 use egui::RichText;
 
+/// "Reset settings" and "Delete app data" are disabled while another
+/// operation is running and while WinDivert hiding is on: the cleanup routine
+/// refuses to run in both cases, so the buttons must not offer it.
+pub(super) fn cleanup_actions_available(cleanup_blocked: bool, hide_blocked: bool) -> bool {
+    !cleanup_blocked && !hide_blocked
+}
+
 impl App {
     /// Fixed page header: title and section chips stay visible while the
     /// sections below are scrolled. Chips jump to sections on the same page.
@@ -872,8 +879,10 @@ impl App {
                         );
                     }
                     ui.add_space(12.0);
+                    let cleanup_enabled =
+                        cleanup_actions_available(cleanup_blocked, reset_hide_blocked);
                     ui.horizontal(|ui| {
-                        if draw_btn(ui, &p, &b_reset, BtnKind::Normal, !cleanup_blocked) {
+                        if draw_btn(ui, &p, &b_reset, BtnKind::Normal, cleanup_enabled) {
                             action = Some(Action::ResetSettings);
                         }
                         ui.add_space(10.0);
@@ -882,7 +891,7 @@ impl App {
                             &p,
                             &b_delete_data,
                             BtnKind::Danger,
-                            !cleanup_blocked,
+                            cleanup_enabled,
                         ) {
                             action = Some(Action::DeleteAppData);
                         }

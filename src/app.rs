@@ -3705,6 +3705,14 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_buttons_require_idle_and_no_hide() {
+        assert!(super::settings_page::cleanup_actions_available(false, false));
+        assert!(!super::settings_page::cleanup_actions_available(true, false));
+        assert!(!super::settings_page::cleanup_actions_available(false, true));
+        assert!(!super::settings_page::cleanup_actions_available(true, true));
+    }
+
+    #[test]
     fn module_progress_never_reports_false_100_percent() {
         let (raw_tx, rx) = mpsc::channel::<Msg>();
         let tx = UiSender::new(raw_tx, Arc::new(Mutex::new(None)));

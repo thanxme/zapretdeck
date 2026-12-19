@@ -1,6 +1,6 @@
 [package]
 name = "zapretdeck"
-version = "1.0.2"
+version = "1.0.0"
 edition = "2021"
 
 [[bin]]

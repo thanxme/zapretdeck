@@ -86,9 +86,9 @@ impl App {
         let empty = self.lv("Уведомлений пока нет.", "No notifications yet.");
         let mut clear_clicked = false;
 
-        let win_resp = egui::Window::new(title)
+        let win_resp = egui::Window::new(title.clone())
             .id(egui::Id::new("notifications_window"))
-            .open(&mut open)
+            .title_bar(false)
             .collapsible(false)
             .resizable(false)
             // Below the top bar and to the right of the sidebar, so the history
@@ -104,6 +104,23 @@ impl App {
             )
             .show(ctx, |ui| {
                 ui.set_width(380.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(title.as_str())
+                            .font(font_semi(TEXT_CARD))
+                            .color(p.text),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let tip = self.lv("Закрыть", "Close");
+                        if glyph_button(ui, &p, "\u{E8BB}", 11.0, &tip, 34.0)
+                            .on_hover_text(tip.clone())
+                            .clicked()
+                        {
+                            open = false;
+                        }
+                    });
+                });
+                ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if draw_btn(ui, &p, &clear, BtnKind::Normal, !self.notices.is_empty()) {
                         clear_clicked = true;

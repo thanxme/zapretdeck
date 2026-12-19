@@ -16,10 +16,8 @@ impl App {
     ) {
         let ru = self.settings.lang == "ru";
         let mut expanded = self.tg_log_expanded;
-        let t_title = self.lv("Журнал Telegram-прокси", "Telegram proxy log");
         let b_expand = self.lv("Развернуть", "Expand");
         let b_collapse = self.lv("Свернуть", "Collapse");
-        draw_card_title(ui, p, &t_title);
         let mut log_to_file = self.settings.tgproxy_log_to_file;
         let t_save_disk = self.lv(
             "Сохранять журнал Telegram-прокси на диск",
@@ -340,14 +338,8 @@ impl App {
     ) {
         let ru = self.settings.lang == "ru";
         let is_zapret = kind == LogCardKind::Zapret;
-        let t_title = if is_zapret {
-            self.lv("Журнал zapret", "zapret log")
-        } else {
-            self.lv("Журнал приложения", "Application log")
-        };
         let b_expand = self.lv("Развернуть", "Expand");
         let b_collapse = self.lv("Свернуть", "Collapse");
-        draw_card_title(ui, p, &t_title);
         let t_save_disk = if is_zapret {
             self.lv(
                 "Сохранять журнал zapret на диск",

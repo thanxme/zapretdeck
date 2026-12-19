@@ -66,7 +66,7 @@ impl App {
             egui::Label::new(
                 RichText::new(note.as_str())
                     .size(TEXT_MUTED)
-                    .color(p.accent),
+                    .color(p.text_secondary),
             )
             .wrap(),
         );

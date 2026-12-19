@@ -51,48 +51,88 @@ impl App {
         let lang = self.settings.lang.clone();
         let theme = self.settings.theme.clone();
         let state = self.update_state;
+        // At high UI scale / on small windows the logical width shrinks; use
+        // compact captions so help and the zapret badge never get pushed out.
+        let compact = ui.available_width() < 760.0;
+        let chrome_w = if compact { 38.0 } else { 46.0 };
+        let icon_w = if compact { 32.0 } else { 38.0 };
+        let small_btn_w = if compact { 30.0 } else { 34.0 };
         let (update_txt, update_dot) = match state {
             UpdateState::Checking => (
                 self.l("Проверка…", "Checking…").to_string(),
                 p.accent,
             ),
             UpdateState::Available => (
-                format!(
-                    "{} {}",
-                    self.l("Доступно обновление", "Update available"),
-                    self.remote_new.clone().unwrap_or_default()
-                ),
+                if compact {
+                    format!("v{}", self.remote_new.clone().unwrap_or_default())
+                } else {
+                    format!(
+                        "{} {}",
+                        self.l("Доступно обновление", "Update available"),
+                        self.remote_new.clone().unwrap_or_default()
+                    )
+                },
                 p.warning,
             ),
             UpdateState::Downloading => (
                 match self.auto_progress {
-                    Some(v) => format!(
-                        "{} {}%",
-                        self.l("Скачивание обновления", "Downloading update"),
-                        (v * 100.0).round() as i32
-                    ),
+                    Some(v) => {
+                        if compact {
+                            format!(
+                                "{} {}%",
+                                self.l("Загрузка", "Download"),
+                                (v * 100.0).round() as i32
+                            )
+                        } else {
+                            format!(
+                                "{} {}%",
+                                self.l("Скачивание обновления", "Downloading update"),
+                                (v * 100.0).round() as i32
+                            )
+                        }
+                    }
                     None => self.l("Подготовка обновления", "Preparing update").to_string(),
                 },
                 p.accent,
             ),
             UpdateState::Ready => (
-                self.l("Готово к установке", "Ready to install").to_string(),
+                if compact {
+                    self.l("Готово", "Ready").to_string()
+                } else {
+                    self.l("Готово к установке", "Ready to install").to_string()
+                },
                 p.accent,
             ),
             UpdateState::Waiting => (
-                self.l("Обновление ждёт простоя", "Update waiting for idle").to_string(),
+                if compact {
+                    self.l("Ожидание", "Waiting").to_string()
+                } else {
+                    self.l("Обновление ждёт простоя", "Update waiting for idle").to_string()
+                },
                 p.warning,
             ),
             UpdateState::Error => (
-                self.l("Ошибка проверки", "Check failed").to_string(),
+                if compact {
+                    self.l("Ошибка", "Error").to_string()
+                } else {
+                    self.l("Ошибка проверки", "Check failed").to_string()
+                },
                 p.error,
             ),
             UpdateState::UpToDate => (
-                self.l("Актуально", "Up to date").to_string(),
+                if compact {
+                    self.l("Актуально", "Up to date").to_string()
+                } else {
+                    self.l("Актуально", "Up to date").to_string()
+                },
                 p.success,
             ),
             UpdateState::Disabled => (
-                self.l("Проверить обновления", "Check for updates").to_string(),
+                if compact {
+                    self.l("Обновления", "Updates").to_string()
+                } else {
+                    self.l("Проверить обновления", "Check for updates").to_string()
+                },
                 p.text_secondary,
             ),
         };
@@ -158,19 +198,23 @@ impl App {
         let mut open_zapret_folder = false;
 
         ui.horizontal_centered(|ui| {
-            ui.add_space(10.0);
-            if sidebar_toggle_button(ui, &p, &sidebar_tip)
+            ui.add_space(if compact { 4.0 } else { 10.0 });
+            if sidebar_toggle_button(ui, &p, &sidebar_tip, small_btn_w)
                 .on_hover_text(sidebar_tip.clone())
                 .clicked()
             {
                 toggle_sidebar = true;
             }
-            ui.add_space(6.0);
+            ui.add_space(if compact { 2.0 } else { 6.0 });
             // Brand block: painted (non-selectable) text that also acts as a
             // window drag handle, like the free part of the title bar.
             {
                 let brand = "ZapretDeck";
-                let ver = format!("v{}", core::APP_VERSION);
+                let ver = if compact {
+                    String::new()
+                } else {
+                    format!("v{}", core::APP_VERSION)
+                };
                 let name_font = font_semi(TEXT_CARD);
                 let ver_font = font_reg(TEXT_CAPTION);
                 let name_w = ui.fonts(|f| {
@@ -178,13 +222,17 @@ impl App {
                         .size()
                         .x
                 });
-                let ver_w = ui.fonts(|f| {
-                    f.layout_no_wrap(ver.clone(), ver_font.clone(), p.text_secondary)
-                        .size()
-                        .x
-                });
+                let ver_w = if compact {
+                    0.0
+                } else {
+                    ui.fonts(|f| {
+                        f.layout_no_wrap(ver.clone(), ver_font.clone(), p.text_secondary)
+                            .size()
+                            .x
+                    })
+                };
                 let icon_w = if icon.is_some() { 24.0 + 8.0 } else { 0.0 };
-                let brand_w = icon_w + name_w + 6.0 + ver_w;
+                let brand_w = icon_w + name_w + if compact { 0.0 } else { 6.0 + ver_w };
                 let (rect, brand_resp) = ui.allocate_exact_size(
                     egui::vec2(brand_w, 24.0),
                     Sense {
@@ -224,24 +272,26 @@ impl App {
                     name_font,
                     p.text,
                 );
-                x += name_w + 6.0;
-                painter.text(
-                    egui::pos2(x, cy),
-                    egui::Align2::LEFT_CENTER,
-                    ver.as_str(),
-                    ver_font,
-                    p.text_secondary,
-                );
+                if !compact {
+                    x += name_w + 6.0;
+                    painter.text(
+                        egui::pos2(x, cy),
+                        egui::Align2::LEFT_CENTER,
+                        ver.as_str(),
+                        ver_font,
+                        p.text_secondary,
+                    );
+                }
             }
-            ui.add_space(6.0);
-            if bell_button(ui, &p, unread, &notif_tip)
+            ui.add_space(if compact { 2.0 } else { 6.0 });
+            if bell_button(ui, &p, unread, &notif_tip, small_btn_w)
                 .on_hover_text(notif_tip.clone())
                 .clicked()
             {
                 toggle_notif = true;
             }
             ui.add_space(2.0);
-            if help_button(ui, &p, &help_tip)
+            if help_button(ui, &p, &help_tip, small_btn_w)
                 .on_hover_text(help_tip.clone())
                 .clicked()
             {
@@ -273,32 +323,32 @@ impl App {
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if chrome_button(ui, &p, "\u{E8BB}", &close_tip, true)
+                if chrome_button(ui, &p, "\u{E8BB}", &close_tip, true, chrome_w)
                     .on_hover_text(close_tip.clone())
                     .clicked()
                 {
                     close_clicked = true;
                 }
-                if chrome_button(ui, &p, max_glyph, &max_tip, false)
+                if chrome_button(ui, &p, max_glyph, &max_tip, false, chrome_w)
                     .on_hover_text(max_tip.clone())
                     .clicked()
                 {
                     toggle_maximize = true;
                 }
-                if chrome_button(ui, &p, "\u{E921}", &min_tip, false)
+                if chrome_button(ui, &p, "\u{E921}", &min_tip, false, chrome_w)
                     .on_hover_text(min_tip.clone())
                     .clicked()
                 {
                     minimize = true;
                 }
                 ui.add_space(4.0);
-                if icon_button(ui, &p, theme_label, 13.0, &theme_tip)
+                if icon_button(ui, &p, theme_label, 13.0, &theme_tip, icon_w)
                     .on_hover_text(theme_tip.clone())
                     .clicked()
                 {
                     toggle_theme = true;
                 }
-                if icon_button(ui, &p, lang_label, 12.5, &lang_tip)
+                if icon_button(ui, &p, lang_label, 12.5, &lang_tip, icon_w)
                     .on_hover_text(lang_tip.clone())
                     .clicked()
                 {
@@ -775,10 +825,12 @@ impl App {
                 .x
         });
         if text_w > text_rect.width() {
-            let chars: Vec<char> = path.chars().collect();
+            // Truncate by whole path components instead of cutting the path in
+            // the middle of a folder name (e.g. "Temp" -> "p").
+            let comps: Vec<&str> = path.split('\\').collect();
             shown_path = "…".to_string();
-            for start in 1..chars.len() {
-                let candidate = format!("…{}", chars[start..].iter().collect::<String>());
+            for start in 1..comps.len() {
+                let candidate = format!("…\\{}", comps[start..].join("\\"));
                 let w = ui.fonts(|f| {
                     f.layout_no_wrap(candidate.clone(), path_font.clone(), p.text_secondary)
                         .size()

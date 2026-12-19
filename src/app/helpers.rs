@@ -44,6 +44,19 @@ pub(super) fn port_range(min: &str, max: &str) -> Option<String> {
 }
 
 /// Fixed-width row label so TCP and UDP inputs line up on both rows.
+/// Shortens a long path or URL by replacing its middle with an ellipsis.
+pub(super) fn shorten_middle(text: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars || max_chars < 8 {
+        return text.to_string();
+    }
+    let head = (max_chars - 1) / 2;
+    let tail = max_chars - 1 - head;
+    let left: String = chars[..head].iter().collect();
+    let right: String = chars[chars.len() - tail..].iter().collect();
+    format!("{left}…{right}")
+}
+
 pub(super) fn port_label(ui: &mut egui::Ui, p: &Palette, text: &str) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(38.0, 30.0), Sense::hover());
     ui.painter().text(

@@ -830,22 +830,88 @@ impl App {
         self.nav_anchors.clear();
         self.nav_anchor(ui, "overview_status");
 
+        let status_label_col = kv_column_width(
+            ui,
+            &p,
+            &[
+                (l_bypass.as_str(), None),
+                (l_strategy.as_str(), None),
+                (l_process.as_str(), None),
+                (l_service.as_str(), None),
+                (l_driver.as_str(), Some(driver_hint.as_str())),
+                (l_integrity.as_str(), None),
+            ],
+        );
+        let has_youtube_ws = self.profile.has_youtube_ws;
+        let mut settings_labels: Vec<(&str, Option<&str>)> = vec![
+            (l_game.as_str(), None),
+            (l_ipset.as_str(), None),
+            (l_auto_select.as_str(), None),
+            (l_update_check.as_str(), None),
+            (l_auto_update.as_str(), None),
+        ];
+        if has_youtube_ws {
+            settings_labels.push((l_youtube.as_str(), None));
+        }
+        let settings_label_col = kv_column_width(ui, &p, &settings_labels);
         let mut draw_status = |ui: &mut egui::Ui| -> f32 {
             let (_r, status_h) = draw_card_tall(ui, &p, 0.0, |ui| {
                 draw_card_title(ui, &p, &t_status);
-                draw_kv(ui, &p, &l_bypass, &bypass_txt, Some(bypass_dot), None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_bypass,
+                    &bypass_txt,
+                    status_label_col,
+                    true,
+                    Some(bypass_dot),
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &l_strategy, &strategy, None, strategy_color, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_strategy,
+                    &strategy,
+                    status_label_col,
+                    true,
+                    None,
+                    strategy_color,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &l_process, &process_txt, Some(process_dot), None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_process,
+                    &process_txt,
+                    status_label_col,
+                    true,
+                    Some(process_dot),
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &l_service, &service_txt, Some(service_dot), None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_service,
+                    &service_txt,
+                    status_label_col,
+                    true,
+                    Some(service_dot),
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                if draw_kv(
+                if draw_kv_col(
                     ui,
                     &p,
                     &l_driver,
                     &driver_txt,
+                    status_label_col,
+                    true,
                     Some(driver_dot),
                     None,
                     Some(&driver_hint),
@@ -853,11 +919,13 @@ impl App {
                     hint_popup = Some(driver_hint.clone());
                 }
                 ui.add_space(6.0);
-                if draw_kv_action(
+                if draw_kv_action_col(
                     ui,
                     &p,
                     &l_integrity,
                     &integrity_txt,
+                    status_label_col,
+                    true,
                     Some(integrity_dot),
                     integrity_color,
                     &b_check_short,
@@ -867,23 +935,82 @@ impl App {
             });
             status_h
         };
-        let has_youtube_ws = self.profile.has_youtube_ws;
         let draw_settings = |ui: &mut egui::Ui, height: f32| {
             draw_card_tall(ui, &p, height, |ui| {
                 draw_card_title(ui, &p, &t_settings);
-                draw_kv(ui, &p, &l_game, &game, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_game,
+                    &game,
+                    settings_label_col,
+                    false,
+                    None,
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &l_ipset, &ipset_now, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_ipset,
+                    &ipset_now,
+                    settings_label_col,
+                    false,
+                    None,
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
                 if has_youtube_ws {
-                    draw_kv(ui, &p, &l_youtube, &youtube_now, None, None, None);
+                    draw_kv_col(
+                        ui,
+                        &p,
+                        &l_youtube,
+                        &youtube_now,
+                        settings_label_col,
+                        false,
+                        None,
+                        None,
+                        None,
+                    );
                     ui.add_space(6.0);
                 }
-                draw_kv(ui, &p, &l_auto_select, &auto_select_now, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_auto_select,
+                    &auto_select_now,
+                    settings_label_col,
+                    false,
+                    None,
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &l_update_check, &check_now, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_update_check,
+                    &check_now,
+                    settings_label_col,
+                    false,
+                    None,
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &l_auto_update, &auto_update_now, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_auto_update,
+                    &auto_update_now,
+                    settings_label_col,
+                    false,
+                    None,
+                    None,
+                    None,
+                );
             });
         };
         if ui.available_width() >= 760.0 {
@@ -1132,7 +1259,7 @@ impl App {
                         egui::vec2(334.0, 0.0),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
-                            ui.horizontal(|ui| {
+                            centered_row(ui, 34.0, |ui| {
                                 port_label(ui, &p, "TCP");
                                 draw_input(ui, &p, &mut self.gf_tcp_min, 88.0, &ph_min);
                                 ui.add_space(8.0);
@@ -1141,7 +1268,7 @@ impl App {
                                 draw_input(ui, &p, &mut self.gf_tcp_max, 88.0, &ph_max);
                             });
                             ui.add_space(6.0);
-                            ui.horizontal(|ui| {
+                            centered_row(ui, 34.0, |ui| {
                                 port_label(ui, &p, "UDP");
                                 draw_input(ui, &p, &mut self.gf_udp_min, 88.0, &ph_min);
                                 ui.add_space(8.0);

@@ -6,7 +6,7 @@
 use super::*;
 use crate::{nativeproxy, tgproxy};
 use eframe::egui;
-use egui::RichText;
+use egui::{RichText, Rounding, Stroke};
 
 impl App {
     pub(super) fn tg_handshake_warning_text(&self) -> String {
@@ -1714,40 +1714,114 @@ impl App {
             }
             ui.add_space(10.0);
             if controls_available {
-                draw_kv(
+                let kv_col = kv_column_width(
+                    ui,
+                    &p,
+                    &[
+                        (t_status.as_str(), None),
+                        (t_version.as_str(), None),
+                        (t_address.as_str(), None),
+                        (t_secret.as_str(), None),
+                    ],
+                );
+                draw_kv_col(
                     ui,
                     &p,
                     &t_status,
                     &status_txt,
+                    kv_col,
+                    true,
                     Some(status_color),
                     Some(status_color),
                     None,
                 );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &t_version, &version_txt, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &t_version,
+                    &version_txt,
+                    kv_col,
+                    true,
+                    None,
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &t_address, &addr_txt, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &t_address,
+                    &addr_txt,
+                    kv_col,
+                    true,
+                    None,
+                    None,
+                    None,
+                );
                 ui.add_space(6.0);
-                draw_kv(ui, &p, &t_secret, &secret_txt, None, None, None);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &t_secret,
+                    &secret_txt,
+                    kv_col,
+                    true,
+                    None,
+                    None,
+                    None,
+                );
                 if let Some((pid, path)) = &external_info {
-                    ui.add_space(6.0);
-                    let detail = if path.is_empty() {
-                        format!("{note_external}\nPID {pid}")
-                    } else {
-                        format!("{note_external}\nPID {pid}: {path}")
-                    };
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(detail)
-                                .size(TEXT_MUTED)
-                                .color(p.warning),
-                        )
-                        .wrap(),
-                    );
                     ui.add_space(8.0);
-                    if draw_btn(ui, &p, &b_stop_external, BtnKind::Danger, !busy) {
-                        action = Some(Action::TgProxyStopExternal);
-                    }
+                    egui::Frame::none()
+                        .fill(p.surface_alt)
+                        .stroke(Stroke::new(1.0_f32, p.warning))
+                        .rounding(Rounding::same(8.0))
+                        .inner_margin(Margin::same(10.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(note_external.as_str())
+                                        .size(TEXT_MUTED)
+                                        .color(p.warning),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(4.0);
+                            if path.is_empty() {
+                                draw_muted(ui, &p, &format!("PID {pid}"));
+                            } else {
+                                let short = shorten_middle(path, 54);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    ui.label(
+                                        RichText::new(format!("PID {pid}:"))
+                                            .font(font_mono(TEXT_MONO_SMALL))
+                                            .color(p.text_secondary),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(short)
+                                                .font(font_mono(TEXT_MONO_SMALL))
+                                                .color(p.text_secondary),
+                                        )
+                                        .wrap(),
+                                    )
+                                    .on_hover_text(path);
+                                });
+                            }
+                            ui.add_space(8.0);
+                            if draw_btn(
+                                ui,
+                                &p,
+                                &b_stop_external,
+                                BtnKind::DangerOutline,
+                                !busy,
+                            ) {
+                                action = Some(Action::TgProxyStopExternal);
+                            }
+                        });
                 }
                 if config_error {
                     ui.add_space(6.0);
@@ -1838,16 +1912,24 @@ impl App {
                         action = Some(Action::TgProxyCopyLink);
                     }
                 });
-                ui.add_space(8.0);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(link_row.as_str())
-                            .font(font_mono(TEXT_MONO_SMALL))
-                            .color(p.text_secondary),
-                    )
-                    .wrap(),
-                );
-                ui.add_space(6.0);
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(p.surface_alt)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(Margin::symmetric(10.0, 7.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(link_row.as_str())
+                                    .font(font_mono(TEXT_MONO_SMALL))
+                                    .color(p.text),
+                            )
+                            .wrap(),
+                        );
+                    });
+                ui.add_space(10.0);
                 draw_muted(
                     ui,
                     &p,
@@ -1882,7 +1964,7 @@ impl App {
         } else {
             draw_card(ui, &p, |ui| {
                 draw_card_title(ui, &p, &t_addr_card);
-                ui.horizontal(|ui| {
+                centered_row(ui, 34.0, |ui| {
                     ui.label(
                         RichText::new(t_host.as_str())
                             .size(TEXT_BODY)
@@ -1900,7 +1982,7 @@ impl App {
                     draw_input(ui, &p, &mut port_s, 80.0, "1443");
                 });
                 ui.add_space(10.0);
-                ui.horizontal(|ui| {
+                centered_row(ui, 34.0, |ui| {
                     ui.label(
                         RichText::new(t_secret.as_str())
                             .size(TEXT_BODY)
@@ -2045,7 +2127,7 @@ impl App {
                 }
                 draw_separator(ui, &p, 14.0, 14.0);
                 draw_card_title(ui, &p, &t_extra);
-                ui.horizontal(|ui| {
+                centered_row(ui, 34.0, |ui| {
                     ui.label(
                         RichText::new(t_buf.as_str())
                             .size(TEXT_BODY)
@@ -2219,7 +2301,7 @@ impl App {
                 draw_kv(ui, &p, &l_next_tg, &tg_next_text, None, None, None);
             }
             draw_separator(ui, &p, 14.0, 14.0);
-            ui.horizontal(|ui| {
+            centered_row(ui, 34.0, |ui| {
                 ui.label(
                     RichText::new(t_tg_keep.as_str())
                         .font(font_reg(TEXT_BODY))

@@ -350,7 +350,7 @@ impl App {
         );
         let auto_hint_full = format!("{}\n\n{}", auto_tray_note, auto_offline_warn);
         let t_schedule = self.lv("Расписание подбора", "Auto-selection schedule");
-        let l_next = self.lv("Следующий автоподбор стратегий:", "Next strategy auto-selection:");
+        let l_next = self.lv("Следующий автоподбор стратегий", "Next strategy auto-selection");
         let t_run = self.lv("Запуск теста", "Run test");
         let run_hint = self.lv(
             "Запускает оба теста (HTTP и DPI) и показывает наиболее подходящие стратегии. Можно запустить тесты по отдельности: HTTP-тест (HTTP/ping) или DPI-тест (проверка TCP 16–20 KB).",

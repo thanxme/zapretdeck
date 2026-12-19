@@ -492,25 +492,17 @@ impl App {
         let read_failed_status = self.lv("Файл не прочитан.", "The file could not be read.");
 
         self.nav_anchors.clear();
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if draw_btn(ui, &p, &b_open_folder, BtnKind::Normal, env_ok) {
-                    open_folder = true;
-                }
-            });
-        });
-        ui.add_space(10.0);
         draw_muted(ui, &p, &intro);
         ui.add_space(8.0);
         let dirty_count = edits.iter().filter(|s| s.is_dirty()).count();
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
             ui.label(
                 RichText::new(shortcut_note.as_str())
                     .font(font_reg(TEXT_MUTED))
                     .color(p.text_secondary),
             );
             if dirty_count > 0 {
-                ui.add_space(8.0);
                 let save_all_label = format!("{b_save_all} ({dirty_count})");
                 if draw_btn(
                     ui,
@@ -521,6 +513,9 @@ impl App {
                 ) {
                     save_all_clicked = true;
                 }
+            }
+            if draw_btn(ui, &p, &b_open_folder, BtnKind::Normal, env_ok) {
+                open_folder = true;
             }
         });
 

@@ -299,8 +299,9 @@ pub(super) fn chrome_button(
     glyph: &str,
     label: &str,
     close: bool,
+    width: f32,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(46.0, 52.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 52.0), Sense::click());
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
     });
@@ -326,8 +327,13 @@ pub(super) fn chrome_button(
 }
 
 /// Hamburger toggle that shows/hides the left navigation menu.
-pub(super) fn sidebar_toggle_button(ui: &mut egui::Ui, p: &Palette, label: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 30.0), Sense::click());
+pub(super) fn sidebar_toggle_button(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    label: &str,
+    width: f32,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 30.0), Sense::click());
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
     });
@@ -353,8 +359,14 @@ pub(super) fn sidebar_toggle_button(ui: &mut egui::Ui, p: &Palette, label: &str)
 }
 
 /// Bell that opens the notification history; the dot marks unread entries.
-pub(super) fn bell_button(ui: &mut egui::Ui, p: &Palette, unread: bool, label: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 30.0), Sense::click());
+pub(super) fn bell_button(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    unread: bool,
+    label: &str,
+    width: f32,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 30.0), Sense::click());
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
     });
@@ -383,8 +395,13 @@ pub(super) fn bell_button(ui: &mut egui::Ui, p: &Palette, unread: bool, label: &
 }
 
 /// Question-mark button that opens the built-in help window.
-pub(super) fn help_button(ui: &mut egui::Ui, p: &Palette, label: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 30.0), Sense::click());
+pub(super) fn help_button(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    label: &str,
+    width: f32,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 30.0), Sense::click());
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
     });
@@ -421,9 +438,10 @@ pub(super) fn icon_button(
     text: &str,
     size: f32,
     label: &str,
+    width: f32,
 ) -> egui::Response {
     let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(38.0, 32.0), Sense::click());
+        ui.allocate_exact_size(egui::vec2(width, 32.0), Sense::click());
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
     });
@@ -444,13 +462,45 @@ pub(super) fn icon_button(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Square button with a Segoe MDL2 Assets glyph (as opposed to `icon_button`,
+/// which paints a text glyph with the regular font).
+pub(super) fn glyph_button(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    glyph: &str,
+    size: f32,
+    label: &str,
+    width: f32,
+) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(width, 32.0), Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
+    });
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, Rounding::same(8.0), p.surface_alt);
+    }
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        font_icon(size),
+        p.text,
+    );
+    if resp.has_focus() {
+        paint_focus_ring(ui, p, rect, 6.0);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Clickable version badge in the title bar: opens the zapret folder.
 pub(super) fn badge(ui: &mut egui::Ui, p: &Palette, text: &str, tip: &str) -> egui::Response {
     let gal = ui.fonts(|f| {
         f.layout_no_wrap(text.to_owned(), font_semi(TEXT_CAPTION), p.accent)
     });
     let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(gal.size().x + 38.0, 22.0),
+        egui::vec2(gal.size().x + 20.0, 22.0),
         Sense::click(),
     );
     resp.widget_info(|| {
@@ -463,14 +513,7 @@ pub(super) fn badge(ui: &mut egui::Ui, p: &Palette, text: &str, tip: &str) -> eg
     };
     ui.painter().rect_filled(rect, Rounding::same(11.0), bg);
     ui.painter().text(
-        egui::pos2(rect.left() + 11.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        "\u{E8B7}", // Segoe MDL2 Assets: Folder
-        font_icon(11.5),
-        p.accent,
-    );
-    ui.painter().text(
-        egui::pos2(rect.left() + 26.0, rect.center().y),
+        egui::pos2(rect.left() + 10.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         text,
         font_semi(TEXT_CAPTION),

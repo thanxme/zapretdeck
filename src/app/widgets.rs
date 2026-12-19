@@ -16,6 +16,7 @@ pub(super) enum BtnKind {
     Normal,
     Primary,
     Danger,
+    DangerOutline,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -49,7 +50,8 @@ pub(super) fn draw_button_impl(
     };
     let base_text = match kind {
         BtnKind::Primary | BtnKind::Danger => p.text_on_accent,
-        _ => p.text,
+        BtnKind::DangerOutline => p.error,
+        BtnKind::Normal => p.text,
     };
     let gal = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), base_text));
     let pad = egui::vec2(14.0, 8.0);
@@ -85,7 +87,7 @@ pub(super) fn draw_button_impl(
                 c(0xB9, 0x1C, 0x1C)
             }
         }
-        BtnKind::Normal => {
+        BtnKind::DangerOutline | BtnKind::Normal => {
             if hovered {
                 p.surface_alt
             } else {
@@ -102,6 +104,8 @@ pub(super) fn draw_button_impl(
     };
     let stroke = if !enabled || kind == BtnKind::Normal {
         Stroke::new(1.0_f32, p.border)
+    } else if kind == BtnKind::DangerOutline {
+        Stroke::new(1.0_f32, p.error)
     } else {
         Stroke::NONE
     };
@@ -624,11 +628,72 @@ pub(super) fn draw_card_tall<R>(
     (resp.inner, resp.response.rect.height())
 }
 
+/// Measures the width a key/value label needs in the label column. Hints ("?")
+/// add a fixed slot so the value column stays aligned on every row.
+pub(super) fn kv_label_extent(
+    ui: &egui::Ui,
+    p: &Palette,
+    label: &str,
+    hint: Option<&str>,
+) -> f32 {
+    let w = ui.fonts(|f| {
+        f.layout_no_wrap(label.to_owned(), font_reg(TEXT_BODY), p.text_secondary)
+            .size()
+            .x
+    });
+    w + if hint.is_some() { 34.0 } else { 0.0 }
+}
+
+/// Computes a shared label column width for a group of key/value rows.
+pub(super) fn kv_column_width(
+    ui: &egui::Ui,
+    p: &Palette,
+    labels: &[(&str, Option<&str>)],
+) -> f32 {
+    labels
+        .iter()
+        .map(|(label, hint)| kv_label_extent(ui, p, label, *hint))
+        .fold(0.0_f32, f32::max)
+        + 12.0
+}
+
 pub(super) fn draw_kv(
     ui: &mut egui::Ui,
     p: &Palette,
     label: &str,
     value: &str,
+    dot: Option<Color32>,
+    value_color: Option<Color32>,
+    hint: Option<&str>,
+) -> bool {
+    let label_w = ui.fonts(|f| {
+        f.layout_no_wrap(label.to_owned(), font_reg(TEXT_BODY), p.text_secondary)
+            .size()
+            .x
+    });
+    let label_col = label_w + 10.0 + if hint.is_some() { 32.0 } else { 0.0 };
+    draw_kv_col(
+        ui,
+        p,
+        label,
+        value,
+        label_col,
+        dot.is_some(),
+        dot,
+        value_color,
+        hint,
+    )
+}
+
+/// Key/value row with an explicit label column width and an optional reserved
+/// status-dot column, so values line up vertically across sibling rows.
+pub(super) fn draw_kv_col(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    label: &str,
+    value: &str,
+    label_col: f32,
+    reserve_dot: bool,
     dot: Option<Color32>,
     value_color: Option<Color32>,
     hint: Option<&str>,
@@ -645,11 +710,11 @@ pub(super) fn draw_kv(
         font_reg(TEXT_BODY),
         p.text_secondary,
     );
-    let mut x = rect.left() + label_gal.size().x + 10.0;
     let mut clicked = false;
     if let Some(tip) = hint {
+        let hx = rect.left() + label_gal.size().x + 10.0;
         let hr = egui::Rect::from_center_size(
-            egui::pos2(x + 12.0, rect.center().y),
+            egui::pos2(hx + 12.0, rect.center().y),
             egui::vec2(24.0, 24.0),
         );
         let resp = ui.interact(hr, ui.id().with(("kv_hint", label)), Sense::click());
@@ -672,16 +737,17 @@ pub(super) fn draw_kv(
                 .circle_stroke(hr.center(), 12.0, Stroke::new(2.0_f32, p.accent));
         }
         clicked = resp.on_hover_text(tip).clicked();
-        x = hr.right() + 8.0;
     }
-    let mut x = x;
-    if let Some(color) = dot {
-        ui.painter()
-            .circle_filled(egui::pos2(x + 4.0, rect.center().y), 4.5, color);
-        x += 9.0 + 7.0;
+    let col_x = rect.left() + label_col;
+    if reserve_dot {
+        if let Some(color) = dot {
+            ui.painter()
+                .circle_filled(egui::pos2(col_x + 4.5, rect.center().y), 4.5, color);
+        }
     }
+    let value_x = col_x + if reserve_dot { 16.0 } else { 0.0 };
     ui.painter().text(
-        egui::pos2(x, rect.center().y),
+        egui::pos2(value_x, rect.center().y),
         egui::Align2::LEFT_CENTER,
         value,
         font_semi(TEXT_BODY),
@@ -692,6 +758,7 @@ pub(super) fn draw_kv(
 
 /// Status-card key/value row with a small accent action link on the right.
 /// Used to tie the "Целостность" status value to the file check.
+#[allow(dead_code)]
 pub(super) fn draw_kv_action(
     ui: &mut egui::Ui,
     p: &Palette,
@@ -701,9 +768,37 @@ pub(super) fn draw_kv_action(
     value_color: Option<Color32>,
     action_label: &str,
 ) -> bool {
-    let label_gal = ui.fonts(|f| {
+    let label_w = ui.fonts(|f| {
         f.layout_no_wrap(label.to_owned(), font_reg(TEXT_BODY), p.text_secondary)
+            .size()
+            .x
     });
+    draw_kv_action_col(
+        ui,
+        p,
+        label,
+        value,
+        label_w + 10.0,
+        dot.is_some(),
+        dot,
+        value_color,
+        action_label,
+    )
+}
+
+/// Aligned variant of `draw_kv_action` sharing the card label/dot columns.
+pub(super) fn draw_kv_action_col(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    label: &str,
+    value: &str,
+    label_col: f32,
+    reserve_dot: bool,
+    dot: Option<Color32>,
+    value_color: Option<Color32>,
+    action_label: &str,
+) -> bool {
+    let _ = label;
     let action_font = font_semi(TEXT_MUTED);
     let action_gal = ui.fonts(|f| {
         f.layout_no_wrap(action_label.to_owned(), action_font.clone(), p.accent)
@@ -713,11 +808,10 @@ pub(super) fn draw_kv_action(
     let value_gal = ui.fonts(|f| {
         f.layout_no_wrap(value.to_owned(), value_font.clone(), val_color)
     });
-    let dot_w = if dot.is_some() { 9.0 + 7.0 } else { 0.0 };
-    let value_x = label_gal.size().x + 10.0 + dot_w;
+    let dot_w = if reserve_dot { 9.0 + 7.0 } else { 0.0 };
+    let value_x = label_col + dot_w;
     let action_w = action_gal.size().x + 8.0;
-    let wrap = value_x + value_gal.size().x + 8.0 + action_w
-        > ui.available_width();
+    let wrap = value_x + value_gal.size().x + 8.0 + action_w > ui.available_width();
     let row_h = if wrap { 48.0 } else { 24.0 };
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::hover());
@@ -729,14 +823,16 @@ pub(super) fn draw_kv_action(
         font_reg(TEXT_BODY),
         p.text_secondary,
     );
-    let mut x = rect.left() + label_gal.size().x + 10.0;
-    if let Some(color) = dot {
-        ui.painter()
-            .circle_filled(egui::pos2(x + 4.0, text_y), 4.5, color);
-        x += 9.0 + 7.0;
+    let col_x = rect.left() + label_col;
+    if reserve_dot {
+        if let Some(color) = dot {
+            ui.painter()
+                .circle_filled(egui::pos2(col_x + 4.5, text_y), 4.5, color);
+        }
     }
+    let value_pos_x = rect.left() + value_x;
     ui.painter().text(
-        egui::pos2(x, text_y),
+        egui::pos2(value_pos_x, text_y),
         egui::Align2::LEFT_CENTER,
         value,
         value_font,
@@ -1021,6 +1117,26 @@ pub(super) fn draw_input(
             )
         })
         .inner
+}
+
+/// Single-line row with vertically centered children (label + input/combo).
+/// `ui.horizontal` top-aligns children, which made text labels sit 6-7 px
+/// above the value inside taller inputs and combo boxes.
+pub(super) fn centered_row<R>(
+    ui: &mut egui::Ui,
+    height: f32,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let width = ui.available_width();
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_width(width);
+            add(ui)
+        },
+    )
+    .inner
 }
 
 /// Multiline themed text box used by the tg-ws-proxy settings form.

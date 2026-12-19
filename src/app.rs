@@ -2084,8 +2084,16 @@ impl App {
         let env_valid_at_startup = env.valid();
         let (gf_tcp_min, gf_tcp_max) = split_range(&status.gf_tcp);
         let (gf_udp_min, gf_udp_max) = split_range(&status.gf_udp);
-        let dpi_connect_timeout_edit = format!("{:.1}", settings.dpi_connect_timeout);
-        let dpi_read_timeout_edit = format!("{:.1}", settings.dpi_read_timeout);
+        let fmt_timeout = |v: f32| {
+            let s = format!("{:.1}", v);
+            if settings.lang == "ru" {
+                s.replace('.', ",")
+            } else {
+                s
+            }
+        };
+        let dpi_connect_timeout_edit = fmt_timeout(settings.dpi_connect_timeout);
+        let dpi_read_timeout_edit = fmt_timeout(settings.dpi_read_timeout);
         let dpi_proxy_edit = settings.dpi_proxy.clone();
         let dpi_domains_open = !settings.dpi_domains.trim().is_empty();
         let dpi_concurrency_edit = settings.dpi_concurrency.clamp(1, 100);

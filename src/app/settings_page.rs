@@ -278,7 +278,7 @@ impl App {
                 "Startup checks are off: the first check happens after the selected interval.",
             )
         };
-        let l_next = self.lv("Следующая проверка:", "Next check:");
+        let l_next = self.lv("Следующая проверка", "Next check");
         let t_backup = self.lv("Создавать бэкап", "Create backup");
         let t_keep_backups = self.lv("Хранить бэкапов", "Backups to keep");
         let backup_hint = self.lv(
@@ -400,7 +400,7 @@ impl App {
                     ui.add_space(6.0);
                     draw_muted(ui, &p, &drag_scroll_note);
                     draw_separator(ui, &p, 14.0, 14.0);
-                    ui.horizontal(|ui| {
+                    centered_row(ui, 34.0, |ui| {
                         ui.label(
                             RichText::new(
                                 self.lv("Масштаб интерфейса", "Interface scale"),
@@ -423,7 +423,7 @@ impl App {
                             });
                     });
                     draw_separator(ui, &p, 14.0, 14.0);
-                    ui.horizontal(|ui| {
+                    centered_row(ui, 28.0, |ui| {
                         ui.label(
                             RichText::new(t_lang.as_str())
                                 .font(font_semi(TEXT_CARD))
@@ -439,7 +439,7 @@ impl App {
                         }
                     });
                     draw_separator(ui, &p, 14.0, 14.0);
-                    ui.horizontal(|ui| {
+                    centered_row(ui, 28.0, |ui| {
                         ui.label(
                             RichText::new(t_theme.as_str())
                                 .font(font_semi(TEXT_CARD))
@@ -639,20 +639,32 @@ impl App {
                 ui.add_space(12.0);
                 draw_category(ui, &p, &t_app_update);
                 draw_card(ui, &p, |ui| {
-                    draw_kv(
+                    let kv_col = kv_column_width(
+                        ui,
+                        &p,
+                        &[
+                            (t_mgr_current.as_str(), None),
+                            (t_mgr_status.as_str(), None),
+                        ],
+                    );
+                    draw_kv_col(
                         ui,
                         &p,
                         &t_mgr_current,
                         &format!("v{}", core::APP_VERSION),
+                        kv_col,
+                        false,
                         None,
                         None,
                         None,
                     );
-                    draw_kv(
+                    draw_kv_col(
                         ui,
                         &p,
                         &t_mgr_status,
                         &mgr_status_text,
+                        kv_col,
+                        false,
                         None,
                         Some(mgr_status_color),
                         None,
@@ -748,7 +760,7 @@ impl App {
                     draw_separator(ui, &p, 14.0, 14.0);
                     let _ = draw_toggle(ui, &p, &mut mgr_create_backup, &t_mgr_backup);
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
+                    centered_row(ui, 34.0, |ui| {
                         ui.label(
                             RichText::new(t_mgr_keep.as_str())
                                 .font(font_reg(TEXT_BODY))
@@ -782,7 +794,7 @@ impl App {
                         ),
                     );
                     draw_separator(ui, &p, 14.0, 14.0);
-                    let w_col = ((ui.available_width() - 20.0) / 3.0).max(80.0);
+                    let w_col = ((ui.available_width() - 30.0) / 3.0).max(80.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         if draw_btn_w(
@@ -967,7 +979,7 @@ impl App {
                         }
                     });
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
+                    centered_row(ui, 34.0, |ui| {
                         ui.label(
                             RichText::new(t_keep_backups.as_str())
                                 .font(font_reg(TEXT_BODY))
@@ -1041,7 +1053,7 @@ impl App {
                     draw_muted(ui, &p, &integrity_auto_note);
                     if integrity_auto {
                         ui.add_space(8.0);
-                        ui.horizontal(|ui| {
+                        centered_row(ui, 34.0, |ui| {
                             ui.label(
                                 RichText::new(t_integrity_sched.as_str())
                                     .font(font_reg(TEXT_BODY))

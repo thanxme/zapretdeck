@@ -684,8 +684,17 @@ impl App {
         if native_engine {
             self.settings.dpi_connect_timeout = new_ct;
             self.settings.dpi_read_timeout = new_rt;
-            self.dpi_connect_timeout_edit = format!("{:.1}", new_ct);
-            self.dpi_read_timeout_edit = format!("{:.1}", new_rt);
+            let ru = self.settings.lang == "ru";
+            self.dpi_connect_timeout_edit = if ru {
+                format!("{:.1}", new_ct).replace('.', ",")
+            } else {
+                format!("{:.1}", new_ct)
+            };
+            self.dpi_read_timeout_edit = if ru {
+                format!("{:.1}", new_rt).replace('.', ",")
+            } else {
+                format!("{:.1}", new_rt)
+            };
         }
         self.settings.dpi_proxy = proxy_s;
         self.settings.dpi_concurrency = self.dpi_concurrency_edit.clamp(1, 100);
@@ -1707,7 +1716,7 @@ impl App {
             draw_card_title(ui, &p, &self.lv("Основные настройки", "Basic settings"));
             ui.add_enabled_ui(!running && !busy, |ui| {
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            centered_row(ui, 34.0, |ui| {
                 ui.label(
                     RichText::new(self.lv("Параллельных запросов", "Concurrent requests"))
                         .size(TEXT_BODY)
@@ -1729,7 +1738,7 @@ impl App {
             });
             if engine_is_native {
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
+                centered_row(ui, 34.0, |ui| {
                     ui.label(
                         RichText::new(self.lv("Таймаут подключения, s", "Connect timeout, s"))
                             .size(TEXT_BODY)
@@ -1752,7 +1761,7 @@ impl App {
                 "Прокси используется для TCP/TLS-проверок (домены, TCP 16–20 KB, SNI, Telegram). DNS-проверки (UDP/DoH/DoT) всегда идут напрямую. Официальный модуль получает прокси для всех своих проверок. Поддерживаются http://, https:// и socks5://.",
                 "The proxy is used for TCP/TLS checks (domains, TCP 16–20 KB, SNI, Telegram). DNS checks (UDP/DoH/DoT) always go directly. The official module receives the proxy for all of its checks. Supported schemes: http://, https:// and socks5://.",
             );
-            ui.horizontal(|ui| {
+            centered_row(ui, 34.0, |ui| {
                 ui.label(
                     RichText::new(self.lv("Прокси (SOCKS5 / HTTP)", "Proxy (SOCKS5 / HTTP)"))
                         .size(TEXT_BODY)
@@ -1887,10 +1896,8 @@ impl App {
         let mut dpi_log_limit = self.settings.dpi_log_display_lines.clamp(100, 4000);
         let mut dpi_log_legend_open = self.dpi_log_legend_open;
         draw_card(ui, &p, |ui| {
-            let t_title = self.lv("Журнал DPI-детектора", "DPI detector log");
             let b_expand = self.lv("Развернуть", "Expand");
             let b_collapse = self.lv("Свернуть", "Collapse");
-            draw_card_title(ui, &p, &t_title);
             let mut log_to_file = self.settings.dpi_log_to_file;
             let t_log_to_file = self.lv(
                 "Сохранять журнал DPI-детектора на диск",
@@ -1950,7 +1957,7 @@ impl App {
                 );
                 ui.add_space(8.0);
             }
-            ui.horizontal(|ui| {
+            centered_row(ui, 34.0, |ui| {
                 ui.label(
                     RichText::new(self.lv("Показывать строк", "Lines shown"))
                         .size(TEXT_BODY)
@@ -2370,7 +2377,7 @@ impl App {
                 }
             };
             ui.add_enabled_ui(reports_autoclean, |ui| {
-                ui.horizontal(|ui| {
+                centered_row(ui, 34.0, |ui| {
                     ui.label(
                         RichText::new(self.lv("Хранить отчётов", "Reports to keep"))
                             .size(TEXT_BODY)
@@ -3023,11 +3030,11 @@ impl App {
                         );
                     });
                     ui.add_space(6.0);
-                    let next_label = self.lv("Следующая проверка:", "Next check:");
+                    let next_label = self.lv("Следующая проверка", "Next check");
                     draw_kv(ui, &p, &next_label, &next_text, None, None, None);
                 }
                 draw_separator(ui, &p, 14.0, 14.0);
-                ui.horizontal(|ui| {
+                centered_row(ui, 34.0, |ui| {
                     ui.label(
                         RichText::new(self.lv("Хранить бэкапов", "Backups to keep"))
                             .size(TEXT_BODY)

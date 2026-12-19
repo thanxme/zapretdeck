@@ -2,7 +2,7 @@
 use super::*;
 use crate::core;
 use eframe::egui;
-use egui::{Color32, Rounding, Stroke};
+use egui::{Rounding, Stroke};
 
 impl App {
     /// Separate Telegram-proxy log card (shown in the Telegram-proxy tab).
@@ -152,26 +152,14 @@ impl App {
                 ui.set_height(LOG_VIEW_H);
                 let log_origin = ui.cursor().min;
                 let log_w = ui.available_width();
+                // Invisible wheel strip over the floating scrollbar: the wheel
+                // scrolls the log only there, otherwise it scrolls the page.
                 let zone_rect = egui::Rect::from_min_size(
                     egui::pos2(
                         log_origin.x + log_w - RESULTS_SCROLL_ZONE_W,
                         log_origin.y,
                     ),
                     egui::vec2(RESULTS_SCROLL_ZONE_W, LOG_VIEW_H),
-                );
-                ui.painter().rect_filled(
-                    zone_rect,
-                    Rounding::same(6.0),
-                    console_scroll_track(),
-                );
-                let zone_divider =
-                    Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 46);
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.top() + 5.0),
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.bottom() - 5.0),
-                    ],
-                    Stroke::new(1.0_f32, zone_divider),
                 );
                 let pointer_in_zone = ui.ctx().pointer_latest_pos().map_or(false, |pos| {
                     zone_rect.contains(pos) && ui.clip_rect().contains(pos)
@@ -210,7 +198,7 @@ impl App {
                 };
                 let log_scroll = ui
                     .scope(|ui| {
-                        style_scroll_rail(ui, &p);
+                        style_floating_scroll(ui, &p);
                         egui::ScrollArea::vertical()
                             .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                             .id_salt(scroll_id)
@@ -272,16 +260,12 @@ impl App {
                 if scrollable && !day_marks.is_empty() {
                     let content_rect = log_scroll.inner_rect;
                     let visible_track = egui::Rect::from_min_max(
-                        egui::pos2(content_rect.right(), content_rect.top()),
-                        egui::pos2(
-                            content_rect.right() + RESULTS_SCROLL_COL_W,
-                            content_rect.bottom(),
-                        ),
+                        egui::pos2(content_rect.right() - RESULTS_SCROLL_ZONE_W, content_rect.top()),
+                        egui::pos2(content_rect.right(), content_rect.bottom()),
                     )
                     .intersect(ui.clip_rect());
                     if visible_track.is_positive() {
-                        let x0 = content_rect.right() + RESULTS_SCROLL_PAD;
-                        let x1 = x0 + RESULTS_SCROLL_BAR_W;
+                        let (x0, x1) = floating_bar_x(content_rect.right());
                         let painter = ui.painter();
                         let mut hover_marks: Vec<(egui::Rect, &str)> = Vec::new();
                         for mark in &day_marks {
@@ -294,14 +278,11 @@ impl App {
                                     egui::pos2(x1, yy + 1.0),
                                 ),
                                 1.0,
-                                p.accent.gamma_multiply(0.8),
+                                p.accent.gamma_multiply(0.85),
                             );
                             let hit = egui::Rect::from_min_max(
-                                egui::pos2(content_rect.right() - 2.0, yy - 5.0),
-                                egui::pos2(
-                                    content_rect.right() + RESULTS_SCROLL_COL_W,
-                                    yy + 5.0,
-                                ),
+                                egui::pos2(content_rect.right() - 14.0, yy - 5.0),
+                                egui::pos2(content_rect.right(), yy + 5.0),
                             )
                             .intersect(ui.clip_rect());
                             hover_marks.push((hit, mark.1.as_str()));
@@ -455,9 +436,9 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_height(LOG_VIEW_H);
-                // Same dedicated scroll band as the test-results log in
-                // "Strategy finder": a wide tinted rail, with the scrollbar
-                // column on the right and text allowed into the left part.
+                // Same floating scrollbar as every other scroll area. The wheel
+                // scrolls the log only over the right-hand strip; elsewhere it
+                // scrolls the settings page.
                 let log_origin = ui.cursor().min;
                 let log_w = ui.available_width();
                 let zone_rect = egui::Rect::from_min_size(
@@ -467,25 +448,9 @@ impl App {
                     ),
                     egui::vec2(RESULTS_SCROLL_ZONE_W, LOG_VIEW_H),
                 );
-                ui.painter().rect_filled(
-                    zone_rect,
-                    Rounding::same(6.0),
-                    console_scroll_track(),
-                );
-                let zone_divider =
-                    Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 46);
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.top() + 5.0),
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.bottom() - 5.0),
-                    ],
-                    Stroke::new(1.0_f32, zone_divider),
-                );
                 let pointer_in_zone = ui.ctx().pointer_latest_pos().map_or(false, |pos| {
                     zone_rect.contains(pos) && ui.clip_rect().contains(pos)
                 });
-                // Like the test-results log: wheel over the band scrolls the
-                // log, wheel elsewhere scrolls the settings page.
                 let held_scroll = if pointer_in_zone {
                     None
                 } else {
@@ -524,7 +489,7 @@ impl App {
                 let start = entries.len().saturating_sub(1500);
                 let log_scroll = ui
                     .scope(|ui| {
-                        style_scroll_rail(ui, &p);
+                        style_floating_scroll(ui, &p);
                         egui::ScrollArea::vertical()
                             .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                             .id_salt(scroll_id)
@@ -592,16 +557,12 @@ impl App {
                 if scrollable && !day_marks.is_empty() {
                     let content_rect = log_scroll.inner_rect;
                     let visible_track = egui::Rect::from_min_max(
-                        egui::pos2(content_rect.right(), content_rect.top()),
-                        egui::pos2(
-                            content_rect.right() + RESULTS_SCROLL_COL_W,
-                            content_rect.bottom(),
-                        ),
+                        egui::pos2(content_rect.right() - RESULTS_SCROLL_ZONE_W, content_rect.top()),
+                        egui::pos2(content_rect.right(), content_rect.bottom()),
                     )
                     .intersect(ui.clip_rect());
                     if visible_track.is_positive() {
-                        let x0 = content_rect.right() + RESULTS_SCROLL_PAD;
-                        let x1 = x0 + RESULTS_SCROLL_BAR_W;
+                        let (x0, x1) = floating_bar_x(content_rect.right());
                         let painter = ui.painter();
                         let mut hover_marks: Vec<(egui::Rect, &str)> = Vec::new();
                         for mark in &day_marks {
@@ -614,14 +575,11 @@ impl App {
                                     egui::pos2(x1, yy + 1.0),
                                 ),
                                 1.0,
-                                p.accent.gamma_multiply(0.8),
+                                p.accent.gamma_multiply(0.85),
                             );
                             let hit = egui::Rect::from_min_max(
-                                egui::pos2(content_rect.right() - 2.0, yy - 5.0),
-                                egui::pos2(
-                                    content_rect.right() + RESULTS_SCROLL_COL_W,
-                                    yy + 5.0,
-                                ),
+                                egui::pos2(content_rect.right() - 14.0, yy - 5.0),
+                                egui::pos2(content_rect.right(), yy + 5.0),
                             )
                             .intersect(ui.clip_rect());
                             hover_marks.push((hit, mark.1.as_str()));

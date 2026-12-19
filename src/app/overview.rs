@@ -313,7 +313,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let row_left = ui.cursor().min.x;
                     ui.add_space(label_w);
-                    let resp = egui::ComboBox::from_id_salt("fake_discord")
+                    let resp = egui::ComboBox::from_id_salt("fake_discord").app_style(&p)
                         .width(combo_w)
                         .height(340.0)
                         .selected_text(
@@ -355,7 +355,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let row_left = ui.cursor().min.x;
                     ui.add_space(label_w);
-                    let resp = egui::ComboBox::from_id_salt("fake_game")
+                    let resp = egui::ComboBox::from_id_salt("fake_game").app_style(&p)
                         .width(combo_w)
                         .height(340.0)
                         .selected_text(

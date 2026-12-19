@@ -266,7 +266,11 @@ impl eframe::App for App {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(bg))
-            .show(ctx, |ui| match tab {
+            .show(ctx, |ui| {
+                // One scrollbar style for every tab, including Strategies and
+                // Strategy finder which render outside the shared page scroll.
+                style_floating_scroll(ui, &palette);
+                match tab {
                 Tab::Overview
                 | Tab::Lists
                 | Tab::ZapretSettings
@@ -310,7 +314,6 @@ impl eframe::App for App {
                     // The scroll bar lives at the very edge of the window; the
                     // page margin sits inside the scroll area so all tabs share
                     // the same bar position.
-                    style_floating_scroll(ui, &palette);
                     let mut page_area = egui::ScrollArea::vertical()
                     .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                         .id_salt(("page_scroll", tab as u8))
@@ -384,6 +387,7 @@ impl eframe::App for App {
                 }
                 Tab::Finder => {
                     self.finder_panel(ui);
+                }
                 }
             });
 

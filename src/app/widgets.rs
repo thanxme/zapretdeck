@@ -386,14 +386,22 @@ pub(super) fn draw_radio(ui: &mut egui::Ui, p: &Palette, selected: bool, label: 
 
 // ===================== Scrollbars, tooltips and log formatting =====================
 
-/// Subtle floating scrollbar used by pages, navigation, help and dialogs.
-/// Keeps scrollbars consistent across the app instead of falling back to the
-/// heavy default overlay bar.
+/// The single scrollbar style shared by every scroll area in the app: pages,
+/// sidebar, dialogs, help, strategies, the finder, logs and the list editor.
+/// A slim 7 px floating rounded handle visible on any surface.
 pub(super) fn style_floating_scroll(ui: &mut egui::Ui, p: &Palette) {
+    let handle = |alpha: u8| {
+        Color32::from_rgba_unmultiplied(
+            p.text_secondary.r(),
+            p.text_secondary.g(),
+            p.text_secondary.b(),
+            alpha,
+        )
+    };
     let vis = ui.visuals_mut();
-    vis.widgets.inactive.bg_fill = p.border;
-    vis.widgets.hovered.bg_fill = p.text_secondary;
-    vis.widgets.active.bg_fill = p.accent_solid;
+    vis.widgets.inactive.bg_fill = handle(96);
+    vis.widgets.hovered.bg_fill = handle(176);
+    vis.widgets.active.bg_fill = p.accent;
     vis.widgets.inactive.rounding = Rounding::same(4.0);
     vis.widgets.hovered.rounding = Rounding::same(4.0);
     vis.widgets.active.rounding = Rounding::same(4.0);
@@ -409,43 +417,17 @@ pub(super) fn style_floating_scroll(ui: &mut egui::Ui, p: &Palette) {
     scroll.dormant_background_opacity = 0.0;
     scroll.active_background_opacity = 0.0;
     scroll.interact_background_opacity = 0.0;
-    scroll.dormant_handle_opacity = 0.75;
-    scroll.active_handle_opacity = 1.0;
-    scroll.interact_handle_opacity = 1.0;
-}
-
-/// Styles the next ScrollArea as a wider solid scrollbar that fits into the
-/// log's narrow right-hand column: 10 px bar with 3 px padding on both sides.
-pub(super) fn style_scroll_rail(ui: &mut egui::Ui, p: &Palette) {
-    let vis = ui.visuals_mut();
-    vis.extreme_bg_color = Color32::TRANSPARENT;
-    vis.widgets.inactive.bg_fill =
-        Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 150);
-    vis.widgets.hovered.bg_fill = Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 225);
-    vis.widgets.active.bg_fill = p.accent_hover;
-    vis.widgets.inactive.rounding = Rounding::same(5.0);
-    vis.widgets.hovered.rounding = Rounding::same(5.0);
-    vis.widgets.active.rounding = Rounding::same(5.0);
-    let scroll = &mut ui.style_mut().spacing.scroll;
-    scroll.floating = false;
-    scroll.foreground_color = false;
-    scroll.bar_width = RESULTS_SCROLL_BAR_W;
-    scroll.bar_inner_margin = RESULTS_SCROLL_PAD;
-    scroll.bar_outer_margin = RESULTS_SCROLL_PAD;
-    scroll.handle_min_length = 24.0;
-    scroll.floating_allocated_width = 0.0;
-    scroll.floating_width = RESULTS_SCROLL_BAR_W;
-    scroll.dormant_background_opacity = 0.0;
-    scroll.active_background_opacity = 0.0;
-    scroll.interact_background_opacity = 0.0;
     scroll.dormant_handle_opacity = 1.0;
     scroll.active_handle_opacity = 1.0;
     scroll.interact_handle_opacity = 1.0;
 }
 
-/// Background of the console log's right-hand scroll rail.
-pub(super) fn console_scroll_track() -> Color32 {
-    Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 12)
+/// Rectangle of the floating scrollbar handle column at `right`.
+pub(super) fn floating_bar_x(right: f32) -> (f32, f32) {
+    (
+        right - RESULTS_SCROLL_PAD - RESULTS_SCROLL_BAR_W,
+        right - RESULTS_SCROLL_PAD,
+    )
 }
 
 /// `YYYY-MM-DD` -> `DD.MM.YYYY` for log day-mark tooltips.
@@ -1139,6 +1121,60 @@ pub(super) fn centered_row<R>(
     .inner
 }
 
+/// Label + control pair for a horizontal row. The label is painted after the
+/// control, centered against the control's real rect. This matters for
+/// `ComboBox`: egui wraps it in its own horizontal layout, so a plain label
+/// beside it sits noticeably above the box centre.
+pub(super) fn combo_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    font: egui::FontId,
+    color: Color32,
+    gap: f32,
+    add: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    let gal = ui
+        .fonts(|f| f.layout_no_wrap(label.to_owned(), font, color));
+    let left = ui.cursor().min.x;
+    ui.add_space(gal.size().x + gap);
+    let resp = add(ui);
+    let cy = resp.rect.center().y;
+    ui.painter()
+        .galley(egui::pos2(left, cy - gal.size().y * 0.5), gal, color);
+    resp
+}
+
+/// Gives every `ComboBox` the app's chevron icon instead of egui's solid
+/// triangle, so dropdowns match the rest of the Segoe MDL2 iconography.
+pub(super) trait ComboStyleExt {
+    fn app_style(self, p: &Palette) -> Self;
+}
+
+impl ComboStyleExt for egui::ComboBox {
+    fn app_style(self, p: &Palette) -> Self {
+        let p = *p;
+        self.icon(move |ui, rect, visuals, is_open, above| {
+            let glyph = match above {
+                egui::AboveOrBelow::Above => "\u{E70E}", // ChevronUp
+                egui::AboveOrBelow::Below => "\u{E70D}", // ChevronDown
+            };
+            let hovered = visuals.bg_stroke.color == p.accent;
+            let color = if is_open || hovered {
+                p.accent
+            } else {
+                p.text_secondary
+            };
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                glyph,
+                font_icon(10.5),
+                color,
+            );
+        })
+    }
+}
+
 /// Multiline themed text box used by the tg-ws-proxy settings form.
 pub(super) fn draw_text_area(
     ui: &mut egui::Ui,
@@ -1148,18 +1184,22 @@ pub(super) fn draw_text_area(
     rows: usize,
     hint: &str,
 ) -> egui::Response {
+    // The frame adds 8 px padding on each side, so the inner content must be
+    // 16 px narrower than the requested outer width; otherwise the block grows
+    // past the page/card column.
+    let inner_w = (width - 16.0).max(40.0);
     egui::Frame::none()
         .fill(p.surface)
         .stroke(Stroke::new(1.0_f32, p.border))
         .rounding(Rounding::same(6.0))
         .inner_margin(Margin::symmetric(8.0, 6.0))
         .show(ui, |ui| {
-            ui.set_width(width);
+            ui.set_width(inner_w);
             ui.add(
                 egui::TextEdit::multiline(value)
                     .frame(false)
                     .hint_text(hint)
-                    .desired_width(width)
+                    .desired_width(inner_w)
                     .desired_rows(rows)
                     .font(font_reg(TEXT_BODY)),
             )
@@ -1178,14 +1218,14 @@ pub(super) fn draw_list_editor(
     expanded: bool,
     drag_scroll: bool,
 ) -> egui::Response {
-    let width = ui.available_width();
     let frame_resp = egui::Frame::none()
         .fill(p.surface_alt)
         .stroke(Stroke::new(1.0_f32, p.border))
         .rounding(Rounding::same(6.0))
         .inner_margin(Margin::same(8.0))
         .show(ui, |ui| {
-            ui.set_width(width);
+            // `ui.available_width()` here already excludes the frame's 16 px
+            // horizontal padding, so the editor stays inside the card column.
             if expanded {
                 // Expanded: no inner scroll. TextEdit grows with the actual
                 // wrapped text height (minimum about the collapsed height),
@@ -1202,44 +1242,28 @@ pub(super) fn draw_list_editor(
                         .font(font_mono(TEXT_MONO)),
                 )
             } else {
-                // Collapsed: fixed-height viewport with the same right-hand
-                // scroll band used by the log cards.
+                // Collapsed: fixed-height viewport with the app-wide floating
+                // scrollbar. The wheel scrolls the field only while the pointer
+                // is over the right-hand strip; elsewhere it scrolls the page.
                 let inner_w = ui.available_width();
                 let origin = ui.cursor().min;
                 let zone_rect = egui::Rect::from_min_size(
                     egui::pos2(origin.x + inner_w - RESULTS_SCROLL_ZONE_W, origin.y),
                     egui::vec2(RESULTS_SCROLL_ZONE_W, LIST_VIEW_H),
                 );
-                ui.painter().rect_filled(
-                    zone_rect,
-                    Rounding::same(6.0),
-                    console_scroll_track(),
-                );
-                let zone_divider =
-                    Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 46);
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.top() + 5.0),
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.bottom() - 5.0),
-                    ],
-                    Stroke::new(1.0_f32, zone_divider),
-                );
                 let pointer_in_zone = ui.ctx().pointer_latest_pos().map_or(false, |pos| {
                     zone_rect.contains(pos) && ui.clip_rect().contains(pos)
                 });
-                // Like the logs: the wheel scrolls the field only while the
-                // pointer is over the right-hand band; elsewhere it scrolls
-                // the page.
                 let held_scroll = if pointer_in_zone {
                     None
                 } else {
                     Some(ui.ctx().input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta)))
                 };
                 let base_style = ui.style().clone();
-                let text_w = (inner_w - RESULTS_SCROLL_ZONE_W).max(80.0);
+                let text_w = (inner_w - RESULTS_SCROLL_COL_W).max(80.0);
                 let resp = ui
                     .scope(|ui| {
-                        style_scroll_rail(ui, p);
+                        style_floating_scroll(ui, p);
                         egui::ScrollArea::vertical()
                             .drag_to_scroll(drag_scroll)
                             .id_salt(("list_editor_scroll", id_key))
@@ -1458,4 +1482,5 @@ pub(super) fn list_issue_text(ru: bool, kind: lists::ListKind, issue: &lists::Is
         }
     }
 }
+
 

@@ -409,6 +409,8 @@ pub(super) fn dpi_results_panel(
                 const VIEW_H: f32 = 420.0;
                 let log_origin = ui.cursor().min;
                 let log_w = ui.available_width();
+                // Invisible wheel strip over the floating scrollbar: the wheel
+                // scrolls this panel only there; outside it scrolls the page.
                 let zone_rect = egui::Rect::from_min_size(
                     egui::pos2(
                         log_origin.x + log_w - RESULTS_SCROLL_ZONE_W,
@@ -416,25 +418,9 @@ pub(super) fn dpi_results_panel(
                     ),
                     egui::vec2(RESULTS_SCROLL_ZONE_W, VIEW_H),
                 );
-                ui.painter().rect_filled(
-                    zone_rect,
-                    Rounding::same(6.0),
-                    console_scroll_track(),
-                );
-                let zone_divider = Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 46);
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.top() + 5.0),
-                        egui::pos2(zone_rect.left() + 0.5, zone_rect.bottom() - 5.0),
-                    ],
-                    Stroke::new(1.0_f32, zone_divider),
-                );
                 let pointer_in_zone = ui.ctx().pointer_latest_pos().map_or(false, |pos| {
                     zone_rect.contains(pos) && ui.clip_rect().contains(pos)
                 });
-                // Like the Settings log and Strategy finder results: the wheel
-                // scrolls this panel only while the pointer is over the right
-                // scroll band; outside it scrolls the page.
                 let held_scroll = if pointer_in_zone {
                     None
                 } else {
@@ -443,7 +429,7 @@ pub(super) fn dpi_results_panel(
                 let base_style = ui.style().clone();
                 let content_w = (log_w - RESULTS_SCROLL_COL_W).max(80.0);
                 ui.scope(|ui| {
-                    style_scroll_rail(ui, p);
+                    style_floating_scroll(ui, p);
                     egui::ScrollArea::vertical()
                         .drag_to_scroll(drag)
                         .id_salt("dpi_results_panel_scroll")

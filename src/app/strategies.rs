@@ -117,6 +117,7 @@ impl App {
         let scroll_to_selected = self.scroll_strategy_to_selected;
 
         let list_h = (ui.available_height() - 62.0).max(120.0);
+        style_floating_scroll(ui, &p);
         egui::ScrollArea::vertical()
         .drag_to_scroll(self.settings.drag_scroll_by_mouse)
             .id_salt("strategies_list")

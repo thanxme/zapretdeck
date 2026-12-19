@@ -172,12 +172,27 @@ pub(super) fn apply_theme(ctx: &egui::Context, theme: &str) {
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        s.spacing.button_padding = egui::vec2(14.0, 8.0);
+        // ComboBox is the only native egui widget here: 7.5 px vertical padding
+        // makes it the same height as draw_input / draw_button (36 px).
+        s.spacing.button_padding = egui::vec2(14.0, 7.5);
         s.spacing.window_margin = Margin::same(0.0);
         s.spacing.menu_margin = Margin::same(4.0);
-        s.spacing.scroll.bar_width = 8.0;
-        s.spacing.scroll.floating = false;
+        // Defaults for every ScrollArea; the app's floating-scrollbar helper
+        // overrides colours locally.
+        s.spacing.scroll.floating = true;
+        s.spacing.scroll.foreground_color = false;
+        s.spacing.scroll.bar_width = 7.0;
+        s.spacing.scroll.floating_width = 7.0;
+        s.spacing.scroll.floating_allocated_width = 0.0;
         s.spacing.scroll.bar_inner_margin = 2.0;
+        s.spacing.scroll.bar_outer_margin = 2.0;
+        s.spacing.scroll.handle_min_length = 28.0;
+        s.spacing.scroll.dormant_background_opacity = 0.0;
+        s.spacing.scroll.active_background_opacity = 0.0;
+        s.spacing.scroll.interact_background_opacity = 0.0;
+        s.spacing.scroll.dormant_handle_opacity = 1.0;
+        s.spacing.scroll.active_handle_opacity = 1.0;
+        s.spacing.scroll.interact_handle_opacity = 1.0;
         s.text_styles
             .insert(egui::TextStyle::Body, FontId::new(TEXT_BODY, FontFamily::Proportional));
         s.text_styles

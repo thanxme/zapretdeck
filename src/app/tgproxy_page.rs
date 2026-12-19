@@ -2251,7 +2251,7 @@ impl App {
                 }
             });
             ui.add_space(8.0);
-            egui::ComboBox::from_id_salt("tgproxy_update_mode")
+            egui::ComboBox::from_id_salt("tgproxy_update_mode").app_style(&p)
                 .width(260.0)
                 .selected_text(match tg_update_mode.as_str() {
                     "auto" => tg_mode_auto.clone(),
@@ -2273,7 +2273,7 @@ impl App {
                         .color(p.text),
                 );
                 ui.add_space(8.0);
-                egui::ComboBox::from_id_salt("tgproxy_update_schedule")
+                egui::ComboBox::from_id_salt("tgproxy_update_schedule").app_style(&p)
                     .width(220.0)
                     .selected_text(match tg_update_hours {
                         1 => tg_every_hour.clone(),
@@ -2301,21 +2301,29 @@ impl App {
                 draw_kv(ui, &p, &l_next_tg, &tg_next_text, None, None, None);
             }
             draw_separator(ui, &p, 14.0, 14.0);
-            centered_row(ui, 34.0, |ui| {
-                ui.label(
-                    RichText::new(t_tg_keep.as_str())
-                        .font(font_reg(TEXT_BODY))
-                        .color(p.text_secondary),
+            ui.horizontal(|ui| {
+                combo_row(
+                    ui,
+                    &t_tg_keep,
+                    font_reg(TEXT_BODY),
+                    p.text_secondary,
+                    10.0,
+                    |ui| {
+                        egui::ComboBox::from_id_salt("tgproxy_keep_backups").app_style(&p)
+                            .width(70.0)
+                            .selected_text(tg_keep_backups.to_string())
+                            .show_ui(ui, |ui| {
+                                for n in [3u32, 5, 10] {
+                                    ui.selectable_value(
+                                        &mut tg_keep_backups,
+                                        n,
+                                        n.to_string(),
+                                    );
+                                }
+                            })
+                            .response
+                    },
                 );
-                ui.add_space(10.0);
-                egui::ComboBox::from_id_salt("tgproxy_keep_backups")
-                    .width(70.0)
-                    .selected_text(tg_keep_backups.to_string())
-                    .show_ui(ui, |ui| {
-                        for n in [3u32, 5, 10] {
-                            ui.selectable_value(&mut tg_keep_backups, n, n.to_string());
-                        }
-                    });
             });
             ui.add_space(6.0);
             draw_muted(ui, &p, &tg_backup_note);

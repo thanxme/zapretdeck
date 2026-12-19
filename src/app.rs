@@ -148,20 +148,20 @@ enum ResultsScan {
     Ok,
 }
 
-// Test-results log geometry. The scroll zone is a wide right-hand band: long
-// log lines may wrap into its left part, while the narrow right column holds
-// the scrollbar and test-run marks. The wheel scrolls the log only while the
-// pointer is inside the band.
+// Test-results log geometry. Logs and the list editor use the same floating
+// scrollbar as every other scroll area; the invisible wheel zone is the narrow
+// strip at the right edge. The wheel scrolls the block only while the pointer
+// is inside that strip.
 const RESULTS_LOG_HEIGHT: f32 = 260.0;
 /// Collapsed height of a user-list editor, matching the results-log panel.
 const LIST_VIEW_H: f32 = 260.0;
 /// Progress bar appears only after this delay to avoid flicker on quick actions.
 const PROGRESS_DELAY: Duration = Duration::from_millis(450);
-const RESULTS_SCROLL_ZONE_W: f32 = 44.0;
-const RESULTS_SCROLL_BAR_W: f32 = 10.0;
-const RESULTS_SCROLL_PAD: f32 = 3.0;
-// Rightmost column of the band reserved for the scrollbar and marks.
-const RESULTS_SCROLL_COL_W: f32 = RESULTS_SCROLL_BAR_W + RESULTS_SCROLL_PAD * 2.0;
+const RESULTS_SCROLL_ZONE_W: f32 = 24.0;
+const RESULTS_SCROLL_BAR_W: f32 = 7.0;
+const RESULTS_SCROLL_PAD: f32 = 2.0;
+// Right edge strip kept clear so text never runs under the floating bar.
+const RESULTS_SCROLL_COL_W: f32 = 12.0;
 
 /// One test-run mark on a scroll bar, with the tooltip shown on hover.
 struct FinderMark {

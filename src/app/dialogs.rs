@@ -130,6 +130,7 @@ impl App {
                 if self.notices.is_empty() {
                     draw_muted(ui, &p, &empty);
                 } else {
+                    style_floating_scroll(ui, &p);
                     egui::ScrollArea::vertical()
                     .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                         .id_salt("notif_scroll")
@@ -372,6 +373,7 @@ impl App {
                         .labelled_by(lbl.id);
                         ui.add_space(8.0);
                         let toc_h = (body_h - 54.0).max(100.0);
+                        style_floating_scroll(ui, &p);
                         egui::ScrollArea::vertical()
                             .drag_to_scroll(drag_scroll)
                             .id_salt("help_toc_scroll")
@@ -450,7 +452,7 @@ impl App {
             if visible.is_empty() {
                 draw_muted(ui, p, no_results);
             } else {
-                egui::ComboBox::from_id_salt("help_topic_select")
+                egui::ComboBox::from_id_salt("help_topic_select").app_style(&p)
                     .width((full_w - 4.0).max(140.0))
                     .selected_text(help::title(&topics[selected], ru))
                     .show_ui(ui, |ui| {
@@ -826,6 +828,7 @@ impl App {
                             .color(p.text_secondary),
                     );
                     ui.add_space(8.0);
+                    style_floating_scroll(ui, &p);
                     egui::ScrollArea::vertical()
                         .drag_to_scroll(drag_scroll)
                         .id_salt((
@@ -1111,6 +1114,7 @@ impl App {
                         if !backups.is_empty() {
                             ui.add_space(14.0);
                             let max_h = (screen.height() * 0.5).clamp(140.0, 360.0);
+                            style_floating_scroll(ui, &p);
                             egui::ScrollArea::vertical()
                             .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                                 .id_salt("backups_scroll")

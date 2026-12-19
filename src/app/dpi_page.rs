@@ -1476,7 +1476,7 @@ impl App {
                         let combo_w = (ui.available_width() - 4.0).clamp(220.0, 540.0);
                         let search_hint = self
                             .lv("Поиск по дате или движку", "Search by date or engine");
-                        egui::ComboBox::from_id_salt("dpi_history_combo")
+                        egui::ComboBox::from_id_salt("dpi_history_combo").app_style(&p)
                             .width(combo_w)
                             .height(280.0)
                             .selected_text(selected_label.clone())
@@ -1716,25 +1716,30 @@ impl App {
             draw_card_title(ui, &p, &self.lv("Основные настройки", "Basic settings"));
             ui.add_enabled_ui(!running && !busy, |ui| {
             ui.add_space(8.0);
-            centered_row(ui, 34.0, |ui| {
-                ui.label(
-                    RichText::new(self.lv("Параллельных запросов", "Concurrent requests"))
-                        .size(TEXT_BODY)
-                        .color(p.text_secondary),
+            let concurrency_label = self.lv("Параллельных запросов", "Concurrent requests");
+            ui.horizontal(|ui| {
+                combo_row(
+                    ui,
+                    &concurrency_label,
+                    font_reg(TEXT_BODY),
+                    p.text_secondary,
+                    10.0,
+                    |ui| {
+                        egui::ComboBox::from_id_salt("dpi_concurrency").app_style(&p)
+                            .width(90.0)
+                            .selected_text(self.dpi_concurrency_edit.to_string())
+                            .show_ui(ui, |ui| {
+                                for preset in [1u32, 5, 20, 50, 100] {
+                                    ui.selectable_value(
+                                        &mut self.dpi_concurrency_edit,
+                                        preset,
+                                        preset.to_string(),
+                                    );
+                                }
+                            })
+                            .response
+                    },
                 );
-                ui.add_space(8.0);
-                egui::ComboBox::from_id_salt("dpi_concurrency")
-                    .width(90.0)
-                    .selected_text(self.dpi_concurrency_edit.to_string())
-                    .show_ui(ui, |ui| {
-                        for preset in [1u32, 5, 20, 50, 100] {
-                            ui.selectable_value(
-                                &mut self.dpi_concurrency_edit,
-                                preset,
-                                preset.to_string(),
-                            );
-                        }
-                    });
             });
             if engine_is_native {
                 ui.add_space(8.0);
@@ -1957,25 +1962,30 @@ impl App {
                 );
                 ui.add_space(8.0);
             }
-            centered_row(ui, 34.0, |ui| {
-                ui.label(
-                    RichText::new(self.lv("Показывать строк", "Lines shown"))
-                        .size(TEXT_BODY)
-                        .color(p.text_secondary),
+            let lines_label = self.lv("Показывать строк", "Lines shown");
+            ui.horizontal(|ui| {
+                combo_row(
+                    ui,
+                    &lines_label,
+                    font_reg(TEXT_BODY),
+                    p.text_secondary,
+                    10.0,
+                    |ui| {
+                        egui::ComboBox::from_id_salt("dpi_log_display_lines").app_style(&p)
+                            .width(120.0)
+                            .selected_text(dpi_log_limit.to_string())
+                            .show_ui(ui, |ui| {
+                                for preset in [500u32, 1500, 4000] {
+                                    ui.selectable_value(
+                                        &mut dpi_log_limit,
+                                        preset,
+                                        preset.to_string(),
+                                    );
+                                }
+                            })
+                            .response
+                    },
                 );
-                ui.add_space(8.0);
-                egui::ComboBox::from_id_salt("dpi_log_display_lines")
-                    .width(120.0)
-                    .selected_text(dpi_log_limit.to_string())
-                    .show_ui(ui, |ui| {
-                        for preset in [500u32, 1500, 4000] {
-                            ui.selectable_value(
-                                &mut dpi_log_limit,
-                                preset,
-                                preset.to_string(),
-                            );
-                        }
-                    });
             });
             ui.add_space(8.0);
             let has_logs = !self.dpi_log.is_empty()
@@ -2119,20 +2129,6 @@ impl App {
                         ),
                         egui::vec2(RESULTS_SCROLL_ZONE_W, LOG_VIEW_H),
                     );
-                    ui.painter().rect_filled(
-                        zone_rect,
-                        Rounding::same(6.0),
-                        console_scroll_track(),
-                    );
-                    let zone_divider =
-                        Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 46);
-                    ui.painter().line_segment(
-                        [
-                            egui::pos2(zone_rect.left() + 0.5, zone_rect.top() + 5.0),
-                            egui::pos2(zone_rect.left() + 0.5, zone_rect.bottom() - 5.0),
-                        ],
-                        Stroke::new(1.0_f32, zone_divider),
-                    );
                     let pointer_in_zone =
                         ui.ctx().pointer_latest_pos().map_or(false, |pos| {
                             zone_rect.contains(pos) && ui.clip_rect().contains(pos)
@@ -2177,7 +2173,7 @@ impl App {
                     };
                     let log_scroll = ui
                         .scope(|ui| {
-                            style_scroll_rail(ui, &p);
+                            style_floating_scroll(ui, &p);
                             egui::ScrollArea::vertical()
                                 .drag_to_scroll(drag)
                                 .id_salt(scroll_id)
@@ -2252,16 +2248,12 @@ impl App {
                     if scrollable && !day_marks.is_empty() {
                         let content_rect = log_scroll.inner_rect;
                         let visible_track = egui::Rect::from_min_max(
-                            egui::pos2(content_rect.right(), content_rect.top()),
-                            egui::pos2(
-                                content_rect.right() + RESULTS_SCROLL_COL_W,
-                                content_rect.bottom(),
-                            ),
+                            egui::pos2(content_rect.right() - RESULTS_SCROLL_ZONE_W, content_rect.top()),
+                            egui::pos2(content_rect.right(), content_rect.bottom()),
                         )
                         .intersect(ui.clip_rect());
                         if visible_track.is_positive() {
-                            let x0 = content_rect.right() + RESULTS_SCROLL_PAD;
-                            let x1 = x0 + RESULTS_SCROLL_BAR_W;
+                            let (x0, x1) = floating_bar_x(content_rect.right());
                             let painter = ui.painter();
                             let mut hover_marks: Vec<(egui::Rect, &str)> = Vec::new();
                             for mark in &day_marks {
@@ -2274,14 +2266,11 @@ impl App {
                                         egui::pos2(x1, yy + 1.0),
                                     ),
                                     1.0,
-                                    p.accent.gamma_multiply(0.8),
+                                    p.accent.gamma_multiply(0.85),
                                 );
                                 let hit = egui::Rect::from_min_max(
-                                    egui::pos2(content_rect.right() - 2.0, yy - 5.0),
-                                    egui::pos2(
-                                        content_rect.right() + RESULTS_SCROLL_COL_W,
-                                        yy + 5.0,
-                                    ),
+                                    egui::pos2(content_rect.right() - 14.0, yy - 5.0),
+                                    egui::pos2(content_rect.right(), yy + 5.0),
                                 )
                                 .intersect(ui.clip_rect());
                                 hover_marks.push((hit, mark.1.as_str()));
@@ -2377,44 +2366,56 @@ impl App {
                 }
             };
             ui.add_enabled_ui(reports_autoclean, |ui| {
-                centered_row(ui, 34.0, |ui| {
-                    ui.label(
-                        RichText::new(self.lv("Хранить отчётов", "Reports to keep"))
-                            .size(TEXT_BODY)
-                            .color(p.text_secondary),
+                let keep_count_lbl = self.lv("Хранить отчётов", "Reports to keep");
+                let keep_days_lbl = self.lv("Удалять старше", "Delete older than");
+                ui.horizontal(|ui| {
+                    combo_row(
+                        ui,
+                        &keep_count_lbl,
+                        font_reg(TEXT_BODY),
+                        p.text_secondary,
+                        10.0,
+                        |ui| {
+                            egui::ComboBox::from_id_salt("dpi_reports_keep_count")
+                                .app_style(&p)
+                                .width(150.0)
+                                .selected_text(keep_count_label(reports_keep_count))
+                                .show_ui(ui, |ui| {
+                                    for preset in [5u32, 10, 20, 50, 0] {
+                                        ui.selectable_value(
+                                            &mut reports_keep_count,
+                                            preset,
+                                            keep_count_label(preset),
+                                        );
+                                    }
+                                })
+                                .response
+                        },
                     );
-                    ui.add_space(8.0);
-                    egui::ComboBox::from_id_salt("dpi_reports_keep_count")
-                        .width(150.0)
-                        .selected_text(keep_count_label(reports_keep_count))
-                        .show_ui(ui, |ui| {
-                            for preset in [5u32, 10, 20, 50, 0] {
-                                ui.selectable_value(
-                                    &mut reports_keep_count,
-                                    preset,
-                                    keep_count_label(preset),
-                                );
-                            }
-                        });
                     ui.add_space(16.0);
-                    ui.label(
-                        RichText::new(self.lv("Удалять старше", "Delete older than"))
-                            .size(TEXT_BODY)
-                            .color(p.text_secondary),
+                    combo_row(
+                        ui,
+                        &keep_days_lbl,
+                        font_reg(TEXT_BODY),
+                        p.text_secondary,
+                        10.0,
+                        |ui| {
+                            egui::ComboBox::from_id_salt("dpi_reports_keep_days")
+                                .app_style(&p)
+                                .width(130.0)
+                                .selected_text(keep_days_label(reports_keep_days))
+                                .show_ui(ui, |ui| {
+                                    for preset in [7u32, 14, 30, 90, 0] {
+                                        ui.selectable_value(
+                                            &mut reports_keep_days,
+                                            preset,
+                                            keep_days_label(preset),
+                                        );
+                                    }
+                                })
+                                .response
+                        },
                     );
-                    ui.add_space(8.0);
-                    egui::ComboBox::from_id_salt("dpi_reports_keep_days")
-                        .width(130.0)
-                        .selected_text(keep_days_label(reports_keep_days))
-                        .show_ui(ui, |ui| {
-                            for preset in [7u32, 14, 30, 90, 0] {
-                                ui.selectable_value(
-                                    &mut reports_keep_days,
-                                    preset,
-                                    keep_days_label(preset),
-                                );
-                            }
-                        });
                 });
             });
             ui.add_space(6.0);
@@ -2972,7 +2973,7 @@ impl App {
                         .color(p.text),
                 );
                 ui.add_space(8.0);
-                egui::ComboBox::from_id_salt("dpi_update_mode")
+                egui::ComboBox::from_id_salt("dpi_update_mode").app_style(&p)
                     .width(260.0)
                     .selected_text(match dpi_update_mode.as_str() {
                         "auto" => mode_auto.clone(),
@@ -2997,7 +2998,7 @@ impl App {
                         .color(p.text),
                     );
                     ui.add_space(8.0);
-                    egui::ComboBox::from_id_salt("dpi_update_schedule")
+                    egui::ComboBox::from_id_salt("dpi_update_schedule").app_style(&p)
                         .width(220.0)
                         .selected_text(match dpi_update_hours {
                             1 => every_hour.clone(),
@@ -3034,21 +3035,30 @@ impl App {
                     draw_kv(ui, &p, &next_label, &next_text, None, None, None);
                 }
                 draw_separator(ui, &p, 14.0, 14.0);
-                centered_row(ui, 34.0, |ui| {
-                    ui.label(
-                        RichText::new(self.lv("Хранить бэкапов", "Backups to keep"))
-                            .size(TEXT_BODY)
-                            .color(p.text_secondary),
+                let keep_backups_lbl = self.lv("Хранить бэкапов", "Backups to keep");
+                ui.horizontal(|ui| {
+                    combo_row(
+                        ui,
+                        &keep_backups_lbl,
+                        font_reg(TEXT_BODY),
+                        p.text_secondary,
+                        10.0,
+                        |ui| {
+                            egui::ComboBox::from_id_salt("dpi_keep_backups").app_style(&p)
+                                .width(70.0)
+                                .selected_text(dpi_keep_backups.to_string())
+                                .show_ui(ui, |ui| {
+                                    for n in [3u32, 5, 10] {
+                                        ui.selectable_value(
+                                            &mut dpi_keep_backups,
+                                            n,
+                                            n.to_string(),
+                                        );
+                                    }
+                                })
+                                .response
+                        },
                     );
-                    ui.add_space(10.0);
-                    egui::ComboBox::from_id_salt("dpi_keep_backups")
-                        .width(70.0)
-                        .selected_text(dpi_keep_backups.to_string())
-                        .show_ui(ui, |ui| {
-                            for n in [3u32, 5, 10] {
-                                ui.selectable_value(&mut dpi_keep_backups, n, n.to_string());
-                            }
-                        });
                 });
                 ui.add_space(6.0);
                 draw_muted(

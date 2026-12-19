@@ -400,27 +400,30 @@ impl App {
                     ui.add_space(6.0);
                     draw_muted(ui, &p, &drag_scroll_note);
                     draw_separator(ui, &p, 14.0, 14.0);
-                    centered_row(ui, 34.0, |ui| {
-                        ui.label(
-                            RichText::new(
-                                self.lv("Масштаб интерфейса", "Interface scale"),
-                            )
-                            .font(font_semi(TEXT_CARD))
-                            .color(p.text),
+                    let scale_lbl = self.lv("Масштаб интерфейса", "Interface scale");
+                    ui.horizontal(|ui| {
+                        combo_row(
+                            ui,
+                            &scale_lbl,
+                            font_semi(TEXT_CARD),
+                            p.text,
+                            12.0,
+                            |ui| {
+                                egui::ComboBox::from_id_salt("ui_scale").app_style(&p)
+                                    .width(90.0)
+                                    .selected_text(format!("{ui_scale}%"))
+                                    .show_ui(ui, |ui| {
+                                        for preset in [100u32, 125, 150] {
+                                            ui.selectable_value(
+                                                &mut ui_scale,
+                                                preset,
+                                                format!("{preset}%"),
+                                            );
+                                        }
+                                    })
+                                    .response
+                            },
                         );
-                        ui.add_space(12.0);
-                        egui::ComboBox::from_id_salt("ui_scale")
-                            .width(90.0)
-                            .selected_text(format!("{ui_scale}%"))
-                            .show_ui(ui, |ui| {
-                                for preset in [100u32, 125, 150] {
-                                    ui.selectable_value(
-                                        &mut ui_scale,
-                                        preset,
-                                        format!("{preset}%"),
-                                    );
-                                }
-                            });
                     });
                     draw_separator(ui, &p, 14.0, 14.0);
                     centered_row(ui, 28.0, |ui| {
@@ -688,7 +691,7 @@ impl App {
                             .color(p.text),
                     );
                     ui.add_space(10.0);
-                    egui::ComboBox::from_id_salt("manager_update_mode")
+                    egui::ComboBox::from_id_salt("manager_update_mode").app_style(&p)
                         .width(260.0)
                         .selected_text(match mgr_update_mode.as_str() {
                             "auto" => mode_auto.clone(),
@@ -717,7 +720,7 @@ impl App {
                     if mgr_update_mode != "off" {
                         draw_separator(ui, &p, 14.0, 14.0);
                         draw_card_title(ui, &p, &t_mgr_sched);
-                        egui::ComboBox::from_id_salt("manager_update_schedule")
+                        egui::ComboBox::from_id_salt("manager_update_schedule").app_style(&p)
                             .width(220.0)
                             .selected_text(match mgr_update_hours {
                                 1 => every_hour.clone(),
@@ -760,25 +763,30 @@ impl App {
                     draw_separator(ui, &p, 14.0, 14.0);
                     let _ = draw_toggle(ui, &p, &mut mgr_create_backup, &t_mgr_backup);
                     ui.add_space(8.0);
-                    centered_row(ui, 34.0, |ui| {
-                        ui.label(
-                            RichText::new(t_mgr_keep.as_str())
-                                .font(font_reg(TEXT_BODY))
-                                .color(p.text_secondary),
+                    ui.horizontal(|ui| {
+                        combo_row(
+                            ui,
+                            &t_mgr_keep,
+                            font_reg(TEXT_BODY),
+                            p.text_secondary,
+                            10.0,
+                            |ui| {
+                                egui::ComboBox::from_id_salt("manager_keep_backups")
+                                    .app_style(&p)
+                                    .width(70.0)
+                                    .selected_text(mgr_keep_backups.to_string())
+                                    .show_ui(ui, |ui| {
+                                        for n in [3u32, 5, 10] {
+                                            ui.selectable_value(
+                                                &mut mgr_keep_backups,
+                                                n,
+                                                n.to_string(),
+                                            );
+                                        }
+                                    })
+                                    .response
+                            },
                         );
-                        ui.add_space(10.0);
-                        egui::ComboBox::from_id_salt("manager_keep_backups")
-                            .width(70.0)
-                            .selected_text(mgr_keep_backups.to_string())
-                            .show_ui(ui, |ui| {
-                                for n in [3u32, 5, 10] {
-                                    ui.selectable_value(
-                                        &mut mgr_keep_backups,
-                                        n,
-                                        n.to_string(),
-                                    );
-                                }
-                            });
                     });
                     ui.add_space(6.0);
                     draw_muted(
@@ -914,7 +922,7 @@ impl App {
                         }
                     });
                     ui.add_space(10.0);
-                    egui::ComboBox::from_id_salt("update_mode")
+                    egui::ComboBox::from_id_salt("update_mode").app_style(&p)
                         .width(260.0)
                         .selected_text(match mode.as_str() {
                             "auto" => mode_auto.clone(),
@@ -933,7 +941,7 @@ impl App {
                     if mode != "off" {
                         draw_separator(ui, &p, 14.0, 14.0);
                         draw_card_title(ui, &p, &t_sched);
-                        egui::ComboBox::from_id_salt("update_schedule")
+                        egui::ComboBox::from_id_salt("update_schedule").app_style(&p)
                             .width(220.0)
                             .selected_text(match sched {
                                 1 => every_hour.clone(),
@@ -979,25 +987,29 @@ impl App {
                         }
                     });
                     ui.add_space(8.0);
-                    centered_row(ui, 34.0, |ui| {
-                        ui.label(
-                            RichText::new(t_keep_backups.as_str())
-                                .font(font_reg(TEXT_BODY))
-                                .color(p.text_secondary),
+                    ui.horizontal(|ui| {
+                        combo_row(
+                            ui,
+                            &t_keep_backups,
+                            font_reg(TEXT_BODY),
+                            p.text_secondary,
+                            10.0,
+                            |ui| {
+                                egui::ComboBox::from_id_salt("keep_backups").app_style(&p)
+                                    .width(70.0)
+                                    .selected_text(keep_backups.to_string())
+                                    .show_ui(ui, |ui| {
+                                        for n in [3u32, 5, 10] {
+                                            ui.selectable_value(
+                                                &mut keep_backups,
+                                                n,
+                                                n.to_string(),
+                                            );
+                                        }
+                                    })
+                                    .response
+                            },
                         );
-                        ui.add_space(10.0);
-                        egui::ComboBox::from_id_salt("keep_backups")
-                            .width(70.0)
-                            .selected_text(keep_backups.to_string())
-                            .show_ui(ui, |ui| {
-                                for n in [3u32, 5, 10] {
-                                    ui.selectable_value(
-                                        &mut keep_backups,
-                                        n,
-                                        n.to_string(),
-                                    );
-                                }
-                            });
                     });
                     ui.add_space(6.0);
                     let (note, color) = if backup {
@@ -1053,37 +1065,42 @@ impl App {
                     draw_muted(ui, &p, &integrity_auto_note);
                     if integrity_auto {
                         ui.add_space(8.0);
-                        centered_row(ui, 34.0, |ui| {
-                            ui.label(
-                                RichText::new(t_integrity_sched.as_str())
-                                    .font(font_reg(TEXT_BODY))
-                                    .color(p.text_secondary),
+                        ui.horizontal(|ui| {
+                            combo_row(
+                                ui,
+                                &t_integrity_sched,
+                                font_reg(TEXT_BODY),
+                                p.text_secondary,
+                                10.0,
+                                |ui| {
+                                    egui::ComboBox::from_id_salt("integrity_schedule")
+                                        .app_style(&p)
+                                        .width(260.0)
+                                        .selected_text(match integrity_schedule.as_str() {
+                                            "weekly" => sched_weekly.clone(),
+                                            "startup_weekly" => sched_startup_weekly.clone(),
+                                            _ => sched_daily.clone(),
+                                        })
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(
+                                                &mut integrity_schedule,
+                                                "daily".into(),
+                                                sched_daily.clone(),
+                                            );
+                                            ui.selectable_value(
+                                                &mut integrity_schedule,
+                                                "weekly".into(),
+                                                sched_weekly.clone(),
+                                            );
+                                            ui.selectable_value(
+                                                &mut integrity_schedule,
+                                                "startup_weekly".into(),
+                                                sched_startup_weekly.clone(),
+                                            );
+                                        })
+                                        .response
+                                },
                             );
-                            ui.add_space(10.0);
-                            egui::ComboBox::from_id_salt("integrity_schedule")
-                                .width(260.0)
-                                .selected_text(match integrity_schedule.as_str() {
-                                    "weekly" => sched_weekly.clone(),
-                                    "startup_weekly" => sched_startup_weekly.clone(),
-                                    _ => sched_daily.clone(),
-                                })
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(
-                                        &mut integrity_schedule,
-                                        "daily".into(),
-                                        sched_daily.clone(),
-                                    );
-                                    ui.selectable_value(
-                                        &mut integrity_schedule,
-                                        "weekly".into(),
-                                        sched_weekly.clone(),
-                                    );
-                                    ui.selectable_value(
-                                        &mut integrity_schedule,
-                                        "startup_weekly".into(),
-                                        sched_startup_weekly.clone(),
-                                    );
-                                });
                         });
                     }
                     ui.add_space(10.0);

@@ -295,8 +295,7 @@ impl App {
             && scroll.content_size.y > scroll.inner_rect.height() + 1.0
         {
             let track = scroll.inner_rect;
-            let x0 = track.right() + ui.spacing().scroll.bar_inner_margin;
-            let x1 = x0 + ui.spacing().scroll.bar_width;
+            let (x0, x1) = floating_bar_x(track.right());
             let painter = ui.painter();
             let mut hover_marks: Vec<(egui::Rect, &str)> = Vec::new();
             for mark in &self.finder_marks {
@@ -307,11 +306,11 @@ impl App {
                         egui::pos2(x1, yy + 1.0),
                     ),
                     1.0,
-                    p.accent.gamma_multiply(0.8),
+                    p.accent.gamma_multiply(0.85),
                 );
                 let hit = egui::Rect::from_min_max(
-                    egui::pos2(x0 - 10.0, yy - 5.0),
-                    egui::pos2(x1, yy + 5.0),
+                    egui::pos2(x0 - 8.0, yy - 5.0),
+                    egui::pos2(track.right(), yy + 5.0),
                 )
                 .intersect(ui.clip_rect());
                 hover_marks.push((hit, mark.tip.as_str()));
@@ -528,7 +527,7 @@ impl App {
             draw_muted(ui, &p, &auto_hint);
             ui.add_space(14.0);
             draw_card_title(ui, &p, &t_schedule);
-            egui::ComboBox::from_id_salt("auto_select_hours")
+            egui::ComboBox::from_id_salt("auto_select_hours").app_style(&p)
                 .width(220.0)
                 .selected_text(format!("{hours} {hours_short}"))
                 .show_ui(ui, |ui| {
@@ -629,7 +628,7 @@ impl App {
                 .fill(p.console_bg)
                 .stroke(Stroke::new(1.0_f32, p.border))
                 .rounding(Rounding::same(8.0))
-                .inner_margin(Margin::same(6.0))
+                .inner_margin(Margin::same(8.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if results_expanded {
@@ -675,22 +674,6 @@ impl App {
                             ),
                             egui::vec2(RESULTS_SCROLL_ZONE_W, RESULTS_LOG_HEIGHT),
                         );
-                        // Wide tinted band, behind the log text: long lines may
-                        // wrap into its left part, while the narrow right
-                        // column holds the scrollbar and marks.
-                        ui.painter().rect_filled(
-                            zone_rect,
-                            Rounding::same(6.0),
-                            console_scroll_track(),
-                        );
-                        let zone_divider = Color32::from_rgba_unmultiplied(0x93, 0xA0, 0xFF, 46);
-                        ui.painter().line_segment(
-                            [
-                                egui::pos2(zone_rect.left() + 0.5, zone_rect.top() + 5.0),
-                                egui::pos2(zone_rect.left() + 0.5, zone_rect.bottom() - 5.0),
-                            ],
-                            Stroke::new(1.0_f32, zone_divider),
-                        );
                         let pointer_in_zone = ui.ctx().pointer_latest_pos().map_or(false, |pos| {
                             zone_rect.contains(pos) && ui.clip_rect().contains(pos)
                         });
@@ -710,7 +693,7 @@ impl App {
                         let content_w = (log_w - RESULTS_SCROLL_COL_W).max(1.0);
                         let mut mark_ys: Vec<f32> = Vec::new();
                         let results_scroll = ui.scope(|ui| {
-                            style_scroll_rail(ui, &p);
+                            style_floating_scroll(ui, &p);
                             egui::ScrollArea::vertical()
                             .drag_to_scroll(self.settings.drag_scroll_by_mouse)
                                 .id_salt(("test_results_scroll", self.results_gen))
@@ -761,20 +744,15 @@ impl App {
                         if scrollable {
                             let content_rect = results_scroll.inner_rect;
                             let visible_track = egui::Rect::from_min_max(
-                                egui::pos2(content_rect.right(), content_rect.top()),
-                                egui::pos2(
-                                    content_rect.right() + RESULTS_SCROLL_COL_W,
-                                    content_rect.bottom(),
-                                ),
+                                egui::pos2(content_rect.right() - RESULTS_SCROLL_ZONE_W, content_rect.top()),
+                                egui::pos2(content_rect.right(), content_rect.bottom()),
                             )
                             .intersect(ui.clip_rect());
                             if visible_track.is_positive() {
-                                // Tick marks in the scrollbar column, one per
-                                // run. The position follows the same
-                                // content-to-track mapping egui uses for the
-                                // scroll handle.
-                                let x0 = content_rect.right() + RESULTS_SCROLL_PAD;
-                                let x1 = x0 + RESULTS_SCROLL_BAR_W;
+                                // Tick marks on the floating scrollbar, one per
+                                // test run, using the same content-to-track
+                                // mapping as the scroll handle.
+                                let (x0, x1) = floating_bar_x(content_rect.right());
                                 let painter = ui.painter();
                                 let mut hover_marks: Vec<(egui::Rect, &str)> = Vec::new();
                                 for (ri, y) in mark_ys.iter().enumerate() {
@@ -787,14 +765,11 @@ impl App {
                                             egui::pos2(x1, yy + 1.0),
                                         ),
                                         1.0,
-                                        p.accent.gamma_multiply(0.8),
+                                        p.accent.gamma_multiply(0.85),
                                     );
                                     let hit = egui::Rect::from_min_max(
-                                        egui::pos2(content_rect.right() - 2.0, yy - 5.0),
-                                        egui::pos2(
-                                            content_rect.right() + RESULTS_SCROLL_COL_W,
-                                            yy + 5.0,
-                                        ),
+                                        egui::pos2(content_rect.right() - 14.0, yy - 5.0),
+                                        egui::pos2(content_rect.right(), yy + 5.0),
                                     )
                                     .intersect(ui.clip_rect());
                                     hover_marks.push((hit, run_tips[ri].as_str()));

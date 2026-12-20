@@ -74,7 +74,7 @@ cargo build --release
 ## Установка
 
 1. Скачайте `ZapretDeck.exe` из раздела [Releases](https://github.com/thanxme/zapretdeck/releases).
-2. Поместите файл в папку с zapret (рядом с `service.bat` и папкой `bin`).
+2. Поместите файл в папку с zapret (рядом с `service.bat` и папкой `bin`). Если zapret не был обнаружен, программа сама его скачает из репозитория.
 3. Запустите `ZapretDeck.exe`. Для работы службы Windows и драйвера WinDivert требуются права администратора.
 
 ## Сборка

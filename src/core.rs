@@ -22,10 +22,6 @@ const ERROR_ACCESS_DENIED: u32 = 5;
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const WINDOW_TITLE: &str = concat!("ZapretDeck ", env!("CARGO_PKG_VERSION"));
 pub const APP_NAME: &str = "ZapretDeck";
-pub const LEGACY_APP_NAME: &str = "ZapretManager";
-pub const APP_EXE_NAME: &str = "ZapretDeck.exe";
-pub const LEGACY_APP_EXE_NAME: &str = "ZapretManager.exe";
-const LEGACY_MIGRATION_MARKER: &str = ".migrated-from-zapretmanager";
 
 
 // ===================== Core subsystems (src/core/) =====================
@@ -490,51 +486,6 @@ mod tests {
         assert_eq!(scores[0].name, run.strategies[0].name);
         let c_score = scores.iter().find(|s| s.name == "C").unwrap();
         assert!((c_score.total - c.total).abs() < 1e-9);
-    }
-
-    #[test]
-    fn legacy_appdata_migration_keeps_old_folder_and_is_one_time() {
-        let base = temp_base("migrate");
-        let old = base.join("ZapretManager");
-        let new = base.join("ZapretDeck");
-        fs::create_dir_all(old.join("tgproxy")).unwrap();
-        fs::write(old.join("settings-rust.ini"), "lang=ru\n").unwrap();
-        fs::write(old.join("tgproxy").join("config.json"), "{\"port\":1443}\n").unwrap();
-
-        assert!(migrate_legacy_appdata_dirs(&old, &new));
-        assert_eq!(fs::read_to_string(new.join("settings-rust.ini")).unwrap(), "lang=ru\n");
-        assert_eq!(
-            fs::read_to_string(new.join("tgproxy").join("config.json")).unwrap(),
-            "{\"port\":1443}\n"
-        );
-        // The old folder stays untouched as a backup.
-        assert!(old.join("settings-rust.ini").is_file());
-        assert!(old.join("tgproxy").join("config.json").is_file());
-        assert!(new.join(LEGACY_MIGRATION_MARKER).is_file());
-
-        // New data must never be overwritten by a later call or by stale old files.
-        fs::write(new.join("settings-rust.ini"), "lang=en\n").unwrap();
-        fs::write(old.join("settings-rust.ini"), "lang=ru\n").unwrap();
-        fs::write(old.join("new-only-old.txt"), "stale\n").unwrap();
-        assert!(!migrate_legacy_appdata_dirs(&old, &new));
-        assert_eq!(fs::read_to_string(new.join("settings-rust.ini")).unwrap(), "lang=en\n");
-        assert!(!new.join("new-only-old.txt").exists());
-
-        // Without a marker, an existing new folder is merged and its files win.
-        let old2 = base.join("ZapretManager2");
-        let new2 = base.join("ZapretDeck2");
-        fs::create_dir_all(&old2).unwrap();
-        fs::create_dir_all(&new2).unwrap();
-        fs::write(old2.join("settings-rust.ini"), "old\n").unwrap();
-        fs::write(old2.join("notifications-rust.txt"), "copied\n").unwrap();
-        fs::write(new2.join("settings-rust.ini"), "new\n").unwrap();
-        assert!(migrate_legacy_appdata_dirs(&old2, &new2));
-        assert_eq!(fs::read_to_string(new2.join("settings-rust.ini")).unwrap(), "new\n");
-        assert_eq!(
-            fs::read_to_string(new2.join("notifications-rust.txt")).unwrap(),
-            "copied\n"
-        );
-        let _ = fs::remove_dir_all(base);
     }
 
     #[test]

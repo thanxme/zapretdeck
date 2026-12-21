@@ -223,7 +223,6 @@ pub fn resolve_reference_version(env: &Env) -> Result<String, NetError> {
 pub(crate) fn is_manager_exe_name(name: &str) -> bool {
     name.eq_ignore_ascii_case("zapret-ui-rust.exe")
         || name.eq_ignore_ascii_case("zapretdeck.exe")
-        || name.eq_ignore_ascii_case("zapretmanager.exe")
 }
 
 /// Official files whose contents are updated independently of the release

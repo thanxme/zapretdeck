@@ -14,74 +14,6 @@ mod update;
 
 use std::io::Write;
 
-/// A new build launched under the legacy name (for example installed by an
-/// old 0.9.0 self-update helper) copies itself to ZapretDeck.exe and restarts
-/// under the new name. Returns true after the new process was spawned.
-fn relaunch_as_new_name() -> bool {
-    let cur = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(_) => return false,
-    };
-    let legacy_name = cur
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    if !legacy_name.eq_ignore_ascii_case(core::LEGACY_APP_EXE_NAME) {
-        return false;
-    }
-    let legacy_updates = core::legacy_appdata_dir().join("updates");
-    let waiting_old_helper = legacy_updates.join("manager-journal.txt").is_file();
-    let legacy_marker = legacy_updates.join("manager-start-ok.txt");
-    let Some(dir) = cur.parent() else {
-        return false;
-    };
-    let target = dir.join(core::APP_EXE_NAME);
-    let same = match (std::fs::read(&cur), std::fs::read(&target)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    };
-    if !same {
-        let copied = std::fs::copy(&cur, &target).is_ok();
-        if !copied {
-            let tmp = dir.join("ZapretDeck.exe.new");
-            let _ = std::fs::remove_file(&tmp);
-            let ok = std::fs::copy(&cur, &tmp).is_ok()
-                && {
-                    let _ = std::fs::remove_file(&target);
-                    std::fs::rename(&tmp, &target).is_ok()
-                };
-            if !ok {
-                let _ = std::fs::remove_file(&tmp);
-                return false;
-            }
-        }
-    }
-    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    if std::process::Command::new(&target)
-        .args(&args)
-        .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .is_err()
-    {
-        return false;
-    }
-    if waiting_old_helper {
-        // Keep this legacy-named process alive until the new instance writes
-        // its startup marker into the old folder; otherwise the 0.9.0 helper
-        // would treat the early exit as a failed launch and roll back.
-        for _ in 0..80 {
-            if legacy_marker.is_file() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(150));
-        }
-    }
-    true
-}
-
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let dir = std::env::var("APPDATA")
@@ -132,16 +64,6 @@ fn main() {
         std::process::exit(1);
     }
 
-    // Legacy executable name: restart as ZapretDeck.exe (keeps the legacy
-    // file as a compatibility launcher for old shortcuts/updaters).
-    if relaunch_as_new_name() {
-        return;
-    }
-
-    // One-time data migration: copy %APPDATA%\ZapretManager into the new
-    // %APPDATA%\ZapretDeck while leaving the old folder as a backup.
-    core::migrate_legacy_appdata();
-
     // Helper mode: another launch asked us (elevated) to bring the existing
     // window back from the tray. Signal its tray thread and exit.
     if restore {
@@ -174,10 +96,6 @@ fn main() {
         }
     };
     let _instance = instance;
-
-    // Rename the old desktop shortcut (ZapretManager.lnk) to ZapretDeck.lnk
-    // when it exists; uses the current executable path.
-    core::migrate_legacy_shortcut();
 
     let env = core::Env::from_exe();
     let mut settings = core::Settings::load();

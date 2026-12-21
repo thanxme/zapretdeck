@@ -376,7 +376,7 @@ impl App {
                 height: h as u32,
             });
         }
-        let viewport_id = egui::ViewportId::from_hash_of("zapret_manager_help");
+        let viewport_id = egui::ViewportId::from_hash_of("zapretdeck_help");
         ctx.show_viewport_immediate(viewport_id, builder, |ctx, class| {
             self.help_viewport_ui(ctx, class);
         });

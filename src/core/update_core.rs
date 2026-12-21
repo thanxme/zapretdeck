@@ -114,7 +114,7 @@ pub(crate) fn is_app_file(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_lowercase();
-    if name == "zapretdeck.exe" || name == "zapretmanager.exe" || name == "zapret-ui-rust.exe" {
+    if name == "zapretdeck.exe" || name == "zapret-ui-rust.exe" {
         return true;
     }
     if let Ok(cur) = std::env::current_exe() {

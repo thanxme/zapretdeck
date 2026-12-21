@@ -1,4 +1,4 @@
-//! Win32 platform helpers, paths, appdata migration, single-instance, autostart and shortcuts.
+//! Win32 platform helpers, paths, single-instance, autostart and shortcuts.
 //!
 //! Keeps all direct Win32 FFI (kernel32/user32/shell32) and registry/ shell
 //! interactions in one place so the rest of the core stays plain Rust.
@@ -44,92 +44,6 @@ pub fn now_string() -> String {
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
         st.year, st.month, st.day, st.hour, st.minute, st.second
     )
-}
-
-// ===================== app data migration =====================
-
-pub fn appdata_base_dir() -> PathBuf {
-    std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir())
-}
-
-pub fn legacy_appdata_dir() -> PathBuf {
-    appdata_base_dir().join(LEGACY_APP_NAME)
-}
-
-pub(crate) fn copy_tree_keep_existing(src: &Path, dst: &Path) -> bool {
-    let mut ok = true;
-    let entries = match fs::read_dir(src) {
-        Ok(rd) => rd,
-        Err(_) => return false,
-    };
-    for entry in entries.flatten() {
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        let ft = match entry.file_type() {
-            Ok(ft) => ft,
-            Err(_) => {
-                ok = false;
-                continue;
-            }
-        };
-        if ft.is_dir() {
-            if fs::create_dir_all(&to).is_err() {
-                ok = false;
-                continue;
-            }
-            if !copy_tree_keep_existing(&from, &to) {
-                ok = false;
-            }
-        } else if ft.is_file() {
-            // Existing data in the new folder is newer/authoritative; only
-            // missing files are filled in.
-            if to.exists() {
-                continue;
-            }
-            if let Err(_) = fs::copy(&from, &to) {
-                ok = false;
-            }
-        }
-    }
-    ok
-}
-
-/// Copies `%APPDATA%\ZapretManager` to `%APPDATA%\ZapretDeck` while keeping
-/// the old folder untouched as a backup. Existing files in the new folder are
-/// never overwritten; the operation is recorded by a marker so it runs once.
-pub(crate) fn migrate_legacy_appdata_dirs(old: &Path, new: &Path) -> bool {
-    if !old.is_dir() || old == new {
-        return false;
-    }
-    let marker = new.join(LEGACY_MIGRATION_MARKER);
-    if marker.is_file() {
-        return false;
-    }
-    if fs::create_dir_all(new).is_err() {
-        return false;
-    }
-    let ok = copy_tree_keep_existing(old, new);
-    if ok {
-        let _ = fs::write(
-            &marker,
-            format!(
-                "Migrated from {} at {}\nThe old folder is preserved as a backup.\n",
-                old.display(),
-                now_string()
-            ),
-        );
-    }
-    ok
-}
-
-/// One-time migration of user data from the old ZapretManager name. Returns
-/// true when files were copied from the legacy folder.
-pub fn migrate_legacy_appdata() -> bool {
-    let old = legacy_appdata_dir();
-    let new = appdata_base_dir().join(APP_NAME);
-    migrate_legacy_appdata_dirs(&old, &new)
 }
 
 #[repr(C)]
@@ -278,7 +192,7 @@ pub(crate) fn delete_run_value(value: &str) {
 }
 
 pub fn is_start_with_windows() -> bool {
-    run_value_exists(APP_NAME) || run_value_exists(LEGACY_APP_NAME)
+    run_value_exists(APP_NAME)
 }
 
 pub fn set_start_with_windows(enabled: bool) {
@@ -293,11 +207,8 @@ pub fn set_start_with_windows(enabled: bool) {
             &["add", key, "/v", APP_NAME, "/t", "REG_SZ", "/d", &value, "/f"],
             Path::new("."),
         );
-        // The old name is removed once the new autostart entry is written.
-        delete_run_value(LEGACY_APP_NAME);
     } else {
         delete_run_value(APP_NAME);
-        delete_run_value(LEGACY_APP_NAME);
     }
 }
 
@@ -322,10 +233,6 @@ pub fn create_desktop_shortcut() -> bool {
          $deskS=$fso.GetFolder($desk).ShortPath; \
          $exeS=$fso.GetFile('{exe}').ShortPath; \
          $w=New-Object -ComObject WScript.Shell; \
-         $old=$deskS+'\\Zapret Manager.lnk'; \
-         if(Test-Path -LiteralPath $old){{ Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }}; \
-         $old2=$deskS+'\\ZapretManager.lnk'; \
-         if(Test-Path -LiteralPath $old2){{ Remove-Item -LiteralPath $old2 -Force -ErrorAction SilentlyContinue }}; \
          $s=$w.CreateShortcut($deskS+'\\ZapretDeck.lnk'); \
          $s.TargetPath=$exeS; \
          $s.WorkingDirectory=$fso.GetFile('{exe}').ParentFolder.ShortPath; \
@@ -360,37 +267,18 @@ pub(crate) fn desktop_dir() -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
 }
 
-/// Whether a "ZapretDeck" (or legacy "ZapretManager") shortcut already exists.
+/// Whether a "ZapretDeck" shortcut already exists.
 pub fn desktop_shortcut_exists() -> bool {
     desktop_dir()
-        .map(|desk| {
-            desk.join("ZapretDeck.lnk").is_file() || desk.join("ZapretManager.lnk").is_file()
-        })
+        .map(|desk| desk.join("ZapretDeck.lnk").is_file())
         .unwrap_or(false)
 }
 
-/// Recreates the desktop shortcut under the new name when only the legacy
-/// "ZapretManager.lnk" exists; the old shortcut is removed by the creator.
-pub fn migrate_legacy_shortcut() {
-    let Some(desk) = desktop_dir() else {
-        return;
-    };
-    if desk.join("ZapretManager.lnk").is_file() {
-        let _ = create_desktop_shortcut();
-    }
-}
-
-/// Removes the "ZapretDeck" (and legacy "ZapretManager") shortcut if it exists.
+/// Removes the "ZapretDeck" shortcut if it exists.
 pub fn remove_desktop_shortcut() -> bool {
     let Some(desk) = desktop_dir() else {
         return false;
     };
-    let mut removed = false;
-    for name in ["ZapretDeck.lnk", "ZapretManager.lnk"] {
-        let path = desk.join(name);
-        if path.is_file() && fs::remove_file(path).is_ok() {
-            removed = true;
-        }
-    }
-    removed
+    let path = desk.join("ZapretDeck.lnk");
+    path.is_file() && fs::remove_file(path).is_ok()
 }

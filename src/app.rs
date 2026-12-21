@@ -2436,8 +2436,6 @@ impl App {
             app.sync_fakes_selection();
         }
         // The folder may have a new name after the swap; refresh autostart.
-        // A legacy "ZapretManager" Run value is treated as enabled and moved
-        // to the new "ZapretDeck" value (the old value is removed).
         if app.start_with_windows && !app.settings.start_with_windows {
             app.settings.start_with_windows = true;
             app.save_settings();

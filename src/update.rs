@@ -385,7 +385,7 @@ fn is_app_file(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_lowercase();
-    if name == "zapretdeck.exe" || name == "zapretmanager.exe" || name == "zapret-ui-rust.exe" {
+    if name == "zapretdeck.exe" || name == "zapret-ui-rust.exe" {
         return true;
     }
     if let Ok(cur) = std::env::current_exe() {
@@ -2099,11 +2099,7 @@ pub fn parse_manager_manifest(text: &str) -> Result<ManagerRelease, String> {
     let test_override = option_env!("ZAPRETDECK_TEST_MANIFEST_URL")
         .map(|s| !s.trim().is_empty())
         .unwrap_or(false);
-    // The legacy repository URL is accepted for the transition release so
-    // both old and new builds can use the same manifest (GitHub redirects the
-    // old repository paths to the renamed one).
     let allowed = url.starts_with("https://github.com/thanxme/zapretdeck/releases/")
-        || url.starts_with("https://github.com/thanxme/zapret-manager/releases/")
         || (test_override
             && (url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")));
     if !allowed {
@@ -2230,10 +2226,8 @@ pub fn download_manager_update(
 
 fn manager_backup_version(name: &str) -> String {
     let lower = name.to_lowercase();
-    for prefix in ["zapretdeck-v", "zapretmanager-v"] {
-        if let Some(rest) = lower.strip_prefix(prefix) {
-            return rest.trim_end_matches(".exe").to_string();
-        }
+    if let Some(rest) = lower.strip_prefix("zapretdeck-v") {
+        return rest.trim_end_matches(".exe").to_string();
     }
     String::new()
 }
@@ -2374,18 +2368,6 @@ pub fn start_manager_helper(job: &ManagerUpdateJob) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes the startup marker into the legacy ZapretManager folder when the
-/// old update helper is still waiting for it (one-time transition from 0.9.0).
-pub fn write_legacy_start_marker_if_needed() {
-    let legacy_updates = core::legacy_appdata_dir().join("updates");
-    if legacy_updates.is_dir() {
-        let _ = fs::write(
-            legacy_updates.join("manager-start-ok.txt"),
-            format!("{} {}", core::APP_VERSION, core::now_string()),
-        );
-    }
-}
-
 /// Called by the new instance on startup so the helper can confirm it is alive.
 pub fn write_manager_start_marker() {
     let path = manager_start_marker_path();
@@ -2396,9 +2378,6 @@ pub fn write_manager_start_marker() {
         &path,
         format!("{} {}", core::APP_VERSION, core::now_string()),
     );
-    // Transition from the old ZapretManager updater: its helper checks the
-    // marker in the legacy folder.
-    write_legacy_start_marker_if_needed();
 }
 
 /// Removes stale helper artifacts from an earlier self-update.
@@ -2424,9 +2403,7 @@ pub fn cleanup_manager_staging() {
     if let Ok(rd) = fs::read_dir(&dir) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
-            if (name.starts_with("zapretdeck-") || name.starts_with("zapretmanager-"))
-                && name.ends_with(".exe")
-            {
+            if name.starts_with("zapretdeck-") && name.ends_with(".exe") {
                 let _ = fs::remove_file(e.path());
             }
         }
@@ -3162,15 +3139,6 @@ mod tests {
         assert!(rel.notes.contains("Line 1"));
         assert!(rel.url.ends_with("/ZapretDeck.exe"));
 
-        // The legacy repository URL and compatibility asset are accepted for
-        // the transition release so old 0.9.0 builds can update too.
-        let legacy_json = json.replace(
-            "https://github.com/thanxme/zapretdeck/releases/download/v0.9.1/ZapretDeck.exe",
-            "https://github.com/thanxme/zapret-manager/releases/download/v0.9.1/ZapretManager.exe",
-        );
-        let legacy_rel = parse_manager_manifest(&legacy_json).expect("legacy manifest");
-        assert!(legacy_rel.url.ends_with("/ZapretManager.exe"));
-
         // Wrong host and invalid hash must be rejected.
         let bad_url = json.replace(
             "https://github.com/thanxme/zapretdeck/releases/",
@@ -3189,8 +3157,6 @@ mod tests {
         assert!(!manager_version_newer("1.0.0", "0.9.9"));
         assert!(!manager_version_newer("bad", "0.9.1"));
 
-        // Backup names from both the old and the new brand are listed.
-        assert_eq!(manager_backup_version("ZapretManager-v0.9.0.exe"), "0.9.0");
         assert_eq!(manager_backup_version("ZapretDeck-v0.9.1.exe"), "0.9.1");
     }
 

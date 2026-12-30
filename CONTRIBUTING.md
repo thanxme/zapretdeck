@@ -38,8 +38,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-artifact.ps1
 
 Релиз собирается workflow `.github/workflows/release.yml` при push аннотированного тега `vX.Y.Z` (тег должен указывать на коммит из `main`). Workflow ничего не публикует сам: он создаёт **черновик** GitHub Release с файлами `ZapretDeck.exe`, `latest.json` и `ZapretDeck.exe.sha256`; публикация — вручную кнопкой **Publish release** в GitHub (оставьте «Set as latest release»). Пока релиз в черновике, автообновление у пользователей его не видит.
 
-1. Сделать PR с версией: `Cargo.toml` (`version = "X.Y.Z"`), обновить `Cargo.lock` (`cargo check --release --locked`), после зелёных проверок смержить в `main`. Версия в `Cargo.toml`, `Cargo.lock` и теге должна совпадать (`vX.Y.Z`).
-2. При желании написать заметки релиза в `release-notes/vX.Y.Z.md`; иначе они будут собраны из сообщений коммитов с предыдущего тега.
+1. Сделать PR с версией: `Cargo.toml` (`version = "X.Y.Z"`), обновить `Cargo.lock` (`cargo check --release --locked`), добавить `release-notes/vX.Y.Z.md`, после зелёных проверок смержить в `main`. Версия в `Cargo.toml`, `Cargo.lock` и теге должна совпадать (`vX.Y.Z`).
+   - Формат заметок: первая строка `# ZapretDeck X.Y.Z — YYYY-MM-DD`, затем краткое описание, разделы `## Заголовок` и пункты `- текст`. Английский перевод — `release-notes/vX.Y.Z.en.md` (необязательно; без него в EN-интерфейсе показывается русский текст). Эти же файлы встраиваются в exe (`build.rs`) как история «Что нового», идут в тело GitHub Release и в `latest.json.notes`. Без `release-notes/vX.Y.Z.md` релизный preflight упадёт, а тест `current_app_version_has_release_notes` не пройдёт после бампа версии.
+2. Заметки релиза обязательны: `release-notes/vX.Y.Z.md` (и при желании `release-notes/vX.Y.Z.en.md`) — см. формат выше.
 3. Поставить и запушить аннотированный тег:
 
 ```powershell

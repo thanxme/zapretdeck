@@ -70,6 +70,9 @@ jobs:
           $tag = if ($fromTag) { $env:GITHUB_REF_NAME } elseif ($tagInput -ne "") { $tagInput } else { "v$version" }
           if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Tag must look like vX.Y.Z, got: $tag" }
           if ($tag -ne "v$version") { throw "Tag $tag does not match Cargo.toml version $version" }
+          if (($fromTag -or $tagInput -ne "") -and -not (Test-Path -LiteralPath "release-notes/$tag.md")) {
+            throw "release-notes/$tag.md is required for a release; add release notes before tagging"
+          }
 
           $createRelease = "false"
           $isTag = "false"

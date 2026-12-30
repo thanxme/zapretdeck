@@ -39,6 +39,7 @@ fn modal_button_kind(cmd: &ModalCmd, label: &str) -> BtnKind {
     } else if matches!(
         cmd,
         ModalCmd::Close
+            | ModalCmd::OpenChangelog
             | ModalCmd::ExitApp
             | ModalCmd::DpiShowModuleFile
             | ModalCmd::DpiLaunchModule

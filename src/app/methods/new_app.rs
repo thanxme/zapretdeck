@@ -324,6 +324,7 @@ impl App {
             help_query: String::new(),
             help_selected: 0,
             help_chrome_key: None,
+            changelog_open: false,
             window_focused: !background,
             window_rounded: false,
             gf_tcp_min,
@@ -493,6 +494,17 @@ impl App {
         // Background scheduler: auto strategy selection + update checks. It runs
         // independently of the UI so it keeps working while hidden in the tray.
         start_scheduler(app.env.clone(), tx.clone(), app.shared.clone());
+
+        // Show "What's new" once after an update to a newer version. A fresh
+        // install (empty last_seen_version) only records the current version.
+        let previous_seen = app.settings.last_seen_version.clone();
+        if previous_seen != core::APP_VERSION && app.modal.is_none() {
+            app.settings.last_seen_version = core::APP_VERSION.to_string();
+            app.save_settings();
+            if !previous_seen.is_empty() {
+                app.show_whats_new_modal();
+            }
+        }
 
         app
     }

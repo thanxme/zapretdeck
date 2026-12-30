@@ -26,6 +26,7 @@ pub const APP_NAME: &str = "ZapretDeck";
 
 // ===================== Core subsystems (src/core/) =====================
 mod backups;
+mod changelog;
 mod crypto;
 mod env;
 mod fakes;
@@ -46,6 +47,7 @@ mod update_core;
 // Re-export subsystem items at the `core::` root so callers and tests
 // continue to use `core::<item>` without module paths.
 pub(crate) use backups::*;
+pub(crate) use changelog::*;
 pub(crate) use crypto::*;
 pub(crate) use env::*;
 pub(crate) use fakes::*;

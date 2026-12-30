@@ -519,6 +519,7 @@ impl App {
                 let b_mgr_restore =
                     self.lv("Восстановить из бэкапа", "Restore from backup");
                 let b_mgr_history = self.lv("История обновлений", "Update history");
+                let b_mgr_whats_new = self.lv("Что нового", "What's new");
                 let mgr_backup_dir_text =
                     "%APPDATA%\\ZapretDeck\\backups\\manager".to_string();
                 let mgr_state = self.manager_update_state;
@@ -809,7 +810,14 @@ impl App {
                         ),
                     );
                     draw_separator(ui, &p, 14.0, 14.0);
-                    let w_col = ((ui.available_width() - 30.0) / 3.0).max(80.0);
+                    let has_mgr_install = self.manager_remote.is_some()
+                        && matches!(
+                            mgr_state,
+                            ManagerUpdateState::Available | ManagerUpdateState::Ready
+                        );
+                    let btn_count = if has_mgr_install { 5.0 } else { 4.0 };
+                    let w_col =
+                        ((ui.available_width() - 10.0 * (btn_count - 1.0)) / btn_count).max(80.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         if draw_btn_w(
@@ -822,12 +830,7 @@ impl App {
                         ) {
                             action = Some(Action::ManagerCheck);
                         }
-                        if self.manager_remote.is_some()
-                            && matches!(
-                                mgr_state,
-                                ManagerUpdateState::Available | ManagerUpdateState::Ready
-                            )
-                        {
+                        if has_mgr_install {
                             if draw_btn_w(
                                 ui,
                                 &p,
@@ -858,6 +861,16 @@ impl App {
                             true,
                         ) {
                             action = Some(Action::ManagerHistory);
+                        }
+                        if draw_btn_w(
+                            ui,
+                            &p,
+                            &b_mgr_whats_new,
+                            BtnKind::Normal,
+                            w_col,
+                            true,
+                        ) {
+                            action = Some(Action::OpenChangelog);
                         }
                     });
                 });

@@ -105,6 +105,9 @@ pub struct Settings {
     pub dpi_reports_keep_days: u32,
     pub window_w: f32,
     pub window_h: f32,
+    // Last application version whose "What's new" window was shown. Empty on
+    // a fresh install, so new users do not get an update popup.
+    pub last_seen_version: String,
     pub history: Vec<HistoryEntry>,
 }
 
@@ -171,6 +174,7 @@ impl Default for Settings {
             dpi_reports_keep_days: 30,
             window_w: 1120.0,
             window_h: 820.0,
+            last_seen_version: String::new(),
             history: Vec::new(),
         }
     }
@@ -395,6 +399,7 @@ impl Settings {
                 }
                 "window_w" => s.window_w = v.trim().parse().unwrap_or(1120.0),
                 "window_h" => s.window_h = v.trim().parse().unwrap_or(820.0),
+                "last_seen_version" => s.last_seen_version = v.trim().to_string(),
                 "history" => {
                     // ts|strategy|t1|t2|total
                     let parts: Vec<&str> = v.split('|').collect();
@@ -644,6 +649,9 @@ impl Settings {
         }
         out.push_str(&format!("window_w={}\n", self.window_w));
         out.push_str(&format!("window_h={}\n", self.window_h));
+        if !self.last_seen_version.is_empty() {
+            out.push_str(&format!("last_seen_version={}\n", self.last_seen_version));
+        }
         for h in &self.history {
             out.push_str(&format!(
                 "history={}|{}|{}|{}|{}\n",

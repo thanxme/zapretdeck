@@ -1,0 +1,95 @@
+name: Сообщение об ошибке
+description: Что-то работает не так, как ожидалось
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо, что сообщаете об ошибке! Заполните поля ниже. **Перед отправкой удалите из логов, скриншотов и текста личные данные**: домены, IP-адреса, e-mail, имена пользователей и пути к личным папкам.
+
+        Уязвимости не публикуйте в issue — напишите приватно по инструкции в [SECURITY.md](https://github.com/thanxme/zapretdeck/blob/main/SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Что произошло
+      description: Опишите ошибку и что вы ожидали увидеть вместо этого.
+      placeholder: Например, после нажатия «Запустить» служба не стартует и в журнале появляется ошибка…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      description: Как повторить проблему с самого начала.
+      placeholder: |
+        1. Открыть вкладку «…»
+        2. Нажать «…»
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Версия ZapretDeck
+      description: Видна в «Настройки приложения → О программе» или в свойствах exe (Подробно → Версия файла), а также в заголовке окна.
+      placeholder: "1.0.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Версия Windows
+      options:
+        - Windows 11
+        - Windows 10
+        - Windows 8.1 / 7 (не поддерживается официально)
+        - Другая (укажите в описании)
+    validations:
+      required: true
+  - type: input
+    id: zapret-version
+    attributes:
+      label: Версия zapret
+      description: Если проблема связана с обходом — версия из «Настройки zapret» / журнала zapret.
+      placeholder: "например, 1.10"
+  - type: dropdown
+    id: component
+    attributes:
+      label: Где возникла проблема
+      multiple: true
+      options:
+        - Запуск приложения / права администратора
+        - Обход (zapret): стратегии, служба, тесты
+        - Подбор стратегии
+        - Списки
+        - Обновления / резервные копии / целостность файлов
+        - Telegram-прокси
+        - DPI-детектор
+        - Интерфейс / перевод
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи и диагностика
+      description: |
+        Журналы лежат в `%APPDATA%\ZapretDeck\logs` (`app.log`, `zapret.log`, `tgproxy.log`, `dpi.log`, `dpi-official.log`). Перетащите нужные файлы в это поле или вставьте фрагмент текста. **Удалите домены, IP-адреса и прочие личные данные.**
+      placeholder: Перетащите файлы сюда или вставьте фрагмент лога.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Дополнительно
+      description: Скриншоты, видео, версия Telegram Desktop, установленный антивирус и всё, что поможет понять проблему.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверки
+      options:
+        - label: Я проверил(а), что такой проблемы ещё нет в Issues
+          required: true
+        - label: Я прочитал(а) README и справку (F1) и попробовал(а) шаги оттуда
+          required: true
+        - label: Я проверил(а), что в тексте, логах и скриншотах нет личных данных (доменов, IP, имён)
+          required: true

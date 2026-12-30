@@ -1,0 +1,57 @@
+name: Предложение по улучшению
+description: Идея новой функции или изменения поведения
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за идею! Опишите задачу, которую она решает, — так проще понять, как её сделать.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую проблему или задачу это решает
+      description: Что сейчас неудобно или чего не хватает? В каком сценарии?
+      placeholder: Например, при смене сети приходится заново подбирать стратегию…
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+      description: Как вы это видите — поведение, элементы интерфейса, настройки.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Рассмотренные альтернативы
+      description: Обходные пути или другие варианты, которые вы пробовали или рассматривали.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область
+      multiple: true
+      options:
+        - Интерфейс и настройки
+        - Обход (zapret): стратегии, служба, подбор
+        - Списки и фильтры
+        - Обновления и целостность
+        - Telegram-прокси
+        - DPI-детектор
+        - Документация и сборка
+        - Другое
+  - type: textarea
+    id: extra
+    attributes:
+      label: Дополнительно
+      description: Ссылки, скриншоты, похожие решения.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверки
+      options:
+        - label: Я проверил(а), что такого предложения ещё нет в Issues
+          required: true
+        - label: Идея не про уязвимость (об уязвимостях — приватно по SECURITY.md)
+          required: true

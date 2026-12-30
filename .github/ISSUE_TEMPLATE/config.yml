@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Скачать последний релиз
+    url: https://github.com/thanxme/zapretdeck/releases/latest
+    about: Готовый ZapretDeck.exe, SHA-256 и описание изменений
+  - name: Документация (README)
+    url: https://github.com/thanxme/zapretdeck#readme
+    about: Быстрый старт, установка, сборка, обновления и безопасность
+  - name: Сообщить об уязвимости (приватно)
+    url: https://github.com/thanxme/zapretdeck/security/advisories/new
+    about: Приватное сообщение об уязвимости через GitHub Security Advisory (не в issue)

@@ -157,6 +157,9 @@ impl App {
             }
             Action::ClearResults => self.open_clear_results(),
             Action::UpdateHistory => self.open_update_history(),
+            Action::OpenChangelog => {
+                self.changelog_open = true;
+            }
             Action::ManagerCheck => self.start_manager_check(true),
             Action::ManagerInstall => {
                 let state = self.manager_update_state;
@@ -224,6 +227,10 @@ impl App {
                             body,
                             cmds: vec![
                                 (cmd_label, cmd),
+                                (
+                                    self.lv("Все изменения", "Full changelog").to_string(),
+                                    ModalCmd::OpenChangelog,
+                                ),
                                 (self.lv("Отмена", "Cancel").to_string(), ModalCmd::Close),
                             ],
                         });
@@ -1187,6 +1194,9 @@ impl App {
     pub(super) fn run_modal_cmd(&mut self, cmd: ModalCmd) {
         match cmd {
             ModalCmd::Close => {}
+            ModalCmd::OpenChangelog => {
+                self.changelog_open = true;
+            }
             ModalCmd::SaveListsAndLeave(tab) => {
                 self.save_all_dirty_lists();
                 if !self.has_unsaved_lists() {

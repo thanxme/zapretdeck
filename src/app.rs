@@ -35,6 +35,7 @@ mod theme;
 mod widgets;
 
 // Pages and overlays.
+mod changelog_ui;
 mod dialogs;
 mod dpi_page;
 mod finder;
@@ -610,6 +611,7 @@ enum OpKind {
 #[derive(Clone)]
 enum ModalCmd {
     Close,
+    OpenChangelog,
     ClearHistory,
     RunAfterStopService(String),
     SwitchService(String),
@@ -933,6 +935,7 @@ enum Action {
     OpenZapretFolder,
     ClearResults,
     UpdateHistory,
+    OpenChangelog,
     ClearLog,
     ClearZapretLog,
     OpenTgProxyLogFolder,
@@ -1631,6 +1634,8 @@ pub struct App {
     // Theme/lang key of the last DWM title-bar styling applied to the native
     // help viewport (None while the help window is closed).
     help_chrome_key: Option<String>,
+    // Embedded "What's new" window with the version history.
+    changelog_open: bool,
     window_focused: bool,
     window_rounded: bool,
 

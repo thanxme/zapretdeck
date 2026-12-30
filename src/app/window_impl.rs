@@ -393,6 +393,7 @@ impl eframe::App for App {
 
         self.draw_notifications(ctx);
         self.draw_help_window(ctx);
+        self.draw_changelog_window(ctx);
         self.draw_integrity_dialog(ctx);
         self.draw_backup_dialog(ctx);
         self.draw_modal(ctx);

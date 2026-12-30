@@ -1672,7 +1672,7 @@ pub fn save_entry(entry: &HistoryEntry) -> bool {
         return false;
     }
     let text = crate::tgproxy::json_to_string(&entry.to_json());
-    fs::write(dir.join(format!("{}.json", entry.id)), text).is_ok()
+    crate::core::write_atomic(&dir.join(format!("{}.json", entry.id)), text.as_bytes()).is_ok()
 }
 
 pub fn load_history() -> Vec<HistoryEntry> {

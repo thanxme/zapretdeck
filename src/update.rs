@@ -105,7 +105,7 @@ pub fn set_hold(version: &str) {
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let _ = fs::write(path, clean(version));
+    let _ = core::write_atomic(&path, clean(version).as_bytes());
 }
 
 pub fn hold_version() -> Option<String> {
@@ -148,7 +148,7 @@ fn write_kv(path: &Path, pairs: &[(&str, String)]) -> std::io::Result<()> {
         out.push_str(&clean(v));
         out.push('\n');
     }
-    fs::write(path, out)
+    core::write_atomic(path, out.as_bytes())
 }
 
 fn read_kv(path: &Path) -> Option<HashMap<String, String>> {
@@ -726,13 +726,13 @@ fn build_stage(
         match target_profile.ipset {
             core::IpSetKind::LegacyTwoState => match old_ipset_mode.as_str() {
                 "none" => {
-                    if fs::write(&dst_active, "0.0.0.0/32\r\n").is_ok() {
+                    if core::write_atomic(&dst_active, b"0.0.0.0/32\r\n").is_ok() {
                         preserved += 1;
                     }
                 }
                 "loaded" => {
                     if let Some(bytes) = &old_active {
-                        if fs::write(&dst_active, bytes).is_ok() {
+                        if core::write_atomic(&dst_active, bytes).is_ok() {
                             preserved += 1;
                         }
                     }
@@ -742,18 +742,18 @@ fn build_stage(
             },
             core::IpSetKind::Modern => match old_ipset_mode.as_str() {
                 "none" => {
-                    if fs::write(&dst_active, "203.0.113.113/32\r\n").is_ok() {
+                    if core::write_atomic(&dst_active, b"203.0.113.113/32\r\n").is_ok() {
                         preserved += 1;
                     }
                 }
                 "any" => {
-                    if fs::write(&dst_active, b"").is_ok() {
+                    if core::write_atomic(&dst_active, b"").is_ok() {
                         preserved += 1;
                     }
                 }
                 "loaded" => {
                     if let Some(bytes) = &old_active {
-                        if fs::write(&dst_active, bytes).is_ok() {
+                        if core::write_atomic(&dst_active, bytes).is_ok() {
                             preserved += 1;
                         }
                     }
@@ -1973,7 +1973,7 @@ pub fn set_manager_hold(version: &str) {
     if let Some(dir) = p.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let _ = fs::write(p, clean(version));
+    let _ = core::write_atomic(&p, clean(version).as_bytes());
 }
 
 pub fn clear_manager_hold() {
@@ -2183,7 +2183,7 @@ pub fn download_manager_update(
     let cwd = dest
         .parent()
         .map(|p| p.to_path_buf())
-        .unwrap_or_else(std::env::temp_dir);
+        .unwrap_or_else(core::temp_root);
     let ua = concat!("ZapretDeck/", env!("CARGO_PKG_VERSION"));
     core::download_file_with_progress(
         &release.url,
@@ -2374,10 +2374,7 @@ pub fn write_manager_start_marker() {
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let _ = fs::write(
-        &path,
-        format!("{} {}", core::APP_VERSION, core::now_string()),
-    );
+    let _ = core::write_atomic(&path, format!("{} {}", core::APP_VERSION, core::now_string()).as_bytes());
 }
 
 /// Removes stale helper artifacts from an earlier self-update.

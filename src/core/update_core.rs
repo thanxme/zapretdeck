@@ -67,18 +67,6 @@ pub fn release_url(version: &str) -> String {
     )
 }
 
-pub(crate) fn unique_temp(prefix: &str) -> PathBuf {
-    let id = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    std::env::temp_dir().join(format!("{prefix}-{id}"))
-}
-
 pub(crate) fn copy_dir_with(
     src: &Path,
     dst: &Path,

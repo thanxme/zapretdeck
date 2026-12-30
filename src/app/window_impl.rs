@@ -137,7 +137,7 @@ impl eframe::App for App {
         }
         if ctx.input(|i| !i.events.is_empty()) {
             self.last_user_input = Instant::now();
-            *self.shared.last_input.lock().unwrap() = self.last_user_input;
+            *core::lock(&self.shared.last_input) = self.last_user_input;
         }
         // Unsaved list edits count as user activity and block automatic
         // updates (both the UI path and the background worker path).
@@ -147,7 +147,7 @@ impl eframe::App for App {
             .store(unsaved_lists, Ordering::SeqCst);
         if unsaved_lists {
             self.last_user_input = Instant::now();
-            *self.shared.last_input.lock().unwrap() = self.last_user_input;
+            *core::lock(&self.shared.last_input) = self.last_user_input;
         }
         self.tick_timers(ctx);
         if self.force_apply_requested {

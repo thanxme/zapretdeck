@@ -157,7 +157,7 @@ pub fn ensure_fake_defaults(env: &Env) {
         }
     }
     if ok {
-        let _ = fs::write(&ver_path, ver);
+        let _ = write_atomic(&ver_path, ver.as_bytes());
     }
 }
 

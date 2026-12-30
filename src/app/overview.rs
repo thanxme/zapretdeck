@@ -1442,7 +1442,7 @@ impl App {
                 // The list is used again: re-check its freshness right away
                 // instead of waiting for the hourly scheduler tick.
                 self.ipset_list = core::ListStatus::Checking;
-                *self.shared.next_lists.lock().unwrap() = Instant::now();
+                *core::lock(&self.shared.next_lists) = Instant::now();
             }
             if !applied && ipset == "loaded" {
                 // Nothing to restore: there is no ipset-all.txt.backup. The

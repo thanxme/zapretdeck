@@ -156,7 +156,7 @@ pub fn mark_native_running(running: bool) {
     let path = native_active_marker_path();
     if running {
         let _ = fs::create_dir_all(manager_config_dir());
-        let _ = fs::write(path, "1");
+        let _ = core::write_atomic(&path, b"1");
     } else {
         let _ = fs::remove_file(path);
     }
@@ -218,12 +218,12 @@ fn write_meta(info: &InstalledInfo) -> std::io::Result<()> {
         info.source_url,
         info.release_url
     );
-    fs::write(meta_path(), text)
+    core::write_atomic(&meta_path(), text.as_bytes())
 }
 
 fn write_license() {
     let _ = fs::create_dir_all(component_dir());
-    let _ = fs::write(license_path(), LICENSE_TEXT);
+    let _ = core::write_atomic(&license_path(), LICENSE_TEXT.as_bytes());
 }
 
 // ===================== data types =====================
@@ -315,7 +315,7 @@ impl IntegrityReport {
             self.status,
             self.note.replace('\n', " ")
         );
-        let _ = fs::write(integrity_path(), text);
+        let _ = core::write_atomic(&integrity_path(), text.as_bytes());
     }
 
     pub fn load() -> Option<IntegrityReport> {
@@ -998,10 +998,10 @@ pub fn save_config_values(v: &ConfigValues, lang: &str) -> Result<(), String> {
         root.set("autostart", Json::Bool(false));
     }
     let text = json_to_string(&root);
-    fs::write(&path, &text).map_err(|e| format!("config_write: {e}"))?;
+    core::write_atomic(&path, text.as_bytes()).map_err(|e| format!("config_write: {e}"))?;
     // Keep the official client's portable config in sync when it is installed.
     if is_installed() && data_dir().is_dir() {
-        let _ = fs::write(official_config_path(), &text);
+        let _ = core::write_atomic(&official_config_path(), text.as_bytes());
     }
     Ok(())
 }
@@ -1030,7 +1030,7 @@ pub fn ensure_official_config(lang: &str) -> Result<ConfigValues, String> {
     let v = ensure_manager_config(lang)?;
     fs::create_dir_all(data_dir()).map_err(|e| format!("config_dir: {e}"))?;
     if let Ok(text) = fs::read_to_string(config_path()) {
-        let _ = fs::write(official_config_path(), text);
+        let _ = core::write_atomic(&official_config_path(), text.as_bytes());
     }
     ensure_markers();
     Ok(v)
@@ -1038,8 +1038,8 @@ pub fn ensure_official_config(lang: &str) -> Result<ConfigValues, String> {
 
 pub fn ensure_markers() {
     let _ = fs::create_dir_all(data_dir());
-    let _ = fs::write(data_dir().join(".first_run_done_mtproto"), "");
-    let _ = fs::write(data_dir().join(".ipv6_warned"), "");
+    let _ = core::write_atomic(&data_dir().join(".first_run_done_mtproto"), b"");
+    let _ = core::write_atomic(&data_dir().join(".ipv6_warned"), b"");
 }
 
 fn config_values_at_path(path: &Path, lang: &str) -> Option<ConfigValues> {
@@ -1129,7 +1129,7 @@ pub fn failed_update_version() -> Option<String> {
 
 pub fn set_failed_update_version(version: &str) {
     let _ = fs::create_dir_all(manager_config_dir());
-    let _ = fs::write(failed_update_path(), version.trim());
+    let _ = core::write_atomic(&failed_update_path(), version.trim().as_bytes());
 }
 
 pub fn clear_failed_update_version() {
@@ -1152,7 +1152,7 @@ pub fn disable_upstream_updates() {
         return;
     }
     root.set("check_updates", Json::Bool(false));
-    let _ = fs::write(&path, json_to_string(&root));
+    let _ = core::write_atomic(&path, json_to_string(&root).as_bytes());
 }
 
 // ===================== random / link =====================
@@ -1736,15 +1736,16 @@ fn backup_current() -> Result<Option<BackupInfo>, String> {
         path = backups_dir().join(format!("{base}.exe"));
         n += 1;
     }
-    fs::write(&path, &bytes).map_err(|_| "backup_failed".to_string())?;
+    core::write_atomic(&path, &bytes).map_err(|_| "backup_failed".to_string())?;
     let side = backup_sidecar(&path);
     let release_url = current_meta.release_url.clone();
-    let _ = fs::write(
+    let _ = core::write_atomic(
         &side,
         format!(
             "version={}\nsha256={}\nsaved_at={}\nrelease_url={}\n",
             version, sha, now, release_url
-        ),
+        )
+        .as_bytes(),
     );
     prune_backups();
     Ok(Some(BackupInfo {

@@ -180,7 +180,7 @@ pub(super) fn spawn_test_job(
     {
         return false;
     }
-    *shared.cancel.lock().unwrap() = Some(cancel.clone());
+    *core::lock(&shared.cancel) = Some(cancel.clone());
     let _ = tx.send(Msg::TestBegin { mode, auto });
 
     std::thread::spawn(move || {
@@ -368,7 +368,7 @@ pub(super) fn spawn_test_job(
             restored,
         });
         shared.testing.store(false, Ordering::SeqCst);
-        *shared.cancel.lock().unwrap() = None;
+        *core::lock(&shared.cancel) = None;
     });
     true
 }
@@ -643,7 +643,7 @@ pub(super) fn update_cycle(env: core::Env, tx: UiSender, shared: Shared) {
 /// safe idle moment, starts the helper and exits so it can relaunch the app.
 pub(super) fn manager_update_cycle(tx: UiSender, shared: Shared) {
     let finish = |shared: &Shared| shared.manager_update_running.store(false, Ordering::SeqCst);
-    let cwd = std::env::temp_dir();
+    let cwd = core::temp_root();
     let release = match update::fetch_manager_release(&cwd) {
         Ok(r) => r,
         Err(e) => {
@@ -785,7 +785,7 @@ pub(super) fn tgproxy_update_cycle(tx: UiSender, shared: Shared) {
                             != Some(release.version.as_str())
                     {
                         if shared.tgproxy_busy.swap(true, Ordering::SeqCst) {
-                            *shared.next_tgproxy_check.lock().unwrap() =
+                            *core::lock(&shared.next_tgproxy_check) =
                                 Instant::now() + Duration::from_secs(300);
                         } else {
                             let lang = settings.lang.clone();
@@ -823,7 +823,7 @@ pub(super) fn dpi_update_cycle(tx: UiSender, shared: Shared) {
                 if let Some(installed) = dpi::installed_info() {
                     if dpi::is_newer(&installed.version, &release.version) {
                         if shared.dpi_op_busy.swap(true, Ordering::SeqCst) {
-                            *shared.next_dpi_check.lock().unwrap() =
+                            *core::lock(&shared.next_dpi_check) =
                                 Instant::now() + Duration::from_secs(300);
                         } else {
                             let keep = settings.dpi_keep_backups;
@@ -891,10 +891,10 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
             && !shared.testing.load(Ordering::Relaxed)
             && !shared.op_busy.load(Ordering::Relaxed)
         {
-            let due = { *shared.next_run.lock().unwrap() <= now };
+            let due = { *core::lock(&shared.next_run) <= now };
             if due {
                 let secs = shared.auto_secs.load(Ordering::Relaxed).max(60);
-                *shared.next_run.lock().unwrap() = now + Duration::from_secs(secs);
+                *core::lock(&shared.next_run) = now + Duration::from_secs(secs);
                 let _ = spawn_test_job(
                     env.clone(),
                     tx.clone(),
@@ -907,10 +907,10 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
         }
 
         if shared.update_check.load(Ordering::Relaxed) && env.valid() {
-            let due = { *shared.next_update.lock().unwrap() <= now };
+            let due = { *core::lock(&shared.next_update) <= now };
             if due && !shared.update_running.swap(true, Ordering::SeqCst) {
                 let secs = shared.update_secs.load(Ordering::Relaxed).max(3600);
-                *shared.next_update.lock().unwrap() = now + Duration::from_secs(secs);
+                *core::lock(&shared.next_update) = now + Duration::from_secs(secs);
                 let env2 = env.clone();
                 let tx2 = tx.clone();
                 let shared2 = shared.clone();
@@ -924,10 +924,10 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
         }
 
         if shared.manager_update_check.load(Ordering::Relaxed) {
-            let due = { *shared.next_manager_update.lock().unwrap() <= now };
+            let due = { *core::lock(&shared.next_manager_update) <= now };
             if due && !shared.manager_update_running.swap(true, Ordering::SeqCst) {
                 let secs = shared.manager_update_secs.load(Ordering::Relaxed).max(3600);
-                *shared.next_manager_update.lock().unwrap() =
+                *core::lock(&shared.next_manager_update) =
                     now + Duration::from_secs(secs);
                 let tx2 = tx.clone();
                 let shared2 = shared.clone();
@@ -940,10 +940,10 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
         // zapret). In auto mode the new version is installed with backup,
         // SHA-256 verification and automatic restart if it was running.
         if shared.tgproxy_update_check.load(Ordering::Relaxed) && tgproxy::is_installed() {
-            let due = { *shared.next_tgproxy_check.lock().unwrap() <= now };
+            let due = { *core::lock(&shared.next_tgproxy_check) <= now };
             if due && !shared.tgproxy_check_running.swap(true, Ordering::SeqCst) {
                 let secs = shared.tgproxy_update_secs.load(Ordering::Relaxed).max(3600);
-                *shared.next_tgproxy_check.lock().unwrap() =
+                *core::lock(&shared.next_tgproxy_check) =
                     now + Duration::from_secs(secs);
                 let tx2 = tx.clone();
                 let shared2 = shared.clone();
@@ -960,10 +960,10 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
             && dpi::is_installed()
             && !shared.dpi_op_busy.load(Ordering::SeqCst)
         {
-            let due = { *shared.next_dpi_check.lock().unwrap() <= now };
+            let due = { *core::lock(&shared.next_dpi_check) <= now };
             if due && !shared.dpi_update_running.swap(true, Ordering::SeqCst) {
                 let secs = shared.dpi_update_secs.load(Ordering::Relaxed).max(3600);
-                *shared.next_dpi_check.lock().unwrap() = now + Duration::from_secs(secs);
+                *core::lock(&shared.next_dpi_check) = now + Duration::from_secs(secs);
                 let tx2 = tx.clone();
                 let shared2 = shared.clone();
                 std::thread::spawn(move || {
@@ -985,10 +985,10 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
             && !shared.dpi_op_busy.load(Ordering::SeqCst)
             && !shared.apply_claimed.load(Ordering::SeqCst)
         {
-            let due = { *shared.next_integrity.lock().unwrap() <= now };
+            let due = { *core::lock(&shared.next_integrity) <= now };
             if due && !shared.integrity_running.swap(true, Ordering::SeqCst) {
                 let secs = shared.integrity_secs.load(Ordering::Relaxed).max(3600);
-                *shared.next_integrity.lock().unwrap() =
+                *core::lock(&shared.next_integrity) =
                     now + Duration::from_secs(secs);
                 let env2 = env.clone();
                 let tx2 = tx.clone();
@@ -1018,9 +1018,9 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
             && !shared.op_busy.load(Ordering::Relaxed)
             && !shared.testing.load(Ordering::Relaxed)
         {
-            let due = { *shared.next_lists.lock().unwrap() <= now };
+            let due = { *core::lock(&shared.next_lists) <= now };
             if due && !shared.lists_running.swap(true, Ordering::SeqCst) {
-                *shared.next_lists.lock().unwrap() = now + Duration::from_secs(3600);
+                *core::lock(&shared.next_lists) = now + Duration::from_secs(3600);
                 let env2 = env.clone();
                 let tx2 = tx.clone();
                 let flag = shared.lists_running.clone();
@@ -1525,24 +1525,6 @@ pub(super) fn schedule_app_restart() {
 }
 
 pub(super) fn clear_temp_files() -> usize {
-    let dir = std::env::temp_dir();
-    let mut n = 0;
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            if name.starts_with("zapret-") || name.starts_with("zapret_") {
-                let p = e.path();
-                let ok = if p.is_dir() {
-                    std::fs::remove_dir_all(&p).is_ok()
-                } else {
-                    std::fs::remove_file(&p).is_ok()
-                };
-                if ok {
-                    n += 1;
-                }
-            }
-        }
-    }
-    n
+    core::clear_own_temp_files()
 }
 

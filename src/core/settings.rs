@@ -650,7 +650,7 @@ impl Settings {
                 h.ts, h.strategy, h.t1, h.t2, h.total
             ));
         }
-        let _ = fs::write(path, out);
+        let _ = write_atomic(&path, out.as_bytes());
     }
 }
 

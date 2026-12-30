@@ -169,7 +169,7 @@ pub(crate) fn apply_downloaded_list(env: &Env, hosts: bool, content: String) -> 
         append_hosts(&content)
     } else {
         fs::create_dir_all(env.lists()).is_ok()
-            && fs::write(env.lists().join("ipset-all.txt"), content.as_bytes()).is_ok()
+            && write_atomic(&env.lists().join("ipset-all.txt"), content.as_bytes()).is_ok()
     };
     if ok {
         ListOutcome::Updated
@@ -185,14 +185,7 @@ pub(crate) fn download_text_with_progress(
     on_progress: &mut dyn FnMut(Option<f32>),
     cancel: &AtomicBool,
 ) -> Result<String, NetError> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let temp = std::env::temp_dir().join(format!(
-        "zapret-list-download-{}-{stamp}.tmp",
-        std::process::id()
-    ));
+    let temp = unique_temp("zapret-list-download").with_extension("tmp");
     let result = download_file_with_progress(
         url,
         &temp,
@@ -257,6 +250,6 @@ pub fn append_hosts(content: &str) -> bool {
 /// [`update_list`], which appends only the missing entries).
 pub fn rewrite_hosts(content: &str) -> bool {
     let normalized = content.replace("\r\n", "\n").replace('\n', "\r\n");
-    fs::write(hosts_file_path(), normalized.as_bytes()).is_ok()
+    write_atomic(&hosts_file_path(), normalized.as_bytes()).is_ok()
 }
 

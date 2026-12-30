@@ -25,7 +25,6 @@ impl App {
             self.settings.close_to_tray = true;
             self.settings.close_ask_done = true;
         }
-        self.auto_update = self.settings.auto_update;
         self.shared
             .update_check
             .store(self.settings.update_check, Ordering::SeqCst);
@@ -34,13 +33,13 @@ impl App {
             .store(self.settings.auto_update, Ordering::SeqCst);
         core::set_auto_update(&self.env, self.settings.auto_update);
         if mode == "off" {
-            *self.shared.next_update.lock().unwrap() =
+            *core::lock(&self.shared.next_update) =
                 Instant::now() + Duration::from_secs(365 * 24 * 3600);
             self.update_state = UpdateState::Disabled;
         } else if old == "off" {
             // Enabling updates starts with an immediate check. Switching
             // between notify and auto keeps the current countdown.
-            *self.shared.next_update.lock().unwrap() = Instant::now();
+            *core::lock(&self.shared.next_update) = Instant::now();
             self.update_state = UpdateState::Checking;
         }
         // Leaving auto mode cancels a staged automatic install; the user
@@ -197,10 +196,7 @@ impl App {
     /// Manual hosts install: the downloaded entries go to Notepad and the real
     /// hosts file is revealed in Explorer.
     pub(super) fn open_hosts_manual(&mut self, content: String) {
-        let temp = std::env::temp_dir().join(format!(
-            "zapret-hosts-{}.txt",
-            std::process::id()
-        ));
+        let temp = core::temp_root().join(format!("zapret-hosts-{}.txt", std::process::id()));
         if std::fs::write(&temp, content.as_bytes()).is_ok() {
             let _ = std::process::Command::new("notepad.exe").arg(&temp).spawn();
         }
@@ -814,7 +810,7 @@ impl App {
         }
         if self.settings.auto_select && res.mode == "auto" && self.profile.has_tests {
             self.shared.auto_enabled.store(true, Ordering::SeqCst);
-            *self.shared.next_run.lock().unwrap() = Instant::now() + Duration::from_secs(5);
+            *core::lock(&self.shared.next_run) = Instant::now() + Duration::from_secs(5);
             self.push_zapret_log("[AUTO] Strategy auto-selection scheduled after the update.");
         }
     }

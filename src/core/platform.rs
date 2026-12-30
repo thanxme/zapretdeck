@@ -174,7 +174,7 @@ pub fn set_auto_update(env: &Env, enabled: bool) {
     let _ = fs::create_dir_all(env.utils());
     let path = env.utils().join("check_updates.enabled");
     if enabled {
-        let _ = fs::write(path, "ENABLED");
+        let _ = write_atomic(&path, b"ENABLED");
     } else {
         let _ = fs::remove_file(path);
     }

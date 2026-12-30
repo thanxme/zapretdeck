@@ -6,10 +6,8 @@
 use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io::Write;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Comment used by zapret to keep an otherwise unused list non-empty.
 pub const EMPTY_PLACEHOLDER: &str = "# Never leave this file empty";
@@ -17,8 +15,6 @@ pub const EMPTY_PLACEHOLDER: &str = "# Never leave this file empty";
 pub const PLACEHOLDER_DOMAIN: &str = "domain.example.abc";
 /// Example IP exclusion shipped in the official user list.
 const PLACEHOLDER_IP: &str = "203.0.113.113";
-
-static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum ListKind {
@@ -377,7 +373,7 @@ fn write_backup(root: &Path, kind: ListKind, bytes: &[u8]) -> Result<PathBuf, St
         path = root.join(format!("{stamp}-{n}-{}", kind.file_name()));
         n += 1;
     }
-    fs::write(&path, bytes).map_err(|e| format!("backup write: {e}"))?;
+    crate::core::write_atomic(&path, bytes).map_err(|e| format!("backup write: {e}"))?;
     Ok(path)
 }
 
@@ -421,60 +417,7 @@ pub fn save(
     }
 
     fs::create_dir_all(lists_dir).map_err(|e| format!("create lists folder: {e}"))?;
-    let mut last_err: Option<std::io::Error> = None;
-    let mut saved = false;
-    for _ in 0..16 {
-        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = lists_dir.join(format!(
-            ".{}.{}.{}.tmp",
-            kind.file_name(),
-            std::process::id(),
-            seq
-        ));
-        let mut file = match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-        {
-            Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                last_err = Some(e);
-                continue;
-            }
-            Err(e) => {
-                last_err = Some(e);
-                break;
-            }
-        };
-        let write_result = file
-            .write_all(content.as_bytes())
-            .and_then(|_| file.sync_all());
-        drop(file);
-        if let Err(e) = write_result {
-            let _ = fs::remove_file(&tmp);
-            last_err = Some(e);
-            break;
-        }
-        match fs::rename(&tmp, &path) {
-            Ok(()) => {
-                saved = true;
-                break;
-            }
-            Err(e) => {
-                let _ = fs::remove_file(&tmp);
-                last_err = Some(e);
-                break;
-            }
-        }
-    }
-    if !saved {
-        return Err(format!(
-            "write: {}",
-            last_err
-                .map(|e| e.to_string())
-                .unwrap_or_else(|| "could not create a temporary file".to_string())
-        ));
-    }
+    crate::core::write_atomic(&path, content.as_bytes()).map_err(|e| format!("write: {e}"))?;
 
     let fingerprint = hash_bytes(true, Some(content.as_bytes()));
     Ok(SaveOutcome {
@@ -488,7 +431,7 @@ pub fn save(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     static TEST_SEQ: AtomicUsize = AtomicUsize::new(0);
 

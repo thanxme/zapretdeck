@@ -292,7 +292,7 @@ fn save_integrity(ok: bool, expected: &str, actual: &str) -> Option<IntegrityInf
         checked_at
     );
     let _ = fs::create_dir_all(component_dir());
-    let _ = fs::write(integrity_path(), text);
+    let _ = core::write_atomic(&integrity_path(), text.as_bytes());
     Some(IntegrityInfo {
         ok,
         expected: expected.to_string(),
@@ -350,12 +350,12 @@ fn write_meta(info: &InstalledInfo) -> std::io::Result<()> {
         info.source_url,
         info.release_url
     );
-    fs::write(meta_path(), text)
+    core::write_atomic(&meta_path(), text.as_bytes())
 }
 
 fn write_license() {
     let _ = fs::create_dir_all(component_dir());
-    let _ = fs::write(license_path(), LICENSE_TEXT);
+    let _ = core::write_atomic(&license_path(), LICENSE_TEXT.as_bytes());
 }
 
 fn jget<'a>(v: &'a Json, key: &str) -> Option<&'a Json> {
@@ -584,7 +584,7 @@ fn backup_current() -> Result<Option<BackupInfo>, String> {
         "version={}\nsha256={}\nsaved_at={}\n",
         version, sha, now
     );
-    if fs::write(backup_sidecar(&file), side_text).is_err() {
+    if core::write_atomic(&backup_sidecar(&file), side_text.as_bytes()).is_err() {
         let _ = fs::remove_file(&file);
         return Err("backup_failed".into());
     }

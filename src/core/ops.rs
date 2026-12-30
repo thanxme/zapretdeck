@@ -190,7 +190,7 @@ pub fn install_service(
     let raw_log = raw.clone();
     let mut log = |s: &str| {
         {
-            let mut r = raw_log.lock().unwrap();
+            let mut r = lock(&raw_log);
             r.push_str(s);
             r.push('\n');
         }
@@ -219,7 +219,7 @@ pub fn install_service(
     .on_prompt(
         profile.strategy_prompt,
         Box::new(move || {
-            let snapshot = raw_for_strategy.lock().unwrap();
+            let snapshot = lock(&raw_for_strategy);
             menu_strategy_index(&snapshot, &target_for_strategy).unwrap_or_else(|| "0".into())
         }),
     );
@@ -318,7 +318,7 @@ pub fn diagnostics(
     let raw_for_line = raw.clone();
     let mut wrapped = move |s: &str| {
         {
-            let mut r = raw_for_line.lock().unwrap();
+            let mut r = lock(&raw_for_line);
             r.push_str(s);
             r.push('\n');
         }
@@ -328,13 +328,13 @@ pub fn diagnostics(
     let raw_for_conflicts = raw.clone();
     let mut ask_conf = ask_conflicts;
     let conflicts_noarg: Box<dyn FnMut() -> String + Send> = Box::new(move || {
-        let snapshot = raw_for_conflicts.lock().unwrap().clone();
+        let snapshot = lock(&raw_for_conflicts).clone();
         ask_conf(&snapshot)
     });
     let raw_for_cache = raw.clone();
     let mut ask_c = ask_cache;
     let cache_noarg: Box<dyn FnMut() -> String + Send> = Box::new(move || {
-        let snapshot = raw_for_cache.lock().unwrap().clone();
+        let snapshot = lock(&raw_for_cache).clone();
         ask_c(&snapshot)
     });
 
@@ -364,7 +364,7 @@ pub fn set_game_filter(env: &Env, mode: u8, tcp: &str, udp: &str) {
 
 pub fn set_youtube_ws(env: &Env, mode: &str) {
     let _ = fs::create_dir_all(env.utils());
-    let _ = fs::write(env.utils().join("youtube_ws.enabled"), format!("mode={mode}\r\n"));
+    let _ = write_atomic(&env.utils().join("youtube_ws.enabled"), format!("mode={mode}\r\n").as_bytes());
 }
 
 pub(crate) const YT_WS_TEST_OVERRIDE: &[u8] = b"mode=disabled\r\n";
@@ -407,11 +407,11 @@ pub fn begin_test_youtube_ws_override(env: &Env) -> bool {
         }
         None => data.extend_from_slice(b"ABSENT\n"),
     }
-    if fs::write(&backup, &data).is_err() {
+    if write_atomic(&backup, &data).is_err() {
         return false;
     }
     if fs::create_dir_all(env.utils()).is_err()
-        || fs::write(&path, YT_WS_TEST_OVERRIDE).is_err()
+        || write_atomic(&path, YT_WS_TEST_OVERRIDE).is_err()
     {
         let _ = fs::remove_file(&backup);
         return false;
@@ -431,7 +431,7 @@ pub fn end_test_youtube_ws_override(env: &Env) {
     let current = fs::read(&path).ok();
     if current.as_deref() == Some(YT_WS_TEST_OVERRIDE) {
         if data.starts_with(b"PRESENT\n") {
-            let _ = fs::write(&path, &data[8..]);
+            let _ = write_atomic(&path, &data[8..]);
         } else if data.starts_with(b"ABSENT\n") {
             let _ = fs::remove_file(&path);
         }

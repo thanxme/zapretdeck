@@ -513,7 +513,7 @@ pub(crate) fn write_game_filter_state(
             } else {
                 let _ = fs::create_dir_all(&dir);
                 // 1.8/1.9 only check that the file exists.
-                fs::write(&path, "ENABLED\r\n").is_ok()
+                write_atomic(&path, b"ENABLED\r\n").is_ok()
             }
         }
         GameFilterKind::SingleLine => {
@@ -529,7 +529,7 @@ pub(crate) fn write_game_filter_state(
                     2 => "udp",
                     _ => "all",
                 };
-                fs::write(&path, format!("{m}\r\n")).is_ok()
+                write_atomic(&path, format!("{m}\r\n").as_bytes()).is_ok()
             }
         }
         GameFilterKind::KeyValue => {
@@ -542,7 +542,7 @@ pub(crate) fn write_game_filter_state(
                 _ => "disabled",
             };
             let text = format!("mode={m}\ntcp={tcp}\nudp={udp}\n");
-            fs::write(dir.join("game_filter.enabled"), text).is_ok()
+            write_atomic(&dir.join("game_filter.enabled"), text.as_bytes()).is_ok()
         }
     }
 }

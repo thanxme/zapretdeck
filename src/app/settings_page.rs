@@ -50,7 +50,7 @@ impl App {
         let mut action: Option<Action> = None;
         let mut hint_popup: Option<String> = None;
 
-        let mut start = self.start_with_windows;
+        let mut start = self.settings.start_with_windows;
         let mut close_to_tray = self.settings.close_to_tray;
         let mut drag_scroll = self.settings.drag_scroll_by_mouse;
         let mut ui_scale = self.settings.ui_scale.clamp(100, 150);
@@ -330,7 +330,7 @@ impl App {
             "not scheduled".to_string()
         };
         let next_text = if mode != "off" {
-            let t = *self.shared.next_update.lock().unwrap();
+            let t = *core::lock(&self.shared.next_update);
             let left = t.saturating_duration_since(Instant::now());
             format!(
                 "{:02}:{:02}:{:02}",
@@ -1195,8 +1195,7 @@ impl App {
         }
 
 
-        if start != self.start_with_windows {
-            self.start_with_windows = start;
+        if start != self.settings.start_with_windows {
             self.settings.start_with_windows = start;
             core::set_start_with_windows(start);
             let tray_was = self.settings.close_to_tray;
@@ -1262,7 +1261,7 @@ impl App {
             if self.settings.update_check {
                 let secs = self.settings.update_check_hours.max(1) as u64 * 3600;
                 let delay = if update_startup { 2 } else { secs };
-                *self.shared.next_update.lock().unwrap() =
+                *core::lock(&self.shared.next_update) =
                     Instant::now() + Duration::from_secs(delay);
             }
         }
@@ -1280,7 +1279,7 @@ impl App {
                 } else {
                     secs
                 };
-                *self.shared.next_integrity.lock().unwrap() =
+                *core::lock(&self.shared.next_integrity) =
                     Instant::now() + Duration::from_secs(delay);
             }
         }
@@ -1328,7 +1327,7 @@ impl App {
                 .integrity_auto
                 .store(integrity_auto, Ordering::SeqCst);
             if integrity_auto {
-                *self.shared.next_integrity.lock().unwrap() =
+                *core::lock(&self.shared.next_integrity) =
                     Instant::now() + Duration::from_secs(2);
             }
             self.notify_toggle(&t_integrity_auto, integrity_auto);
@@ -1358,7 +1357,7 @@ impl App {
                     self.settings.auto_select = false;
                     self.shared.auto_enabled.store(false, Ordering::SeqCst);
                     let secs = self.settings.auto_select_hours.max(1) as u64 * 3600;
-                    *self.shared.next_run.lock().unwrap() =
+                    *core::lock(&self.shared.next_run) =
                         Instant::now() + Duration::from_secs(secs);
                     self.save_settings();
                     let auto_label = self.lv(
@@ -1372,7 +1371,6 @@ impl App {
                     mode = "notify".to_string();
                 }
                 if self.settings.start_with_windows {
-                    self.start_with_windows = false;
                     self.settings.start_with_windows = false;
                     core::set_start_with_windows(false);
                     self.save_settings();
@@ -1398,7 +1396,7 @@ impl App {
             let secs = sched.max(1) as u64 * 3600;
             self.shared.update_secs.store(secs, Ordering::SeqCst);
             if self.settings.update_check {
-                *self.shared.next_update.lock().unwrap() =
+                *core::lock(&self.shared.next_update) =
                     Instant::now() + Duration::from_secs(secs);
             }
             self.save_settings();
@@ -1416,7 +1414,7 @@ impl App {
                 .store(secs, Ordering::SeqCst);
             if enabled {
                 let delay = if mgr_update_startup { 2 } else { secs };
-                *self.shared.next_manager_update.lock().unwrap() =
+                *core::lock(&self.shared.next_manager_update) =
                     Instant::now() + Duration::from_secs(delay);
             }
             if !enabled {
@@ -1465,7 +1463,7 @@ impl App {
                 .manager_update_secs
                 .store(secs, Ordering::SeqCst);
             if self.settings.manager_update_mode != "off" {
-                *self.shared.next_manager_update.lock().unwrap() =
+                *core::lock(&self.shared.next_manager_update) =
                     Instant::now() + Duration::from_secs(secs);
             }
             self.save_settings();
@@ -1475,7 +1473,7 @@ impl App {
             if self.settings.manager_update_mode != "off" {
                 let secs = self.settings.manager_update_hours.max(1) as u64 * 3600;
                 let delay = if mgr_update_startup { 2 } else { secs };
-                *self.shared.next_manager_update.lock().unwrap() =
+                *core::lock(&self.shared.next_manager_update) =
                     Instant::now() + Duration::from_secs(delay);
             }
             self.save_settings();

@@ -59,7 +59,7 @@ impl FileCheck {
         for p in &self.foreign {
             out.push_str(&format!("foreign={p}\n"));
         }
-        let _ = fs::write(path, out);
+        let _ = write_atomic(&path, out.as_bytes());
     }
 
     pub fn load() -> Option<Self> {

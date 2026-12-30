@@ -206,7 +206,7 @@ impl App {
     }
 
     pub(super) fn stop_test(&mut self) {
-        let handle = self.shared.cancel.lock().unwrap().clone();
+        let handle = core::lock(&self.shared.cancel).clone();
         let already_stopping = handle
             .as_ref()
             .map(|c| c.load(Ordering::SeqCst))
@@ -393,7 +393,7 @@ impl App {
         let hours_short = self.lv("ч", "h");
 
         let next_run = if self.settings.auto_select {
-            let t = *self.shared.next_run.lock().unwrap();
+            let t = *core::lock(&self.shared.next_run);
             let left = t.saturating_duration_since(Instant::now());
             format!(
                 "{:02}:{:02}:{:02}",
@@ -802,7 +802,7 @@ impl App {
             }
             self.shared.auto_enabled.store(auto, Ordering::SeqCst);
             let secs = self.settings.auto_select_hours.max(1) as u64 * 3600;
-            *self.shared.next_run.lock().unwrap() =
+            *core::lock(&self.shared.next_run) =
                 Instant::now() + Duration::from_secs(secs);
             self.save_settings();
             if auto && !tray_was {
@@ -819,7 +819,7 @@ impl App {
             let secs = hours.max(1) as u64 * 3600;
             self.shared.auto_secs.store(secs, Ordering::SeqCst);
             if self.settings.auto_select {
-                *self.shared.next_run.lock().unwrap() =
+                *core::lock(&self.shared.next_run) =
                     Instant::now() + Duration::from_secs(secs);
             }
             self.save_settings();

@@ -102,8 +102,6 @@ jobs:
     name: Reproducible build (R2)
     needs: build
     runs-on: windows-latest
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}\zd-repro-target
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,6 +134,13 @@ jobs:
           rustc --version
           cargo --version
           rustup show active-toolchain
+
+      - name: Use separate target directory
+        shell: pwsh
+        run: |
+          $target = "$env:RUNNER_TEMP\zd-repro-target"
+          "CARGO_TARGET_DIR=$target" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          Write-Output "CARGO_TARGET_DIR=$target"
 
       - name: Configure reproducible build flags
         shell: pwsh

@@ -1,0 +1,335 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to check and build (e.g. v1.0.2). Leave empty for a dry run of the current commit."
+        required: false
+        default: ""
+        type: string
+      create_draft:
+        description: "With a tag: create/update a draft GitHub Release (never publishes it)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  ZAPRETDECK_STRICT_BUILD: "1"
+
+jobs:
+  preflight:
+    name: Preflight (version and tag)
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+      is_tag: ${{ steps.meta.outputs.is_tag }}
+      create_release: ${{ steps.meta.outputs.create_release }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ inputs.tag != '' && inputs.tag || github.ref }}
+
+      - name: Validate version, tag and commit
+        id: meta
+        shell: pwsh
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+          CREATE_DRAFT: ${{ inputs.create_draft }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $toml = Get-Content -Raw -Encoding UTF8 Cargo.toml
+          $m = [regex]::Match($toml, '(?m)^version\s*=\s*"([^"]+)"')
+          if (-not $m.Success) { throw "Cargo.toml: version not found" }
+          $version = $m.Groups[1].Value
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Cargo.toml version is not X.Y.Z: $version" }
+          $lock = Get-Content -Raw -Encoding UTF8 Cargo.lock
+          $lm = [regex]::Match($lock, '(?s)name = "zapretdeck"\s+version = "([^"]+)"')
+          if (-not $lm.Success -or $lm.Groups[1].Value -ne $version) {
+            throw "Cargo.lock version ($($lm.Groups[1].Value)) does not match Cargo.toml ($version); run cargo check to refresh the lock file"
+          }
+
+          $fromTag = $env:GITHUB_EVENT_NAME -eq "push"
+          $tagInput = if ($env:TAG_INPUT) { $env:TAG_INPUT.Trim() } else { "" }
+          $tag = if ($fromTag) { $env:GITHUB_REF_NAME } elseif ($tagInput -ne "") { $tagInput } else { "v$version" }
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Tag must look like vX.Y.Z, got: $tag" }
+          if ($tag -ne "v$version") { throw "Tag $tag does not match Cargo.toml version $version" }
+
+          $createRelease = "false"
+          $isTag = "false"
+          $sha = $env:GITHUB_SHA
+          if ($fromTag -or $tagInput -ne "") {
+            $isTag = "true"
+            $type = ""
+            $type = git cat-file -t "refs/tags/$tag" 2>$null
+            if ($LASTEXITCODE -ne 0 -or -not $type) { throw "Tag $tag does not exist in the repository" }
+            if ($type.Trim() -ne "tag") { throw "Tag $tag must be an annotated tag (git tag -a)" }
+            $sha = (git rev-parse "refs/tags/$tag^{commit}").Trim()
+            git fetch origin main --quiet
+            if ($LASTEXITCODE -ne 0) { throw "git fetch origin main failed" }
+            git merge-base --is-ancestor $sha FETCH_HEAD
+            if ($LASTEXITCODE -ne 0) { throw "Tag $tag commit $sha is not on main" }
+            if ($fromTag -or $env:CREATE_DRAFT -eq "true") { $createRelease = "true" }
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          "sha=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          "is_tag=$isTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          "create_release=$createRelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          Write-Output "version=$version tag=$tag sha=$sha is_tag=$isTag create_release=$createRelease"
+
+  build:
+    name: Build, test and stage release files
+    needs: preflight
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ needs.preflight.outputs.sha }}
+
+      - name: Set up MSYS2 (GCC + binutils for windres)
+        id: msys2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Add MSYS2 UCRT64 to PATH and check tools
+        shell: pwsh
+        run: |
+          $ucrt = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
+          if (-not (Test-Path -LiteralPath "$ucrt\windres.exe")) {
+            throw "windres.exe not found in $ucrt"
+          }
+          $ucrt | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
+          $env:Path = "$ucrt;$env:Path"
+          windres --version | Select-Object -First 1
+          gcc --version | Select-Object -First 1
+
+      - name: Install pinned Rust toolchain (GNU)
+        shell: pwsh
+        run: |
+          rustup set default-host x86_64-pc-windows-gnu
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustc --version
+          cargo --version
+          rustup show active-toolchain
+
+      - name: Configure reproducible build flags
+        shell: pwsh
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          $target = "$workspace\target"
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+          $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { "$env:USERPROFILE\.rustup" }
+          $flags = @(
+            "-D warnings",
+            "--remap-path-prefix=$workspace=/src",
+            "--remap-path-prefix=$target=/src\target",
+            "--remap-path-prefix=$cargoHome=/cargo",
+            "--remap-path-prefix=$rustupHome=/rustup"
+          ) -join " "
+          "RUSTFLAGS=$flags" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          Write-Output "RUSTFLAGS=$flags"
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          cache-on-failure: false
+
+      - name: cargo check (release)
+        run: cargo check --release --locked
+
+      - name: cargo test (release)
+        run: cargo test --release --locked -- --test-threads=1
+
+      - name: cargo build (release)
+        run: cargo build --release --locked
+
+      - name: Verify artifact
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\verify-artifact.ps1 -Path target\release\ZapretDeck.exe -CargoToml Cargo.toml -SummaryPath "$env:GITHUB_STEP_SUMMARY"
+
+      - name: Reproducible rebuild in a separate target directory
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspace = $env:GITHUB_WORKSPACE
+          $target = "$env:RUNNER_TEMP\zd-release-repro"
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+          $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { "$env:USERPROFILE\.rustup" }
+          $env:CARGO_TARGET_DIR = $target
+          $env:RUSTFLAGS = @(
+            "-D warnings",
+            "--remap-path-prefix=$workspace=/src",
+            "--remap-path-prefix=$target=/src\target",
+            "--remap-path-prefix=$cargoHome=/cargo",
+            "--remap-path-prefix=$rustupHome=/rustup"
+          ) -join " "
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { throw "reproducible rebuild failed" }
+          $main = (Get-FileHash -LiteralPath "$workspace\target\release\ZapretDeck.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $repro = (Get-FileHash -LiteralPath "$target\release\ZapretDeck.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "build job : $main"
+          Write-Output "repro job : $repro"
+          if ($main -ne $repro) {
+            Write-Output "::error::Release build is not reproducible: SHA-256 differs between the two builds"
+            exit 1
+          }
+          $lines = @(
+            "",
+            "### Release reproducibility check: PASSED",
+            "",
+            "| Build | SHA-256 |",
+            "|---|---|",
+            "| build (``target``) | ``$main`` |",
+            "| separate target dir | ``$repro`` |",
+            ""
+          ) -join "`n"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $lines -Encoding UTF8
+
+      - name: Stage release files
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          IS_TAG: ${{ needs.preflight.outputs.is_tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:VERSION
+          $tag = $env:TAG
+          $isTag = $env:IS_TAG -eq "true"
+          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -LiteralPath target\release\ZapretDeck.exe -Destination dist\ZapretDeck.exe -Force
+
+          $endRev = "HEAD"
+          if ($isTag) {
+            $tagObj = git rev-parse -q --verify "refs/tags/$tag" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $tagObj) { $endRev = $tag }
+          }
+          $override = "release-notes\$tag.md"
+          $notes = ""
+          if (Test-Path -LiteralPath $override) {
+            $notes = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $override).Path, [Text.Encoding]::UTF8)
+          } else {
+            $prev = git describe --tags --abbrev=0 --match "v[0-9]*" "$endRev^" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $prev) {
+              $log = git log --pretty=format:"- %s" "$prev..$endRev"
+            } else {
+              $log = git log --pretty=format:"- %s" $endRev
+            }
+            if ($LASTEXITCODE -ne 0) { throw "git log failed while building release notes" }
+            $entries = @($log | Where-Object { $_ -ne $null -and $_.Trim() -ne "" })
+            $notes = "# ZapretDeck $version`n`n## Changes`n`n" + ($entries -join "`n") + "`n"
+          }
+          $notes = $notes.TrimEnd() + "`n"
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [IO.File]::WriteAllText("$PWD\dist\release-notes.md", $notes, $utf8)
+
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\make-release-manifest.ps1 -ExePath dist\ZapretDeck.exe -Version $version -Tag $tag -NotesFile dist\release-notes.md -OutPath dist\latest.json
+          if ($LASTEXITCODE -ne 0) { throw "make-release-manifest.ps1 failed" }
+
+          $exe = Get-Item -LiteralPath dist\ZapretDeck.exe
+          $hash = (Get-FileHash -LiteralPath dist\ZapretDeck.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$PWD\dist\ZapretDeck.exe.sha256", "$hash  ZapretDeck.exe`n", $utf8)
+          $body = $notes.TrimEnd() + "`n`n**SHA-256:** ``$hash```n**Size:** $($exe.Length) bytes`n"
+          [IO.File]::WriteAllText("$PWD\dist\release-notes.md", $body, $utf8)
+          Get-Content -Raw -Encoding UTF8 dist\latest.json
+          Write-Output "staged: $($exe.Length) bytes, sha256=$hash"
+
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Draft GitHub Release (does not publish)
+    needs: [preflight, build]
+    if: needs.preflight.outputs.create_release == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Create or update draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = $env:VERSION
+          $tag = $env:TAG
+          $title = "ZapretDeck $version"
+          $notesFile = "dist\release-notes.md"
+          foreach ($f in @("dist\ZapretDeck.exe", "dist\latest.json", "dist\ZapretDeck.exe.sha256", $notesFile)) {
+            if (-not (Test-Path -LiteralPath $f)) { throw "missing staged file: $f" }
+          }
+
+          $existingJson = gh release view $tag --json isDraft,assets 2>$null
+          $existing = $null
+          if ($LASTEXITCODE -eq 0 -and $existingJson) { $existing = $existingJson | ConvertFrom-Json }
+          if ($existing) {
+            if (-not $existing.isDraft) { throw "Release $tag already exists and is published; refusing to modify it" }
+            gh release edit $tag --title $title --notes-file $notesFile
+          } else {
+            gh release create $tag --draft --verify-tag --title $title --notes-file $notesFile
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release create/edit failed" }
+
+          gh release upload $tag dist\ZapretDeck.exe dist\latest.json dist\ZapretDeck.exe.sha256 --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+
+          $viewJson = gh release view $tag --json isDraft,url,assets
+          if ($LASTEXITCODE -ne 0) { throw "gh release view failed" }
+          $view = $viewJson | ConvertFrom-Json
+          if (-not $view.isDraft) { throw "Release $tag is not a draft; refusing to continue" }
+          foreach ($name in @("ZapretDeck.exe", "latest.json", "ZapretDeck.exe.sha256")) {
+            $local = Get-Item -LiteralPath "dist\$name"
+            $asset = $view.assets | Where-Object { $_.name -eq $name } | Select-Object -First 1
+            if (-not $asset) { throw "asset $name is missing from the release" }
+            if ([int64]$asset.size -ne [int64]$local.Length) { throw "asset $name size mismatch: release=$($asset.size) local=$($local.Length)" }
+          }
+          Write-Output "Draft release ready: $($view.url)"
+          Write-Output "Review the draft and click Publish release (keep 'Set as latest release'). The updater only sees published releases."
+          $lines = @(
+            "",
+            "### Draft release created: ``$tag``",
+            "",
+            "- URL: $($view.url)",
+            "- Assets: ``ZapretDeck.exe``, ``latest.json``, ``ZapretDeck.exe.sha256``",
+            "- The workflow does **not** publish it. Review the assets and click **Publish release** (keep *Set as latest release*).",
+            ""
+          ) -join "`n"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $lines -Encoding UTF8

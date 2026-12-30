@@ -34,9 +34,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-artifact.ps1
 - Если меняете поведение или настройки — обновите README и встроенную справку (`src/help.rs`).
 - Не коммитьте `target/`, `dist/`, временные файлы и личные данные (логи, домены, IP).
 
-## Релизы
+## Релизы (владелец)
 
-Релизы выпускает владелец репозитория по тегу `vX.Y.Z` (workflow `.github/workflows/release.yml`): PR с версией в `Cargo.toml`/`Cargo.lock` → тег → черновик релиза → проверка → публикация. Подробности — в README → «Как выпустить релиз». В PR не меняйте версию проекта без необходимости.
+Релиз собирается workflow `.github/workflows/release.yml` при push аннотированного тега `vX.Y.Z` (тег должен указывать на коммит из `main`). Workflow ничего не публикует сам: он создаёт **черновик** GitHub Release с файлами `ZapretDeck.exe`, `latest.json` и `ZapretDeck.exe.sha256`; публикация — вручную кнопкой **Publish release** в GitHub (оставьте «Set as latest release»). Пока релиз в черновике, автообновление у пользователей его не видит.
+
+1. Сделать PR с версией: `Cargo.toml` (`version = "X.Y.Z"`), обновить `Cargo.lock` (`cargo check --release --locked`), после зелёных проверок смержить в `main`. Версия в `Cargo.toml`, `Cargo.lock` и теге должна совпадать (`vX.Y.Z`).
+2. При желании написать заметки релиза в `release-notes/vX.Y.Z.md`; иначе они будут собраны из сообщений коммитов с предыдущего тега.
+3. Поставить и запушить аннотированный тег:
+
+```powershell
+git tag -a vX.Y.Z -m "ZapretDeck X.Y.Z"
+git push origin vX.Y.Z
+```
+
+4. Workflow `Release`: `preflight` (версия, тег, коммит в `main`) → `build` (`cargo check/test/build --release --locked`, `verify-artifact.ps1`, повторная сборка в отдельном каталоге и сравнение SHA-256, генерация `latest.json` скриптом `scripts\make-release-manifest.ps1`) → `release` (`gh release create --draft`, загрузка файлов, проверка размеров; без публикации).
+5. Проверка без создания релиза: Actions → **Release** → **Run workflow**, поле `tag` оставить пустым (`create_draft` выключен) — workflow соберёт и проверит файлы в артефакте `release-dist`, ничего не меняя на GitHub. С существующим тегом: указать `tag` и включить `create_draft` (создаст/обновит черновик; уже опубликованный релиз workflow не трогает и завершается ошибкой).
+
+В обычных PR не меняйте версию проекта без необходимости.
 
 ## Лицензия
 

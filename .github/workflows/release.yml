@@ -247,7 +247,7 @@ jobs:
             $entries = @($log | Where-Object { $_ -ne $null -and $_.Trim() -ne "" })
             $notes = "# ZapretDeck $version`n`n## Changes`n`n" + ($entries -join "`n") + "`n"
           }
-          $notes = $notes.TrimEnd() + "`n"
+          $notes = ($notes -replace "`r`n", "`n" -replace "`r", "`n").TrimEnd() + "`n"
           $utf8 = New-Object System.Text.UTF8Encoding($false)
           [IO.File]::WriteAllText("$PWD\dist\release-notes.md", $notes, $utf8)
 

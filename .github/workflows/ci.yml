@@ -172,7 +172,9 @@ jobs:
         shell: pwsh
         run: |
           $builtPath = "$env:CARGO_TARGET_DIR\release\ZapretDeck.exe"
-          $referencePath = "$(Get-Location).Path\artifact\ZapretDeck.exe"
+          $referencePath = "$((Get-Location).Path)\artifact\ZapretDeck.exe"
+          if (-not (Test-Path -LiteralPath $builtPath)) { throw "repro build not found: $builtPath" }
+          if (-not (Test-Path -LiteralPath $referencePath)) { throw "downloaded artifact not found: $referencePath" }
           $built = (Get-FileHash -LiteralPath $builtPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $reference = (Get-FileHash -LiteralPath $referencePath -Algorithm SHA256).Hash.ToLowerInvariant()
           Write-Output "build job : $reference"

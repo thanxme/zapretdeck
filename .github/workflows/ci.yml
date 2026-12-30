@@ -29,19 +29,19 @@ jobs:
         id: msys2
         uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: false
-          install: mingw-w64-x86_64-gcc
+          install: mingw-w64-ucrt-x86_64-gcc
 
-      - name: Add MinGW-w64 to PATH and check tools
+      - name: Add MSYS2 UCRT64 to PATH and check tools
         shell: pwsh
         run: |
-          $mingw = "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
-          if (-not (Test-Path -LiteralPath "$mingw\windres.exe")) {
-            throw "windres.exe not found in $mingw"
+          $ucrt = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
+          if (-not (Test-Path -LiteralPath "$ucrt\windres.exe")) {
+            throw "windres.exe not found in $ucrt"
           }
-          $mingw | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
-          $env:Path = "$mingw;$env:Path"
+          $ucrt | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
+          $env:Path = "$ucrt;$env:Path"
           windres --version | Select-Object -First 1
           gcc --version | Select-Object -First 1
 
@@ -110,19 +110,19 @@ jobs:
         id: msys2
         uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: false
-          install: mingw-w64-x86_64-gcc
+          install: mingw-w64-ucrt-x86_64-gcc
 
-      - name: Add MinGW-w64 to PATH and check tools
+      - name: Add MSYS2 UCRT64 to PATH and check tools
         shell: pwsh
         run: |
-          $mingw = "${{ steps.msys2.outputs.msys2-location }}\mingw64\bin"
-          if (-not (Test-Path -LiteralPath "$mingw\windres.exe")) {
-            throw "windres.exe not found in $mingw"
+          $ucrt = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
+          if (-not (Test-Path -LiteralPath "$ucrt\windres.exe")) {
+            throw "windres.exe not found in $ucrt"
           }
-          $mingw | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
-          $env:Path = "$mingw;$env:Path"
+          $ucrt | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
+          $env:Path = "$ucrt;$env:Path"
           windres --version | Select-Object -First 1
           gcc --version | Select-Object -First 1
 

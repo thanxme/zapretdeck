@@ -85,7 +85,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-artifact.ps1
 Требования:
 
 - Rust **1.101.0** с GNU-тулчейном `x86_64-pc-windows-gnu` (версия закреплена в `rust-toolchain.toml`; хост задаётся командой `rustup set default-host x86_64-pc-windows-gnu`, MSVC Build Tools не нужны);
-- MinGW-w64: `gcc` и `windres` (MSYS2: `pacman -S mingw-w64-x86_64-gcc`), каталог `C:\msys64\mingw64\bin` в `PATH` или переменная `WINDRES` с путём к `windres.exe`.
+- MinGW-w64 из MSYS2 **UCRT64**: `gcc` и `windres` (`pacman -S mingw-w64-ucrt-x86_64-gcc`), каталог `C:\msys64\ucrt64\bin` в `PATH` или переменная `WINDRES` с путём к `windres.exe`.
 
 ```powershell
 cargo check --release --locked

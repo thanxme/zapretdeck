@@ -59,8 +59,8 @@ fn fail_or_warn(strict: bool, err: &str) {
         panic!(
             "не удалось встроить ресурсы (иконка и версия): {err}\n\
              Строгий режим включён для release-сборки и при {STRICT_ENV}=1.\n\
-             Установите MinGW-w64 (MSYS2: pacman -S mingw-w64-x86_64-gcc), \
-             добавьте C:\\msys64\\mingw64\\bin в PATH или задайте переменную WINDRES."
+             Установите MinGW-w64 (MSYS2 UCRT64: pacman -S mingw-w64-ucrt-x86_64-gcc), \
+             добавьте C:\\msys64\\ucrt64\\bin в PATH или задайте переменную WINDRES."
         );
     }
     println!(

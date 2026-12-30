@@ -1,5 +1,7 @@
 # ZapretDeck
 
+[![CI](https://github.com/thanxme/zapretdeck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/thanxme/zapretdeck/actions/workflows/ci.yml)
+
 Менеджер для Windows, объединяющий управление обходом DPI-блокировок через zapret, локальный Telegram-прокси, DPI-детектор, это по своей сути обычный UI. Cделан через нейросеть, вайбкод в истинном понимании. Изначально писался для себя, но может кому-то пригодиться и будет интересно. Проект открыт к предложениям по улучшению функционала и исправлению ошибок.
 
 ## Скриншоты
@@ -62,9 +64,10 @@ certutil -hashfile .\ZapretDeck.exe SHA256
 3. При желании проверьте файл антивирусом или на VirusTotal и соберите проект из исходников:
 
 ```powershell
-cargo check --release
-cargo test --release -- --test-threads=1
-cargo build --release
+cargo check --release --locked
+cargo test --release --locked -- --test-threads=1
+cargo build --release --locked
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-artifact.ps1
 ```
 
 Результат сборки: `target\release\ZapretDeck.exe`.
@@ -79,15 +82,25 @@ cargo build --release
 
 ## Сборка
 
-Требования: Rust (edition 2021) и `windres` из MinGW в `PATH` (или переменная окружения `WINDRES`).
+Требования:
+
+- Rust **1.101.0** с GNU-тулчейном `x86_64-pc-windows-gnu` (версия закреплена в `rust-toolchain.toml`; хост задаётся командой `rustup set default-host x86_64-pc-windows-gnu`, MSVC Build Tools не нужны);
+- MinGW-w64: `gcc` и `windres` (MSYS2: `pacman -S mingw-w64-x86_64-gcc`), каталог `C:\msys64\mingw64\bin` в `PATH` или переменная `WINDRES` с путём к `windres.exe`.
 
 ```powershell
-cargo check --release
-cargo test --release -- --test-threads=1
-cargo build --release
+cargo check --release --locked
+cargo test --release --locked -- --test-threads=1
+cargo build --release --locked
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-artifact.ps1
 ```
 
-Результат: `target\release\ZapretDeck.exe`.
+Результат: `target\release\ZapretDeck.exe`. Скрипт `scripts\verify-artifact.ps1` проверяет размер файла, версию из `Cargo.toml` в VersionInfo (`FileVersion`, `ProductVersion`, `OriginalFilename`, `ProductName`, `FileDescription`, `InternalName`) и печатает SHA-256. Коды выхода: `0` — проверка пройдена, `1` — артефакт не прошёл проверку, `2` — не удалось прочитать `Cargo.toml`.
+
+Строгая сборка ресурсов: в `release` и при `ZAPRETDECK_STRICT_BUILD=1` (используется в CI) ошибка `windres` или отсутствие иконки/версии останавливают сборку с понятным сообщением; в `debug` без флага выводится предупреждение, и exe собирается без ресурсов.
+
+CI (`.github/workflows/ci.yml`, `windows-latest`, GNU-тулчейн) выполняет `cargo check`, `cargo test` и `cargo build` с `RUSTFLAGS="-D warnings"`, проверяет артефакт скриптом, загружает exe и отдельным заданием собирает проект заново в другом каталоге `target` для сравнения SHA-256.
+
+Воспроизводимость: exe собирается байт-в-байт при одинаковых версиях `rustc` и MinGW-w64 (`gcc`/binutils), если заданы `-Wl,--no-insert-timestamp` (уже в `build.rs`) и `--remap-path-prefix` для каталогов репозитория, `target`, `.cargo` и `.rustup` в одинаковые виртуальные пути (как в `ci.yml`). Без `--remap-path-prefix` хеш зависит от абсолютного пути сборки.
 
 ## Обновления
 

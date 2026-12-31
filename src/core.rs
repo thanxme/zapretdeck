@@ -619,10 +619,19 @@ mod tests {
         assert!(create_shortcut_at(&exe, &lnk));
         assert!(lnk.is_file());
         let target = shortcut_target(&lnk).expect("shortcut target");
-        assert_eq!(
-            target.to_string_lossy().to_lowercase().replace('/', "\\"),
-            exe.to_string_lossy().to_lowercase().replace('/', "\\")
-        );
+        // The shell link may store/resolve 8.3 short names (for example when
+        // TEMP is `%USERPROFILE%\AppData\Local\Temp` on a CI runner whose
+        // profile name is longer than 8 characters), so compare the resolved
+        // long paths rather than the raw spelling.
+        let norm = |p: &Path| -> String {
+            fs::canonicalize(p)
+                .unwrap_or_else(|_| p.to_path_buf())
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_lowercase()
+                .replace('/', "\\")
+        };
+        assert_eq!(norm(&target), norm(&exe));
         let _ = fs::remove_dir_all(&root);
     }
 

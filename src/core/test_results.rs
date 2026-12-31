@@ -5,17 +5,47 @@
 use super::*;
 
 // ===================== Tests =====================
+/// Resolves `utils\test zapret.ps1` and makes sure the real file (after
+/// canonicalization, so symlinks/junctions cannot escape) stays inside the
+/// `utils` folder of this zapret installation.
+pub(crate) fn validated_test_script(env: &Env) -> Result<PathBuf, &'static str> {
+    let ps1 = env.utils().join("test zapret.ps1");
+    if !ps1.is_file() {
+        return Err("not_found");
+    }
+    let utils = env.utils().canonicalize().map_err(|_| "not_found")?;
+    let resolved = ps1.canonicalize().map_err(|_| "not_accessible")?;
+    if !resolved.starts_with(&utils) {
+        return Err("outside_utils");
+    }
+    Ok(resolved)
+}
+
 pub fn run_test_script(
     env: &Env,
     kind: &str,
     on_line: &mut dyn FnMut(&str),
     cancel: &AtomicBool,
 ) -> i32 {
-    let ps1 = env.utils().join("test zapret.ps1");
-    if !ps1.is_file() {
-        on_line("[ERROR] 'utils\\test zapret.ps1' not found");
-        return -1;
-    }
+    let ps1 = match validated_test_script(env) {
+        Ok(p) => p,
+        Err("outside_utils") => {
+            on_line("[ERROR] 'utils\\test zapret.ps1' resolves outside the utils folder");
+            return -1;
+        }
+        Err("not_accessible") => {
+            on_line("[ERROR] 'utils\\test zapret.ps1' is not accessible");
+            return -1;
+        }
+        Err(_) => {
+            on_line("[ERROR] 'utils\\test zapret.ps1' not found");
+            return -1;
+        }
+    };
+    on_line(&format!(
+        "[INFO] Running: powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\"",
+        ps1.display()
+    ));
     let type_arg = if kind == "dpi" { "2" } else { "1" };
     let mut responder = MenuResponder::new(
         vec![

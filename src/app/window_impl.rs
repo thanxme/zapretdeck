@@ -158,7 +158,10 @@ impl eframe::App for App {
         self.handle_resize(ctx);
 
         let palette = Palette::for_theme(&self.settings.theme);
-        let bg = palette.bg;
+        // Paint the fixed theme artwork on the background layer before any
+        // panel; panels and cards are translucent and blend over it.
+        self.theme_bg.paint(ctx, &self.settings.theme);
+        let bg = palette.sidebar;
         let tab = self.tab;
         if tab != self.last_tab {
             self.last_tab = tab;
@@ -265,14 +268,13 @@ impl eframe::App for App {
                 .show(ctx, |ui| self.side(ui));
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(bg))
+            .frame(egui::Frame::none().fill(Color32::TRANSPARENT))
             .show(ctx, |ui| {
                 // One scrollbar style for every tab, including Strategies and
                 // Strategy finder which render outside the shared page scroll.
                 style_floating_scroll(ui, &palette);
                 match tab {
                 Tab::Overview
-                | Tab::Lists
                 | Tab::ZapretSettings
                 | Tab::AppSettings
                 | Tab::TgProxy
@@ -280,7 +282,6 @@ impl eframe::App for App {
                     if matches!(
                         tab,
                         Tab::Overview
-                            | Tab::Lists
                             | Tab::ZapretSettings
                             | Tab::AppSettings
                             | Tab::TgProxy
@@ -288,7 +289,6 @@ impl eframe::App for App {
                     ) {
                         let title = match tab {
                             Tab::Overview => self.lv("Главное", "Overview"),
-                            Tab::Lists => self.lv("Списки", "Lists"),
                             Tab::ZapretSettings => {
                                 self.lv("Настройки zapret", "zapret settings")
                             }
@@ -328,8 +328,6 @@ impl eframe::App for App {
                                     ui.set_width(ui.available_width());
                                     if tab == Tab::Overview {
                                         self.overview(ui);
-                                    } else if tab == Tab::Lists {
-                                        self.lists_tab(ui);
                                     } else if tab == Tab::ZapretSettings {
                                         self.settings_tab(ui, SettingsPart::Zapret);
                                     } else if tab == Tab::AppSettings {
@@ -380,6 +378,11 @@ impl eframe::App for App {
                         self.nav_skip_spy = true;
                     }
                 }
+                Tab::Lists => {
+                    // The Lists tab has its own layout: pinned header/tabs,
+                    // action row and restart banner above a page scroll area.
+                    self.lists_page(ui);
+                }
                 Tab::Strategies => {
                     egui::Frame::none()
                         .inner_margin(Margin::same(24.0))
@@ -396,6 +399,8 @@ impl eframe::App for App {
         self.draw_changelog_window(ctx);
         self.draw_integrity_dialog(ctx);
         self.draw_backup_dialog(ctx);
+        self.draw_wizard(ctx);
+        self.draw_hosts_dialog(ctx);
         self.draw_modal(ctx);
         self.draw_toast(ctx);
         let active = self.busy

@@ -70,7 +70,8 @@ ZapretDeck — менеджер для Windows, который объединя�
 ## Первый запуск
 - Менеджер работает с папкой zapret, в которой лежит файл ZapretDeck.exe. Если файлы zapret не найдены, Главное предложит скачать официальный архив.
 - Для запуска службы Windows и работы драйвера WinDivert нужны права администратора. Без них доступны чтение состояния, нативный Telegram-прокси, DPI-детектор и часть настроек.
-- Язык RU/EN и светлая/тёмная тема переключаются в верхней панели. Масштаб интерфейса 100–150% находится в разделе «Настройки приложения → Интерфейс».
+- При первом запуске открывается мастер настройки: папка zapret → проверка окружения → выбор стратегии → включение обхода → Telegram-прокси (по желанию) → «Интерфейс и запуск» (тема, автозапуск, ярлык). Мастер можно пропустить и запустить заново в «Настройки приложения → Мастер настройки».
+- Язык RU/EN и тема переключаются в верхней панели. Доступны четыре темы: стандартные нейтральные «Светлая» и «Тёмная» и тематические с фоновыми артами «Лунная принцесса» (тёмная) и «Тушь и красный» (светлая); выбрать тему можно карточками с превью в разделе «Настройки приложения → Интерфейс» или на последнем шаге мастера. Значок солнца/луны переключает светлую и тёмную тему внутри выбранного семейства. Масштаб интерфейса 100–150% находится в разделе «Настройки приложения → Интерфейс».
 - Левое меню сворачивается в узкую панель иконок и разворачивается обратно кнопкой с тремя полосками в левом верхнем углу; состояние запоминается.
 
 ## С чего начать
@@ -100,7 +101,8 @@ ZapretDeck is a Windows manager that brings together control of DPI bypass throu
 ## First launch
 - The manager works with a zapret folder containing ZapretDeck.exe. If zapret files are not found, Overview offers to download the official archive.
 - Administrator rights are required to install/run the Windows service and manage the WinDivert driver. Without them, status reading, the native Telegram proxy, the DPI detector and some settings remain available.
-- The RU/EN language and light/dark theme are switched in the top bar. Interface scale 100–150% is in “App settings → Interface”.
+- The setup wizard opens on first launch: zapret folder → environment check → strategy selection → enabling the bypass → Telegram proxy (optional) → “Appearance and startup” (theme, autostart, shortcut). The wizard can be skipped and re-run in “App settings → Setup wizard”.
+- The RU/EN language and the theme are switched in the top bar. Four themes are available: the standard neutral “Light” and “Dark” and the themed artwork skins “Moon Princess” (dark) and “Ink & Red” (light); pick one with the preview cards in “App settings → Interface” or on the last step of the wizard. The sun/moon icon swaps light and dark inside the selected family. Interface scale 100–150% is in “App settings → Interface”.
 - The left menu collapses into a narrow icon rail and expands back with the three-line button in the top-left corner; the state is remembered.
 
 ## Where to start
@@ -282,6 +284,14 @@ The “Strategy finder” section helps you find a working strategy for your con
 - При изменении файла вне приложения (например, в Блокноте) неизменённое поле перезагрузится автоматически. Если у вас есть несохранённые правки, появится выбор: «Загрузить с диска» или «Оставить мои изменения».
 - Несохранённые правки защищены: при уходе из раздела или закрытии приложения появится подтверждение, а автоматическое обновление не применяется, пока правки не сохранены или не отменены.
 
+## Файл hosts
+- В «Главное» → «Обновить hosts» можно скачать официальный список записей и открыть диалог «Обновление файла hosts». В нём показано, сколько записей будет добавлено и какие именно строки новые; уже существующие записи не дублируются.
+- «Добавить записи» дописывает только отсутствующие в hosts записи, не меняя остальное содержимое. «Заменить полностью» заменяет файл hosts скачанным списком целиком. «Вручную» открывает скачанные записи в Блокноте и файл hosts в Проводнике и ничего не записывает.
+- Перед любой записью текущий файл hosts сохраняется в %APPDATA%\ZapretDeck\backups\hosts\hosts-ГГГГММДД-ЧЧММСС-<причина>.bak (причины: add, replace, restore); хранятся последние 10 копий. Если копию сохранить не удалось, файл hosts не изменяется. Сама запись атомарная и требует прав администратора.
+- Кнопка «Откатить hosts…» в диалоге (видна, когда есть резервные копии) открывает список копий с датой, причиной и размером. Перед восстановлением текущий hosts сохраняется как копия restore, затем файл заменяется содержимым выбранной копии байт в байт; откат тоже можно отменить.
+- Фоновая проверка актуальности списка hosts только читает файл и ничего не меняет; сам файл hosts изменяется только по нажатию кнопки в диалоге.
+- Если в hosts есть записи youtube.com / youtu.be, приложение предупреждает о них: такие записи могут мешать обходу.
+
 ## Связанные настройки
 - Режим IPSet в разделе «Главное» → «Настройки фильтров» определяет, используется ли ipset-all.txt.
 - Если нужный домен уже есть в list-exclude-user.txt или его IP в ipset-exclude-user.txt, обход не будет его обрабатывать — проверьте исключения.
@@ -312,6 +322,14 @@ Official lists (list-general.txt, list-google.txt, list-exclude.txt, ipset-exclu
 - After saving, changes take effect only after the bypass is restarted. When the bypass is running, the list card offers to restart it.
 - If a file changes outside the app (for example, in Notepad), an unchanged editor reloads automatically. If you have unsaved edits, you can choose “Load from disk” or “Keep my changes”.
 - Unsaved edits are protected: leaving the section or closing the app asks for confirmation, and automatic updates are not applied while edits are unsaved or unresolved.
+
+## hosts file
+- Overview → “Update hosts file” downloads the official list of entries and opens the “Hosts file update” dialog. It shows how many entries will be added and which lines are new; existing entries are not duplicated.
+- “Append entries” adds only the missing entries without changing the rest of the file. “Replace completely” replaces the hosts file with the downloaded list. “Manually” opens the downloaded entries in Notepad and the hosts file in Explorer and writes nothing.
+- Before any write the current hosts file is saved to %APPDATA%\ZapretDeck\backups\hosts\hosts-YYYYMMDD-HHMMSS-<reason>.bak (reasons: add, replace, restore); the latest 10 copies are kept. If the backup cannot be written, hosts is not changed. The write itself is atomic and requires administrator rights.
+- The “Roll back hosts…” button in the dialog (shown when backups exist) opens the list of copies with date, reason and size. Before restoring, the current hosts file is saved as a restore copy, then replaced with the selected copy byte for byte; the rollback itself can be undone too.
+- The background freshness check only reads the hosts file and changes nothing; hosts is modified only when a button is pressed in the dialog.
+- If hosts contains youtube.com / youtu.be entries, the app warns about them: such entries may interfere with the bypass.
 
 ## Related settings
 - IPSet mode in Overview → Filter settings decides whether ipset-all.txt is used.
@@ -504,7 +522,7 @@ The exact check set depends on the engine and selected tests.
 ## Целостность файлов и скрытие WinDivert
 - Проверка целостности сравнивает официальные файлы zapret с эталоном и сообщает об отсутствующих или изменённых файлах. Свои файлы и папки можно добавить в исключения.
 - Автоматическая проверка может запускаться после изменений (обновление, переустановка, откат, восстановление из бэкапа, переключение скрытия WinDivert, обновление списков, изменение набора стратегий) и по расписанию. Успешные проверки проходят тихо; уведомление появляется только при проблемах.
-- «Скрывать WinDivert от античитов» заменяет WinDivert.dll и WinDivert64.sys на скрытые файлы windivert-hide. Скрываются только имена службы и файла драйвера; устройство \\.\WinDivert и подпись драйвера не скрываются, защита от античитов не гарантируется. После обновления скрытие применяется заново; при несовместимости тумблер выключается и появляется уведомление.
+- «Скрывать WinDivert от античитов» заменяет WinDivert.dll и WinDivert64.sys на скрытые файлы windivert-hide. Скрываются только имена службы и файла драйвера; устройство \\.\WinDivert и подпись драйвера не скрываются, защита от античитов не гарантируется. Файлы не встроены в приложение: они скачиваются с GitHub (bol-van/zapret-win-bundle, папка windivert-hide) при включении, проверяются по SHA-256 и показываются в окне подтверждения. После обновления, переустановки или отката zapret скрытие не применяется автоматически: тумблер выключается и появляется уведомление; повторное включение берёт файлы из кэша.
 
 ## Если обновление не удалось
 - Проверьте интернет, доступность GitHub и VPN/прокси.
@@ -532,7 +550,7 @@ The exact check set depends on the engine and selected tests.
 ## File integrity and WinDivert hiding
 - File integrity checks compare official zapret files against the reference and report missing or modified files. Your own files and folders can be excluded.
 - Automatic checks can run after changes (update, reinstall, rollback, backup restore, WinDivert hiding toggle, list update, strategy set change) and on a schedule. Successful checks are silent; notifications appear only on problems.
-- “Hide WinDivert from anti-cheats” replaces WinDivert.dll and WinDivert64.sys with hidden windivert-hide files. Only driver service and file names are hidden; the \\.\WinDivert device and driver signature are not, so anti-cheat protection is not guaranteed. After an update hiding is re-applied; if incompatible, the toggle is turned off and a notification appears.
+- “Hide WinDivert from anti-cheats” replaces WinDivert.dll and WinDivert64.sys with hidden windivert-hide files. Only driver service and file names are hidden; the \\.\WinDivert device and driver signature are not, so anti-cheat protection is not guaranteed. The files are not embedded into the app: they are downloaded from GitHub (bol-van/zapret-win-bundle, windivert-hide folder) when enabling, verified by SHA-256 and shown in a confirmation dialog. After an update, reinstall or rollback of zapret hiding is not re-applied automatically: the toggle is turned off and a notification appears; re-enabling uses the cached files.
 
 ## If an update fails
 - Check the internet, GitHub availability and VPN/proxy.
@@ -569,7 +587,8 @@ The exact check set depends on the engine and selected tests.
 
 ## Скрытие WinDivert
 - «Скрывать WinDivert от античитов» заменяет WinDivert.dll и WinDivert64.sys на скрытые файлы windivert-hide. Скрываются только имена службы и файла драйвера; устройство \\.\WinDivert и подпись драйвера не скрываются, защита от античитов не гарантируется.
-- После обновления скрытие применяется заново; при несовместимости тумблер выключается и появляется уведомление. Флажок «Сверять файлы с репозиторием при включении» сверяет файлы с GitHub (репозиторий bol-van/zapret-win-bundle, папка windivert-hide).
+- Файлы windivert-hide (WinDivert.dll, Monkey64.sys) скачиваются с GitHub (bol-van/zapret-win-bundle, ветка master, папка windivert-hide) при включении и проверяются по SHA-256; в приложении они не встроены. Если файлы в репозитории отличаются от проверенных, показываются оба хэша и запрашивается подтверждение. Скачанные файлы кэшируются в %APPDATA%\ZapretDeck\windivert-hide\files.
+- После обновления, переустановки или отката zapret скрытие сбрасывается: тумблер выключается и появляется уведомление. Включите его снова — файлы уже в кэше, повторное скачивание не требуется.
 
 ## Расположение zapret
 - В разделе показан полный путь к папке zapret и кнопка «Открыть папку zapret».
@@ -597,7 +616,8 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 
 ## WinDivert hiding
 - “Hide WinDivert from anti-cheats” replaces WinDivert.dll and WinDivert64.sys with hidden windivert-hide files. Only driver service and file names are hidden; the \\.\WinDivert device and driver signature are not, so anti-cheat protection is not guaranteed.
-- After an update hiding is re-applied; if incompatible, the toggle is turned off and a notification appears. The “Verify files against the repository when enabling” checkbox verifies the files against GitHub (the bol-van/zapret-win-bundle repository, windivert-hide folder).
+- The windivert-hide files (WinDivert.dll, Monkey64.sys) are downloaded from GitHub (bol-van/zapret-win-bundle, master branch, windivert-hide folder) when enabling and verified by SHA-256; they are not embedded into the app. If the repository files differ from the verified ones, both hashes are shown and confirmation is requested. The downloaded files are cached in %APPDATA%\ZapretDeck\windivert-hide\files.
+- After an update, reinstall or rollback of zapret hiding is reset: the toggle is turned off and a notification appears. Enable it again — the files are already cached, no re-download is needed.
 
 ## zapret location
 - The section shows the full zapret folder path and the “Open zapret folder” button.
@@ -620,15 +640,17 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Рядом с названием показана версия ZapretDeck. Бейдж «zapret v…» открывает папку zapret; при наведении показывается подсказка «Открыть папку zapret».
 - Колокольчик открывает историю уведомлений. Значок «?» рядом открывает справку (также F1).
 - Кнопка-статус обновлений показывает состояние проверки/загрузки и запускает проверку обновлений.
-- RU/EN переключает язык, значок солнца/луны — тему. Кнопки справа сворачивают, разворачивают и закрывают окно.
+- RU/EN переключает язык; значок солнца/луны переключает светлую и тёмную тему в выбранном семействе (стандартные «Светлая»/«Тёмная» или тематические «Лунная принцесса»/«Тушь и красный»), а все четыре темы выбираются карточками в настройках и мастере. Кнопки справа сворачивают, разворачивают и закрывают окно.
 
 ## Запуск и окно
 - «Сворачивать в трей при закрытии» скрывает окно в системный трей вместо завершения приложения.
 - «Запускать вместе с Windows» добавляет автозапуск (в фоне, в трее). При включении он автоматически включает «Сворачивать в трей при закрытии» — так же, как включение автоподбора стратегий или автообновления.
 - Автоподбор стратегий, автообновление и запуск с Windows работают в фоне, пока приложение открыто или находится в трее. При выключении сворачивания в трей автоподбор и автозапуск выключаются, а автообновление переходит в режим «Только уведомлять».
 - Кнопка «Создать ярлык» в блоке «Ярлык на рабочем столе» создаёт ярлык для запуска приложения.
+- «Запускать без запроса UAC» создаёт задачи Планировщика заданий Windows «ZapretDeck» и «ZapretDeck Autostart»: приложение и автозапуск стартуют с правами администратора без окна UAC. При выключении опции задачи удаляются, а автозапуск возвращается к обычному запуску с запросом UAC.
 
 ## Интерфейс
+- Тема выбирается карточками с превью (2×2): стандартные нейтральные «Светлая» и «Тёмная» без фоновых картинок и тематические «Лунная принцесса» (тёмная, с фоновым артом) и «Тушь и красный» (светлая, с фоновым артом). У тематических тем свои кнопки: основная, опасная и обычная; в «Туши и красном» основная кнопка — чёрная тушь, опасная — красная, обычная — белая с чёрной рамкой.
 - Масштаб интерфейса: 100%, 125%, 150%.
 - «Прокрутка перетаскиванием мыши» (по умолчанию выключена) включает прокрутку страниц, журналов и полей перетаскиванием зажатой кнопкой мыши.
 - «Уведомления в системном трее» показывают всплывающие сообщения Windows, когда окно свёрнуто или не в фокусе; история уведомлений и тосты внутри приложения работают всегда.
@@ -658,15 +680,17 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - The ZapretDeck version is shown next to the app name. The “zapret v…” badge opens the zapret folder; hovering shows the “Open zapret folder” tooltip.
 - The bell opens notification history. The “?” icon next to it opens Help (also F1).
 - The update status pill shows check/download state and starts an update check.
-- RU/EN switches the language, the sun/moon icon switches the theme. Buttons on the right minimize, maximize and close the window.
+- RU/EN switches the language; the sun/moon icon swaps light and dark inside the selected family (standard “Light”/“Dark” or themed “Moon Princess”/“Ink & Red”), while all four themes are picked with the cards in the settings and the wizard. Buttons on the right minimize, maximize and close the window.
 
 ## Launch and window
 - “Minimize to tray on close” hides the window to the system tray instead of exiting.
 - “Start with Windows” adds autostart (in the background, in the tray). Enabling it also turns on “Minimize to tray on close” automatically, just like enabling strategy auto-selection or auto-update.
 - Strategy auto-selection, auto-update and Start with Windows keep working in the background while the app is open or running in the tray. Turning minimize-to-tray off disables auto-selection and autostart and switches auto-update to “Notify only”.
 - The “Create shortcut” button in the “Desktop shortcut” block creates a shortcut to launch the app.
+- “Start without a UAC prompt” creates the Windows Task Scheduler tasks “ZapretDeck” and “ZapretDeck Autostart”: the app and autostart launch elevated without a UAC window. Turning the option off removes the tasks and restores the regular UAC-prompt autostart.
 
 ## Interface
+- The theme is picked with preview cards (2×2): the standard neutral “Light” and “Dark” without background artwork and the themed “Moon Princess” (dark, with background art) and “Ink & Red” (light, with background art). The themed skins have their own buttons: primary, danger and normal; in “Ink & Red” the primary button is black ink, danger is red and normal is white with an ink border.
 - Interface scale: 100%, 125%, 150%.
 - “Scroll by dragging with the mouse” (off by default) enables drag scrolling for pages, logs and edit fields.
 - “Tray notifications” show Windows balloon messages when the window is minimized or unfocused; notification history and in-app toasts always work.
@@ -821,7 +845,8 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Права администратора нужны для установки и запуска службы Windows «zapret», а также для операций с драйвером WinDivert. Без них доступны нативный Telegram-прокси, DPI-детектор и чтение состояния.
 - zapret использует драйвер WinDivert для перехвата пакетов. Это легальный сетевой драйвер, но антивирусы могут относиться к нему настороженно.
 - Скачиваемые компоненты: официальный клиент tg-ws-proxy (GitHub Flowseal, MIT) и официальный модуль DPI-детектор (GitHub Runnin4ik/dpi-detector). Они сохраняются в %APPDATA%\ZapretDeck (tgws и dpidetector) и проверяются по SHA-256. Их можно удалить в любой момент.
-- Скрытие WinDivert использует файлы windivert-hide (WinDivert.dll и Monkey64.sys) из репозитория bol-van/zapret-win-bundle (ветка master); ZapretDeck их не изменяет.
+- Скрытие WinDivert использует файлы windivert-hide (WinDivert.dll и Monkey64.sys) из репозитория bol-van/zapret-win-bundle (ветка master); они не встроены в ZapretDeck.exe, скачиваются при включении по кнопке, проверяются по SHA-256 и кэшируются в %APPDATA%\ZapretDeck\windivert-hide\files. ZapretDeck их не изменяет.
+- Системный hosts изменяется только по кнопке в отдельном диалоге: показывается предпросмотр, перед записью создаётся резервная копия в %APPDATA%\ZapretDeck\backups\hosts (последние 10), доступен откат. Службы, реестр, процессы, порты, DNS, загрузки и распаковка архивов выполняются через WinAPI и встроенные библиотеки, без внешних утилит reg.exe, sc.exe, net.exe, taskkill, curl.exe и tar.exe.
 
 # Что важно понимать
 - zapret не является VPN или прокси для всего трафика и не шифрует его. Он меняет способ отправки пакетов, чтобы обойти DPI-ограничения, но не скрывает ваш IP и не даёт анонимности.
@@ -835,7 +860,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Журналы могут содержать домены, IP-адреса и другие данные вашей сети. Не публикуйте их без необходимости.
 
 # Где хранятся данные
-- Настройки, уведомления, история обновлений, журналы, резервные копии списков и скачанные модули: %APPDATA%\ZapretDeck.
+- Настройки, уведомления, история обновлений, журналы, резервные копии списков и hosts, скачанные модули и файлы скрытия: %APPDATA%\ZapretDeck (резервные копии hosts — в backups\hosts, последние 10).
 - Пользовательские списки: lists в папке zapret.
 - Результаты тестов стратегий: utils\test results в папке zapret.
 - Резервные копии zapret: папки «<имя zapret> backup <дата>» рядом с папкой zapret.
@@ -849,7 +874,8 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Administrator rights are required to install and start the “zapret” Windows service and for WinDivert driver operations. Without them the native Telegram proxy, DPI detector and status reading remain available.
 - zapret uses the WinDivert driver to intercept packets. It is a legitimate network driver, but antiviruses may be suspicious of it.
 - Downloaded components: the official tg-ws-proxy client (GitHub Flowseal, MIT) and the official DPI detector module (GitHub Runnin4ik/dpi-detector). They are stored in %APPDATA%\ZapretDeck (tgws and dpidetector) and verified by SHA-256. They can be removed at any time.
-- WinDivert hiding uses windivert-hide files (WinDivert.dll and Monkey64.sys) from the bol-van/zapret-win-bundle repository (master branch); ZapretDeck does not modify them.
+- WinDivert hiding uses windivert-hide files (WinDivert.dll and Monkey64.sys) from the bol-van/zapret-win-bundle repository (master branch); they are not embedded into ZapretDeck.exe, are downloaded on demand when enabling, verified by SHA-256 and cached in %APPDATA%\ZapretDeck\windivert-hide\files. ZapretDeck does not modify them.
+- The system hosts file is modified only from a button in a dedicated dialog: a preview is shown, a backup is created in %APPDATA%\ZapretDeck\backups\hosts before each write (the latest 10 are kept) and rollback is available. Services, registry, processes, ports, DNS, downloads and archive extraction use WinAPI and bundled libraries, without external reg.exe, sc.exe, net.exe, taskkill, curl.exe or tar.exe tools.
 
 # What is important to understand
 - zapret is not a VPN or a proxy for all traffic and does not encrypt it. It changes how packets are sent to bypass DPI restrictions, but does not hide your IP or provide anonymity.
@@ -863,7 +889,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Logs may contain domains, IP addresses and other network data. Do not publish them unless necessary.
 
 # Where data is stored
-- Settings, notifications, update history, logs, list backups and downloaded modules: %APPDATA%\ZapretDeck.
+- Settings, notifications, update history, logs, list and hosts backups, downloaded modules and hide files: %APPDATA%\ZapretDeck (hosts backups are in backups\hosts, the latest 10).
 - User lists: lists in the zapret folder.
 - Strategy test results: utils\test results in the zapret folder.
 - zapret backups: “<zapret name> backup <date>” folders next to the zapret folder.

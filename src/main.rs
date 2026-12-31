@@ -64,6 +64,57 @@ fn main() {
         std::process::exit(1);
     }
 
+    // Relaunch-as-admin helper (setup wizard): wait for the current instance
+    // to exit, then ask UAC to start ZapretDeck elevated. Must run before any
+    // single-instance or elevation handling.
+    if let Some(pos) = args
+        .iter()
+        .position(|a| a.eq_ignore_ascii_case("--elevate-wait"))
+    {
+        if let Some(pid) = args.get(pos + 1).and_then(|s| s.parse::<u32>().ok()) {
+            if !core::wait_pid_exit(pid) {
+                // The previous instance could not be opened: give it a moment
+                // to release the single-instance mutex before relaunching.
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+            }
+            let silent = core::Settings::load().silent_elevation;
+            core::launch_elevated_or_task(false, silent);
+        }
+        return;
+    }
+
+    // Restart helper (reset settings): wait for the old process to exit, then
+    // start a fresh copy of the app directly (no cmd/ping).
+    if let Some(pos) = args.iter().position(|a| a.eq_ignore_ascii_case("--relaunch")) {
+        if let Some(pid) = args.get(pos + 1).and_then(|s| s.parse::<u32>().ok()) {
+            let extra: Vec<String> = args.iter().skip(pos + 2).cloned().collect();
+            if !core::wait_pid_exit(pid) {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                let mut cmd = std::process::Command::new(&exe);
+                cmd.args(&extra)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                let _ = cmd.spawn();
+            }
+        }
+        return;
+    }
+
+    // Staging cleanup helper: wait for the updater helper to release the
+    // staging folder, remove it and exit (no cmd/ping/rmdir).
+    if let Some(pos) = args
+        .iter()
+        .position(|a| a.eq_ignore_ascii_case("--cleanup-dir"))
+    {
+        if let Some(dir) = args.get(pos + 1) {
+            core::cleanup_dir_after_exit(std::path::Path::new(dir));
+        }
+        return;
+    }
+
     // Helper mode: another launch asked us (elevated) to bring the existing
     // window back from the tray. Signal its tray thread and exit.
     if restore {
@@ -81,8 +132,12 @@ fn main() {
         return;
     }
 
+    // Load the settings before the elevation decision: with silent elevation
+    // enabled the app is started elevated through a Task Scheduler task (no
+    // UAC prompt) instead of the runas relaunch.
+    let early_settings = core::Settings::load();
     if !noelevate && !core::is_admin() {
-        core::elevate(background);
+        core::launch_elevated_or_task(background, early_settings.silent_elevation);
         return;
     }
 
@@ -96,9 +151,12 @@ fn main() {
         }
     };
     let _instance = instance;
+    // Clean up only stale (older than 24 hours) temporary files at startup in
+    // the background; fresh entries may belong to a running helper.
+    let _ = std::thread::spawn(core::clear_own_temp_files);
 
     let env = core::Env::from_exe();
-    let mut settings = core::Settings::load();
+    let mut settings = early_settings;
     if settings.lang != "ru" && settings.lang != "en" {
         settings.lang = core::Settings::default().lang;
     }

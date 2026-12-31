@@ -20,21 +20,8 @@ pub struct Status {
     pub youtube_ws: String, // disabled/ws-fake/ws-disorder/ws-disorder2
 }
 
-/// Native status queries used instead of spawning `sc.exe`, `tasklist.exe` and
-/// `reg.exe`: periodic polling stays cheap and creates no console processes.
-#[repr(C)]
-pub(crate) struct ServiceStatusProcess {
-    service_type: u32,
-    current_state: u32,
-    controls_accepted: u32,
-    win32_exit_code: u32,
-    service_specific_exit_code: u32,
-    check_point: u32,
-    wait_hint: u32,
-    process_id: u32,
-    service_flags: u32,
-}
-
+/// Native status queries used instead of spawning `tasklist.exe` and `reg.exe`:
+/// periodic polling stays cheap and creates no console processes.
 #[repr(C)]
 pub(crate) struct ProcessEntry32W {
     dw_size: u32,
@@ -51,20 +38,6 @@ pub(crate) struct ProcessEntry32W {
 
 #[link(name = "advapi32")]
 extern "system" {
-    fn OpenSCManagerW(
-        machine: *const u16,
-        database: *const u16,
-        access: u32,
-    ) -> Handle;
-    fn OpenServiceW(scm: Handle, name: *const u16, access: u32) -> Handle;
-    fn QueryServiceStatusEx(
-        service: Handle,
-        info_level: i32,
-        buffer: *mut u8,
-        buf_size: u32,
-        bytes_needed: *mut u32,
-    ) -> i32;
-    fn CloseServiceHandle(handle: Handle) -> i32;
     fn RegOpenKeyExW(
         key: Handle,
         subkey: *const u16,
@@ -139,53 +112,49 @@ pub(crate) fn strategy_from_window(pid: u32) -> Option<String> {
     search.title
 }
 
-pub(crate) fn service_state(name: &str, _cwd: &Path) -> String {
-    const SC_MANAGER_CONNECT: u32 = 0x0001;
-    const SERVICE_QUERY_STATUS: u32 = 0x0004;
-    let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
-    if scm.is_null() {
-        return "unknown".into();
+/// Reads the `ImagePath` value of a service from the registry (locale-independent
+/// and cheaper than parsing `sc qc` output). Used to detect a driver service
+/// left over from another zapret copy or an old folder.
+pub(crate) fn service_image_path(name: &str) -> Option<String> {
+    const KEY_READ: u32 = 0x0002_0019;
+    const HKEY_LOCAL_MACHINE: usize = 0x8000_0002;
+    let hklm = HKEY_LOCAL_MACHINE as Handle;
+    let subkey = wide(format!(
+        r"SYSTEM\CurrentControlSet\Services\{name}"
+    ));
+    let mut hkey: Handle = std::ptr::null_mut();
+    let rc = unsafe { RegOpenKeyExW(hklm, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
+    if rc != 0 || hkey.is_null() {
+        return None;
     }
-    let wname = wide(name);
-    let service = unsafe { OpenServiceW(scm, wname.as_ptr(), SERVICE_QUERY_STATUS) };
-    if service.is_null() {
-        let err = unsafe { GetLastError() };
-        unsafe { CloseServiceHandle(scm) };
-        return if err == 1060 {
-            "not_installed".into()
-        } else {
-            "unknown".into()
-        };
-    }
-    let mut status: ServiceStatusProcess = unsafe { std::mem::zeroed() };
-    let mut needed: u32 = 0;
-    let ok = unsafe {
-        QueryServiceStatusEx(
-            service,
-            0, // SC_STATUS_PROCESS_INFO
-            &mut status as *mut ServiceStatusProcess as *mut u8,
-            std::mem::size_of::<ServiceStatusProcess>() as u32,
-            &mut needed,
+    let value_name = wide("ImagePath");
+    let mut typ: u32 = 0;
+    let mut buf = [0u16; 1024];
+    let mut cb = (buf.len() * 2) as u32;
+    let rc = unsafe {
+        RegQueryValueExW(
+            hkey,
+            value_name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut typ,
+            buf.as_mut_ptr() as *mut u8,
+            &mut cb,
         )
     };
-    unsafe {
-        CloseServiceHandle(service);
-        CloseServiceHandle(scm);
+    unsafe { RegCloseKey(hkey) };
+    if rc != 0 {
+        return None;
     }
-    if ok == 0 {
-        return "unknown".into();
+    let units = (cb as usize / 2).min(buf.len());
+    let value = String::from_utf16_lossy(&buf[..units])
+        .trim_end_matches('\0')
+        .trim()
+        .to_string();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value)
     }
-    match status.current_state {
-        1 => "stopped",
-        2 => "start_pending",
-        3 => "stop_pending",
-        4 => "running",
-        5 => "continue_pending",
-        6 => "pause_pending",
-        7 => "paused",
-        _ => "unknown",
-    }
-    .into()
 }
 
 /// Detects a running winws process (v1 `winws.exe` or v2 `winws2.exe`) via a
@@ -220,12 +189,6 @@ pub(crate) fn winws_state(_cwd: &Path) -> (Option<String>, Option<String>) {
             (Some(exe), strategy)
         }
         None => (None, None),
-    }
-}
-
-pub(crate) fn kill_winws(env: &Env) {
-    for image in ["winws.exe", "winws2.exe"] {
-        capture("taskkill.exe", &["/IM", image, "/F"], &env.base);
     }
 }
 
@@ -295,15 +258,15 @@ pub(crate) fn driver_service_rank(state: &str) -> u8 {
 
 pub fn read_status(env: &Env) -> Status {
     let cwd = &env.base;
-    let win = service_state("WinDivert", cwd);
-    let monkey = service_state("monkey", cwd);
+    let win = service_state("WinDivert");
+    let monkey = service_state("monkey");
     let driver = if driver_service_rank(&monkey) > driver_service_rank(&win) {
         monkey
     } else {
         win
     };
 
-    let service = service_state("zapret", cwd);
+    let service = service_state("zapret");
     let (winws_exe, live_strategy) = winws_state(cwd);
     let winws = winws_exe.is_some();
     let registry_strategy = read_strategy_name(cwd);

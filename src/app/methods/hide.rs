@@ -31,6 +31,74 @@ impl App {
         }
     }
 
+    /// Confirmation dialog shown after the windivert-hide files were
+    /// downloaded (or taken from the verified cache) and matched the pinned
+    /// SHA-256 snapshot.
+    fn show_hide_confirm(&mut self, hashes: (String, String)) {
+        let (dll_hash, sys_hash) = hashes;
+        let body = if self.settings.lang == "ru" {
+            format!(
+                "Файлы скачаны из репозитория bol-van/zapret-win-bundle (ветка master, папка windivert-hide); SHA-256 совпадает с эталоном:\n\nWinDivert.dll\n{dll_hash}\n\nMonkey64.sys\n{sys_hash}\n\nБудет заменено: bin\\WinDivert.dll и bin\\WinDivert64.sys. Оригиналы сохраняются в резервную копию; откат — при выключении тумблера.\n\nMonkey64.sys — сторонний драйвер, заменяющий WinDivert. Антивирус или античит может отреагировать; защита от античитов не гарантируется. Запущенный обход будет перезапущен."
+            )
+        } else {
+            format!(
+                "The files were downloaded from the bol-van/zapret-win-bundle repository (master branch, windivert-hide folder); the SHA-256 matches the reference:\n\nWinDivert.dll\n{dll_hash}\n\nMonkey64.sys\n{sys_hash}\n\nWill be replaced: bin\\WinDivert.dll and bin\\WinDivert64.sys. The originals are saved to a backup; turning the toggle off restores them.\n\nMonkey64.sys is a third-party driver that replaces WinDivert. Antivirus or anti-cheat software may react; anti-cheat protection is not guaranteed. The running bypass will be restarted."
+            )
+        };
+        self.modal = Some(Modal {
+            title: self
+                .lv("Включить скрытие WinDivert?", "Enable WinDivert hiding?")
+                .to_string(),
+            body,
+            cmds: vec![
+                (
+                    self.lv("Включить", "Enable").to_string(),
+                    ModalCmd::HideConfirmEnable,
+                ),
+                (
+                    self.lv("Отмена", "Cancel").to_string(),
+                    ModalCmd::CancelHideEnable,
+                ),
+            ],
+        });
+    }
+
+    /// Shown when the repository files differ from the pinned hashes. Nothing
+    /// is replaced until the user explicitly accepts the new files.
+    fn show_hide_mismatch(&mut self, pinned: (String, String), actual: (String, String)) {
+        let body = if self.settings.lang == "ru" {
+            format!(
+                "SHA-256 файлов в репозитории не совпадает с эталоном этой версии ZapretDeck. Возможно, windivert-hide обновили в репозитории.\n\nWinDivert.dll\nпроверено: {}\nв репозитории: {}\n\nMonkey64.sys\nпроверено: {}\nв репозитории: {}\n\nЕсли вы не ожидали обновления windivert-hide, нажмите «Отмена».",
+                pinned.0, actual.0, pinned.1, actual.1
+            )
+        } else {
+            format!(
+                "The SHA-256 of the repository files does not match the reference of this ZapretDeck version. The windivert-hide files may have been updated upstream.\n\nWinDivert.dll\nexpected: {}\nin repository: {}\n\nMonkey64.sys\nexpected: {}\nin repository: {}\n\nIf you did not expect a windivert-hide update, press Cancel.",
+                pinned.0, actual.0, pinned.1, actual.1
+            )
+        };
+        self.modal = Some(Modal {
+            title: self
+                .lv(
+                    "Файлы скрытия отличаются от проверенных",
+                    "Hide files differ from the verified ones",
+                )
+                .to_string(),
+            body,
+            cmds: vec![
+                (
+                    self.lv("Использовать новые файлы", "Use new files")
+                        .to_string(),
+                    ModalCmd::HideConfirmNew,
+                ),
+                (
+                    self.lv("Отмена", "Cancel").to_string(),
+                    ModalCmd::CancelHideEnable,
+                ),
+            ],
+        });
+    }
+
     pub(in crate::app) fn begin_hide_enable(&mut self) {
         if self.hide_pending.is_some()
             || self.busy
@@ -59,8 +127,12 @@ impl App {
             );
             return;
         }
-        if !self.settings.hide_windivert_check_repo {
-            self.start_hide_toggle(true, "exe", core::hide_embedded_files(), None);
+        // Verified files from the cache need no network access: go straight to
+        // the confirmation dialog. Otherwise download from the repository.
+        if let Some(files) = core::read_hide_cache() {
+            let hashes = files.hashes();
+            self.pending_hide_files = Some(files);
+            self.show_hide_confirm(hashes);
             return;
         }
         self.hide_pending = Some(true);
@@ -103,10 +175,9 @@ impl App {
             );
             return;
         }
-        let source = self.settings.hide_windivert_source.clone();
         self.start_hide_toggle(
             false,
-            &source,
+            "",
             core::HideFiles {
                 dll: Vec::new(),
                 sys: Vec::new(),
@@ -124,10 +195,10 @@ impl App {
     ) {
         if !self.env.valid() || !self.is_admin {
             self.hide_pending = None;
-            self.pending_hide_repo = None;
+            self.pending_hide_files = None;
             return;
         }
-        self.pending_hide_repo = None;
+        self.pending_hide_files = None;
         self.hide_pending = Some(enable);
         self.busy = true;
         self.busy_kind = BusyKind::Op;
@@ -146,7 +217,6 @@ impl App {
             if state.kind != "none" && state.strategy.is_empty() {
                 let _ = tx.send(Msg::HideToggleDone {
                     enable,
-                    source: source_owned,
                     ok: false,
                     error: "unknown_strategy".into(),
                     warning,
@@ -177,6 +247,11 @@ impl App {
                 core::disable_hidden_driver(&env)
             };
             if result.is_ok() {
+                if enable {
+                    // Keep the verified files so re-enabling later needs no
+                    // network access.
+                    core::save_hide_cache(&files);
+                }
                 let mut log = |s: &str| {
                     let _ = tx.send(Msg::Log(s.to_string()));
                 };
@@ -207,7 +282,6 @@ impl App {
             }
             let _ = tx.send(Msg::HideToggleDone {
                 enable,
-                source: source_owned,
                 ok: result.is_ok(),
                 error: result.err().unwrap_or_default(),
                 warning,
@@ -221,48 +295,28 @@ impl App {
         self.shared.op_busy.store(false, Ordering::SeqCst);
         match result {
             Ok(files) => {
-                let (ed, es) = core::hide_embedded_hashes();
-                let (rd, rs) = files.hashes();
-                if rd == ed && rs == es {
-                    self.start_hide_toggle(true, "exe", core::hide_embedded_files(), None);
+                let pinned = core::pinned_hide_hashes();
+                if core::hide_files_match_pinned(&files) {
+                    let hashes = files.hashes();
+                    self.pending_hide_files = Some(files);
+                    self.show_hide_confirm(hashes);
                 } else {
-                    self.pending_hide_repo = Some(files);
-                    let body = if self.settings.lang == "ru" {
-                        format!(
-                            "Встроенные файлы скрытия и файлы в репозитории отличаются.\n\nВ exe:\nWinDivert.dll: {ed}\nMonkey64.sys: {es}\n\nВ репозитории:\nWinDivert.dll: {rd}\nMonkey64.sys: {rs}\n\nОткуда установить файлы?"
-                        )
-                    } else {
-                        format!(
-                            "The embedded hide files and the repository files differ.\n\nIn exe:\nWinDivert.dll: {ed}\nMonkey64.sys: {es}\n\nIn repository:\nWinDivert.dll: {rd}\nMonkey64.sys: {rs}\n\nWhich source should be installed?"
-                        )
-                    };
-                    self.modal = Some(Modal {
-                        title: self.lv("Файлы скрытия отличаются", "Hide files differ"),
-                        body,
-                        cmds: vec![
-                            (
-                                self.lv("Взять из приложения", "Use embedded"),
-                                ModalCmd::HideEnableEmbedded,
-                            ),
-                            (
-                                self.lv("Скачать из репозитория", "Use repository"),
-                                ModalCmd::HideEnableRepo,
-                            ),
-                            (
-                                self.lv("Отмена", "Cancel"),
-                                ModalCmd::CancelHideEnable,
-                            ),
-                        ],
-                    });
+                    let actual = files.hashes();
+                    self.pending_hide_files = Some(files);
+                    self.show_hide_mismatch(pinned, actual);
                 }
             }
             Err(err) => {
-                self.push_zapret_log(&format!("[HIDE] repository check failed: {err}"));
-                let warning = self.lv(
-                    "Не удалось сверить файлы скрытия с репозиторием — использованы вшитые файлы.",
-                    "Could not verify the hide files against the repository — embedded files were used.",
+                self.hide_pending = None;
+                self.pending_hide_files = None;
+                self.push_zapret_log(&format!("[HIDE] repository download failed: {err}"));
+                self.notify(
+                    NoticeKind::Warning,
+                    self.lv(
+                        "Не удалось скачать файлы скрытия из репозитория. Скрытие WinDivert не включено.",
+                        "Could not download the hide files from the repository. WinDivert hiding was not enabled.",
+                    ),
                 );
-                self.start_hide_toggle(true, "exe", core::hide_embedded_files(), Some(warning));
             }
         }
     }
@@ -270,7 +324,6 @@ impl App {
     pub(in crate::app) fn handle_hide_toggle_done(
         &mut self,
         enable: bool,
-        source: String,
         ok: bool,
         error: String,
         warning: Option<String>,
@@ -279,21 +332,12 @@ impl App {
         self.busy_kind = BusyKind::Idle;
         self.shared.op_busy.store(false, Ordering::SeqCst);
         self.hide_pending = None;
-        self.pending_hide_repo = None;
+        self.pending_hide_files = None;
         self.status = core::read_status(&self.env);
         self.strategies = self.env.strategies();
         self.refresh_tray_tip();
         if ok {
-            if enable {
-                self.settings.hide_windivert = true;
-                self.settings.hide_windivert_source = if source == "repo" {
-                    "repo".into()
-                } else {
-                    "exe".into()
-                };
-            } else {
-                self.settings.hide_windivert = false;
-            }
+            self.settings.hide_windivert = enable;
             self.save_settings();
             // Hidden WinDivert files are an intentional modification of the
             // official set, so the previous integrity report is now stale.

@@ -24,7 +24,6 @@ use std::ffi::c_void;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::windows::io::AsRawSocket;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -390,14 +389,10 @@ fn fetch_cf_domains() -> Vec<String> {
         .unwrap_or(0)
         ^ (std::process::id() as u128);
     let url = format!("{CF_DOMAINS_URL}?t={nonce}");
-    let (code, out) = core::capture(
-        "curl.exe",
-        &["-s", "-L", "--fail", "--max-time", "10", "-A", "tg-ws-proxy", &url],
-        PathBuf::from(".").as_path(),
-    );
-    if code != 0 {
-        return Vec::new();
-    }
+    let out = match core::http_get_text(&url, &[], Some("tg-ws-proxy"), 10) {
+        Ok(t) => t,
+        Err(_) => return Vec::new(),
+    };
     let mut seen = std::collections::HashSet::new();
     let mut domains = Vec::new();
     for line in out.lines() {

@@ -369,6 +369,7 @@ impl App {
 
     pub(super) fn dpi_tab_results(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
         let p = Palette::for_theme(&self.settings.theme);
+        let ru = self.settings.lang == "ru";
         let running = self.dpi_running;
         let busy = self.dpi_busy
             || (self.busy && !self.dpi_running)
@@ -386,252 +387,520 @@ impl App {
             .iter()
             .any(|e| e.engine == engine_code);
         let has_results = has_current || has_history_for_engine;
-        if has_results {
-            ui.add_space(12.0);
-            let history_items: Vec<(String, String)> = self
-                .dpi_history
-                .iter()
-                .filter(|e| e.engine == engine_code)
-                .map(|e| (e.id.clone(), self.dpi_history_label(e)))
-                .collect();
-            let selected_id = self.dpi_selected_history.clone();
-            let selected_label = history_items
-                .iter()
-                .find(|(id, _)| selected_id.as_deref() == Some(id.as_str()))
-                .map(|(_, l)| l.clone())
-                .unwrap_or_else(|| {
-                    if has_current {
-                        self.lv("Текущая проверка", "Current check")
-                    } else {
-                        self.lv("Выберите проверку", "Select a check")
-                    }
-                });
-            let verdict = self.dpi_current_verdict();
-            draw_card(ui, &p, |ui| {
-                let clear_label = self.lv("Очистить результаты", "Clear results");
-                let open_folder_label = self.lv("Открыть папку отчётов", "Open reports folder");
+        if !has_results {
+            return;
+        }
+        let engine_label = if engine_code == "native" {
+            self.lv("нативный движок", "native engine").to_string()
+        } else {
+            self.lv("официальный модуль", "official module").to_string()
+        };
+        let engine_short = if engine_code == "native" {
+            self.lv("нативный", "native").to_string()
+        } else {
+            self.lv("официальный модуль", "official module").to_string()
+        };
+        let rows: Vec<DpiHistRow> = self
+            .dpi_history
+            .iter()
+            .filter(|e| e.engine == engine_code)
+            .map(|e| DpiHistRow {
+                id: e.id.clone(),
+                started: e.started.clone(),
+                date: dpi_long_started(&e.started),
+                short_date: dpi_short_started(&e.started),
+                verdict_key: e.verdict.clone(),
+                verdict_text: self.dpi_verdict_text(&e.verdict),
+                duration: dpi_duration_text(e.duration_s),
+                tests: dpi_format_tests(&e.tests),
+            })
+            .collect();
+        let history_total = rows.len();
+        let selected_id = self.dpi_selected_history.clone();
+        let verdict = self.dpi_current_verdict();
+
+        ui.add_space(12.0);
+        draw_card(ui, &p, |ui| {
+            let clear_label = self.lv("Очистить результаты", "Clear results");
+            let open_folder_label = self.lv("Открыть папку отчётов", "Open reports folder");
+
+            // ---- Title row: title + verdict badge on the right ----------------
+            ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(self.lv("Результаты проверки", "Check results"))
                         .font(font_semi(TEXT_CARD))
                         .color(p.text),
                 );
-                if !history_items.is_empty() {
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(self.lv("История проверок", "Check history"))
-                                .size(TEXT_BODY)
-                                .color(p.text_secondary),
-                        );
-                        ui.add_space(8.0);
-                        let combo_w = (ui.available_width() - 4.0).clamp(220.0, 540.0);
-                        let search_hint = self
-                            .lv("Поиск по дате или движку", "Search by date or engine");
-                        egui::ComboBox::from_id_salt("dpi_history_combo").app_style(&p)
-                            .width(combo_w)
-                            .height(280.0)
-                            .selected_text(selected_label.clone())
-                            .show_ui(ui, |ui| {
-                                ui.set_min_width(combo_w);
-                                draw_input(
-                                    ui,
-                                    &p,
-                                    &mut self.dpi_history_filter,
-                                    (combo_w - 16.0).max(140.0),
-                                    &search_hint,
-                                );
-                                ui.add_space(4.0);
-                                let query = self.dpi_history_filter.trim().to_lowercase();
-                                let mut shown = false;
-                                for (id, label) in &history_items {
-                                    if !query.is_empty()
-                                        && !label.to_lowercase().contains(&query)
-                                    {
-                                        continue;
-                                    }
-                                    shown = true;
-                                    if ui
-                                        .selectable_label(
-                                            selected_id.as_deref() == Some(id.as_str()),
-                                            label,
-                                        )
-                                        .clicked()
-                                    {
-                                        *action = Some(Action::DpiSelectHistory(id.clone()));
-                                    }
-                                }
-                                if !shown {
-                                    draw_muted(
-                                        ui,
-                                        &p,
-                                        self.lv("Ничего не найдено.", "Nothing found."),
-                                    );
-                                }
-                            });
-                    });
-                }
-                ui.add_space(8.0);
-                if let Some(meta) = self.dpi_report_header.clone() {
-                    let engine_label = if meta.engine == "native" {
-                        self.lv("нативный движок", "native engine")
-                    } else {
-                        self.lv("официальный модуль", "official module")
-                    };
-                    let duration_text = if meta.duration_s > 0.001 {
-                        format!("{:.1} s", meta.duration_s)
-                    } else {
-                        "—".to_string()
-                    };
-                    draw_muted(
-                        ui,
-                        &p,
-                        self.lv(
-                            &format!(
-                                "Запуск: {} · Движок: {} · Проверки: {} · Длительность: {}",
-                                meta.started, engine_label, meta.tests, duration_text
-                            ),
-                            &format!(
-                                "Started: {} · Engine: {} · Checks: {} · Duration: {}",
-                                meta.started, engine_label, meta.tests, duration_text
-                            ),
-                        ),
-                    );
-                    if let Some(path) = &meta.report_path {
-                        ui.add_space(4.0);
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(format!(
-                                    "{}: {}",
-                                    self.lv("Отчёт", "Report"),
-                                    path.display()
-                                ))
-                                .font(font_mono(TEXT_MONO_SMALL))
-                                .color(p.text_secondary),
-                            )
-                            .wrap(),
-                        );
-                    }
-                }
                 if !verdict.is_empty() {
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(self.lv("Итог:", "Verdict:"))
-                                .font(font_semi(TEXT_CARD))
-                                .color(p.text_secondary),
-                        );
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(self.dpi_verdict_text(&verdict))
-                                .font(font_semi(TEXT_SECTION))
-                                .color(dpi_verdict_color(&p, &verdict)),
-                        );
-                    });
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            dpi_verdict_badge(ui, &p, &self.dpi_verdict_text(&verdict), &verdict);
+                        },
+                    );
                 }
-                ui.add_space(10.0);
-                draw_separator(ui, &p, 0.0, 10.0);
-                let mut expanded = self.dpi_results_expanded;
-                let mut legend_open = self.dpi_legend_open;
-                let toggle_label = if expanded {
-                    self.lv("Свернуть", "Collapse")
-                } else {
-                    self.lv("Показать все", "Show all")
-                };
-                let legend_label = self.lv("Легенда обозначений", "Legend of values");
-                let wide_toolbar = ui.available_width() >= 640.0;
-                let mut view_controls = |ui: &mut egui::Ui| {
-                    if draw_button(
-                        ui,
-                        &p,
-                        &toggle_label,
-                        BtnKind::Normal,
-                        None,
-                        has_current,
-                        BtnAlign::Center,
-                    )
-                    .clicked()
-                    {
-                        expanded = !expanded;
+            });
+
+            // ---- Recent check tiles + full history list -----------------------
+            if !rows.is_empty() {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(self.lv("История проверок", "Check history"))
+                        .font(font_reg(12.5))
+                        .color(p.text_secondary),
+                );
+                ui.add_space(6.0);
+                let mut picked: Option<String> = None;
+                let mut toggle_list = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                    for row in rows.iter().take(4) {
+                        let selected = selected_id.as_deref() == Some(row.id.as_str());
+                        let resp = dpi_history_tile(
+                            ui,
+                            &p,
+                            &row.short_date,
+                            &row.verdict_text,
+                            &row.verdict_key,
+                            selected,
+                        );
+                        if resp.clicked() {
+                            picked = Some(row.id.clone());
+                        }
+                        let tip = if ru {
+                            format!(
+                                "{} · {} · {} · проверки {} · {}",
+                                row.date, engine_short, row.verdict_text, row.tests, row.duration
+                            )
+                        } else {
+                            format!(
+                                "{} · {} · {} · checks {} · {}",
+                                row.date, engine_short, row.verdict_text, row.tests, row.duration
+                            )
+                        };
+                        let _ = resp.on_hover_text(tip);
                     }
-                    ui.add_space(10.0);
-                    let _ = draw_toggle(ui, &p, &mut legend_open, &legend_label);
-                };
-                let mut service_controls = |ui: &mut egui::Ui| {
-                    if draw_button(
+                    let all_label =
+                        format!("{} ({history_total})", self.lv("Все проверки", "All checks"));
+                    let resp = draw_button(
                         ui,
                         &p,
-                        &clear_label,
-                        BtnKind::Normal,
-                        None,
-                        !running && !busy && has_current,
-                        BtnAlign::Center,
-                    )
-                    .clicked()
-                    {
-                        *action = Some(Action::DpiClearResults);
-                    }
-                    ui.add_space(8.0);
-                    if draw_button(
-                        ui,
-                        &p,
-                        &open_folder_label,
+                        &all_label,
                         BtnKind::Normal,
                         None,
                         true,
                         BtnAlign::Center,
-                    )
-                    .clicked()
+                    );
+                    if resp
+                        .on_hover_text(self.lv("Полный список проверок", "Full list of checks"))
+                        .clicked()
                     {
-                        *action = Some(Action::DpiOpenFolder);
+                        toggle_list = true;
                     }
-                };
-                if wide_toolbar {
-                    ui.horizontal(|ui| {
-                        view_controls(ui);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            service_controls(ui);
+                });
+                if let Some(id) = picked {
+                    *action = Some(Action::DpiSelectHistory(id));
+                }
+                if toggle_list {
+                    self.dpi_history_open = !self.dpi_history_open;
+                }
+
+                // Expandable full history list: search, columns, hover/selected rows.
+                if self.dpi_history_open {
+                    ui.add_space(8.0);
+                    let mut close_list = false;
+                    let mut picked2: Option<String> = None;
+                    egui::Frame::none()
+                        .fill(p.surface_alt)
+                        .stroke(Stroke::new(1.0_f32, p.border))
+                        .rounding(Rounding::same(8.0))
+                        .inner_margin(Margin::same(10.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(self.lv("История проверок", "Check history"))
+                                        .font(font_semi(TEXT_CARD))
+                                        .color(p.text),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let total_txt = if ru {
+                                            format!("{engine_label} · всего {history_total}")
+                                        } else {
+                                            format!("{engine_label} · {history_total} total")
+                                        };
+                                        ui.label(
+                                            RichText::new(total_txt)
+                                                .font(font_reg(12.5))
+                                                .color(p.text_secondary),
+                                        );
+                                    },
+                                );
+                            });
+                            ui.add_space(8.0);
+                            let inner_w = ui.available_width();
+                            let search_hint = self.lv(
+                                "Поиск по дате, итогу или движку…",
+                                "Search by date, verdict or engine…",
+                            );
+                            draw_input(
+                                ui,
+                                &p,
+                                &mut self.dpi_history_filter,
+                                (inner_w - 2.0).max(160.0),
+                                &search_hint,
+                            );
+                            ui.add_space(8.0);
+                            dpi_hist_header_row(ui, &p, ru);
+                            ui.add_space(2.0);
+                            let list_w = ui.available_width();
+                            let content_w = (list_w - SCROLL_CONTENT_GUTTER).max(220.0);
+                            let query = self.dpi_history_filter.trim().to_lowercase();
+                            let mut shown = 0usize;
+                            egui::ScrollArea::vertical()
+                                .drag_to_scroll(self.settings.drag_scroll_by_mouse)
+                                .id_salt("dpi_history_list")
+                                .max_height(246.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.set_width(content_w);
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    for row in &rows {
+                                        if !query.is_empty() {
+                                            let hay = format!(
+                                                "{} {} {} {}",
+                                                row.date,
+                                                row.started,
+                                                row.verdict_text,
+                                                engine_short
+                                            )
+                                            .to_lowercase();
+                                            if !hay.contains(&query) {
+                                                continue;
+                                            }
+                                        }
+                                        shown += 1;
+                                        let selected =
+                                            selected_id.as_deref() == Some(row.id.as_str());
+                                        let resp = dpi_hist_list_row(ui, &p, row, selected);
+                                        if resp.clicked() {
+                                            picked2 = Some(row.id.clone());
+                                        }
+                                    }
+                                    if shown == 0 {
+                                        draw_muted(
+                                            ui,
+                                            &p,
+                                            self.lv("Ничего не найдено.", "Nothing found."),
+                                        );
+                                    }
+                                });
+                            ui.add_space(8.0);
+                            let hint = self.lv(
+                                "Выберите проверку — результаты под списком обновятся сразу.",
+                                "Pick a check — the results below update immediately.",
+                            );
+                            let close_label = self.lv("Закрыть", "Close");
+                            ui.horizontal(|ui| {
+                                let left_w = (ui.available_width() - 110.0).max(120.0);
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(left_w, 0.0),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(hint)
+                                                    .font(font_reg(TEXT_MUTED))
+                                                    .color(p.text_secondary),
+                                            )
+                                            .wrap(),
+                                        );
+                                    },
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if draw_btn(ui, &p, &close_label, BtnKind::Normal, true) {
+                                            close_list = true;
+                                        }
+                                    },
+                                );
+                            });
                         });
-                    });
+                    if let Some(id) = picked2 {
+                        *action = Some(Action::DpiSelectHistory(id));
+                    }
+                    if close_list {
+                        self.dpi_history_open = false;
+                    }
+                }
+            }
+
+            // ---- Meta line + report path (single source of truth) ------------
+            ui.add_space(8.0);
+            if let Some(meta) = self.dpi_report_header.clone() {
+                let meta_engine = if meta.engine == "native" {
+                    self.lv("нативный движок", "native engine")
                 } else {
-                    ui.horizontal(|ui| {
-                        view_controls(ui);
-                    });
-                    ui.add_space(6.0);
+                    self.lv("официальный модуль", "official module")
+                };
+                let duration_text = dpi_duration_text(meta.duration_s);
+                let tests_text = dpi_format_tests(&meta.tests);
+                let started_text = dpi_long_started(&meta.started);
+                draw_muted(
+                    ui,
+                    &p,
+                    self.lv(
+                        &format!(
+                            "Запуск: {} · {} · проверки {} · {}",
+                            started_text, meta_engine, tests_text, duration_text
+                        ),
+                        &format!(
+                            "Started: {} · {} · checks {} · {}",
+                            started_text, meta_engine, tests_text, duration_text
+                        ),
+                    ),
+                );
+                if let Some(path) = &meta.report_path {
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "{}: {}",
+                                self.lv("Отчёт", "Report"),
+                                path.display()
+                            ))
+                            .font(font_mono(TEXT_MONO_SMALL))
+                            .color(p.text_secondary),
+                        )
+                        .wrap(),
+                    );
+                }
+            }
+            ui.add_space(10.0);
+            draw_separator(ui, &p, 0.0, 10.0);
+
+            // ---- Toolbar ------------------------------------------------------
+            let mut expanded = self.dpi_results_expanded;
+            let mut legend_open = self.dpi_legend_open;
+            let toggle_label = if expanded {
+                self.lv("Свернуть", "Collapse")
+            } else {
+                self.lv("Показать все", "Show all")
+            };
+            let legend_label = self.lv("Легенда обозначений", "Legend of values");
+            let wide_toolbar = ui.available_width() >= 640.0;
+            let mut view_controls = |ui: &mut egui::Ui| {
+                if draw_button(
+                    ui,
+                    &p,
+                    &toggle_label,
+                    BtnKind::Normal,
+                    None,
+                    has_current,
+                    BtnAlign::Center,
+                )
+                .clicked()
+                {
+                    expanded = !expanded;
+                }
+                ui.add_space(10.0);
+                let _ = draw_toggle(ui, &p, &mut legend_open, &legend_label);
+            };
+            let mut service_controls = |ui: &mut egui::Ui| {
+                if draw_button(
+                    ui,
+                    &p,
+                    &clear_label,
+                    BtnKind::Normal,
+                    None,
+                    !running && !busy && has_current,
+                    BtnAlign::Center,
+                )
+                .clicked()
+                {
+                    *action = Some(Action::DpiClearResults);
+                }
+                ui.add_space(8.0);
+                if draw_button(
+                    ui,
+                    &p,
+                    &open_folder_label,
+                    BtnKind::Normal,
+                    None,
+                    true,
+                    BtnAlign::Center,
+                )
+                .clicked()
+                {
+                    *action = Some(Action::DpiOpenFolder);
+                }
+            };
+            if wide_toolbar {
+                ui.horizontal(|ui| {
+                    view_controls(ui);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         service_controls(ui);
                     });
-                }
-                if legend_open != self.dpi_legend_open {
-                    self.dpi_legend_open = legend_open;
-                }
-                if legend_open {
-                    ui.add_space(6.0);
-                    dpi_legend_ui(
-                        ui,
-                        &p,
-                        self.settings.lang == "ru",
-                        engine_is_official,
-                    );
-                }
-                ui.add_space(10.0);
-                draw_separator(ui, &p, 0.0, 10.0);
-                if has_current {
-                    let drag = self.settings.drag_scroll_by_mouse;
-                    dpi_results_panel(ui, &p, expanded, drag, |ui| {
-                        self.dpi_result_blocks_ui(ui, &p, engine_is_official);
-                    });
-                    self.dpi_results_expanded = expanded;
-                } else {
-                    draw_muted(
-                        ui,
-                        &p,
-                        self.lv(
-                            "Выберите проверку из истории или запустите новую.",
-                            "Select a check from the history or run a new one.",
-                        ),
-                    );
-                }
-            });
-        }
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    view_controls(ui);
+                });
+                ui.add_space(6.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    service_controls(ui);
+                });
+            }
+            if legend_open != self.dpi_legend_open {
+                self.dpi_legend_open = legend_open;
+            }
+            if legend_open {
+                ui.add_space(6.0);
+                dpi_legend_ui(ui, &p, ru);
+            }
+            ui.add_space(10.0);
+            draw_separator(ui, &p, 0.0, 10.0);
+            if has_current {
+                let drag = self.settings.drag_scroll_by_mouse;
+                dpi_results_panel(ui, &p, expanded, drag, |ui| {
+                    self.dpi_result_blocks_ui(ui, &p, engine_is_official);
+                });
+                self.dpi_results_expanded = expanded;
+            } else {
+                draw_muted(
+                    ui,
+                    &p,
+                    self.lv(
+                        "Выберите проверку из истории или запустите новую.",
+                        "Select a check from the history or run a new one.",
+                    ),
+                );
+            }
+        });
     }
+}
+
+struct DpiHistRow {
+    id: String,
+    started: String,
+    /// 30.12.2026 10:02:07
+    date: String,
+    /// 30.12 10:02
+    short_date: String,
+    verdict_key: String,
+    verdict_text: String,
+    duration: String,
+    tests: String,
+}
+
+const DPI_HIST_VERDICT_X: f32 = 184.0;
+const DPI_HIST_DUR_RIGHT: f32 = 82.0;
+const DPI_HIST_TESTS_RIGHT: f32 = 12.0;
+
+fn dpi_hist_header_row(ui: &mut egui::Ui, p: &Palette, ru: bool) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), Sense::hover());
+    let cy = rect.center().y;
+    let font = font_semi(11.5);
+    let col = p.text_secondary;
+    let painter = ui.painter();
+    painter.text(
+        egui::pos2(rect.left() + 12.0, cy),
+        egui::Align2::LEFT_CENTER,
+        if ru { "Дата и время" } else { "Date and time" },
+        font.clone(),
+        col,
+    );
+    painter.text(
+        egui::pos2(rect.left() + DPI_HIST_VERDICT_X, cy),
+        egui::Align2::LEFT_CENTER,
+        if ru { "Итог" } else { "Verdict" },
+        font.clone(),
+        col,
+    );
+    painter.text(
+        egui::pos2(rect.right() - DPI_HIST_DUR_RIGHT, cy),
+        egui::Align2::RIGHT_CENTER,
+        if ru { "Длительность" } else { "Duration" },
+        font.clone(),
+        col,
+    );
+    painter.text(
+        egui::pos2(rect.right() - DPI_HIST_TESTS_RIGHT, cy),
+        egui::Align2::RIGHT_CENTER,
+        if ru { "Проверки" } else { "Checks" },
+        font,
+        col,
+    );
+}
+
+fn dpi_hist_list_row(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    row: &DpiHistRow,
+    selected: bool,
+) -> egui::Response {
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            true,
+            selected,
+            row.date.clone(),
+        )
+    });
+    let color = dpi_verdict_color(p, &row.verdict_key);
+    let painter = ui.painter();
+    if selected {
+        painter.rect(
+            rect,
+            Rounding::same(8.0),
+            p.accent_soft,
+            Stroke::new(1.0_f32, p.accent),
+        );
+    } else if resp.hovered() {
+        painter.rect_filled(rect, Rounding::same(8.0), p.surface);
+    }
+    let cy = rect.center().y;
+    painter.text(
+        egui::pos2(rect.left() + 12.0, cy),
+        egui::Align2::LEFT_CENTER,
+        row.date.as_str(),
+        font_reg(TEXT_MUTED),
+        p.text,
+    );
+    painter.circle_filled(
+        egui::pos2(rect.left() + DPI_HIST_VERDICT_X + 4.0, cy),
+        3.5,
+        color,
+    );
+    painter.text(
+        egui::pos2(rect.left() + DPI_HIST_VERDICT_X + 14.0, cy),
+        egui::Align2::LEFT_CENTER,
+        row.verdict_text.as_str(),
+        font_semi(12.5),
+        color,
+    );
+    painter.text(
+        egui::pos2(rect.right() - DPI_HIST_DUR_RIGHT, cy),
+        egui::Align2::RIGHT_CENTER,
+        row.duration.as_str(),
+        font_reg(TEXT_MUTED),
+        p.text_secondary,
+    );
+    painter.text(
+        egui::pos2(rect.right() - DPI_HIST_TESTS_RIGHT, cy),
+        egui::Align2::RIGHT_CENTER,
+        row.tests.as_str(),
+        font_reg(TEXT_MUTED),
+        p.text_secondary,
+    );
+    if selected && resp.has_focus() {
+        paint_focus_ring(ui, p, rect, 8.0);
+    }
+    resp
 }

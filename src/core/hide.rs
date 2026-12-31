@@ -6,12 +6,17 @@ use super::*;
 
 // ===================== Windivert hiding (windivert-hide) =====================
 
-pub(crate) const HIDE_EMBEDDED_DLL: &[u8] =
-    include_bytes!("../../assets/windivert-hide/WinDivert.dll");
-pub(crate) const HIDE_EMBEDDED_SYS: &[u8] =
-    include_bytes!("../../assets/windivert-hide/Monkey64.sys");
 pub const HIDE_REPO_BASE: &str =
     "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/master/windivert-hide";
+
+/// SHA-256 of the windivert-hide files this version of ZapretDeck was checked
+/// against. The files are not embedded in the exe: they are downloaded from
+/// the upstream repository on demand and compared with these values. If the
+/// repository files changed, the user has to confirm the new hashes explicitly.
+pub const HIDE_PINNED_DLL_SHA256: &str =
+    "944368b7a6eb0a97701e152a9171267db66377cc31bde415ab5da22c7a09cc43";
+pub const HIDE_PINNED_SYS_SHA256: &str =
+    "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2";
 
 #[derive(Clone)]
 pub struct HideFiles {
@@ -25,48 +30,85 @@ impl HideFiles {
     }
 }
 
-pub fn hide_embedded_files() -> HideFiles {
-    HideFiles {
-        dll: HIDE_EMBEDDED_DLL.to_vec(),
-        sys: HIDE_EMBEDDED_SYS.to_vec(),
+/// Expected SHA-256 pair of the checked windivert-hide snapshot.
+pub fn pinned_hide_hashes() -> (String, String) {
+    (
+        HIDE_PINNED_DLL_SHA256.to_string(),
+        HIDE_PINNED_SYS_SHA256.to_string(),
+    )
+}
+
+/// True when both files match the snapshot this build was checked against.
+pub fn hide_files_match_pinned(files: &HideFiles) -> bool {
+    let (dll, sys) = files.hashes();
+    dll.eq_ignore_ascii_case(HIDE_PINNED_DLL_SHA256)
+        && sys.eq_ignore_ascii_case(HIDE_PINNED_SYS_SHA256)
+}
+
+/// Cache of the last successfully downloaded and verified hide files. Kept
+/// under `%APPDATA%\ZapretDeck\windivert-hide\files\` so re-enabling hiding
+/// after disabling or after a zapret update needs no network access.
+fn hide_cache_dir() -> PathBuf {
+    hide_data_dir().join("files")
+}
+
+/// Returns the cached hide files only when they still match the pinned
+/// hashes; anything else is ignored and downloaded again.
+pub fn read_hide_cache() -> Option<HideFiles> {
+    let dir = hide_cache_dir();
+    let dll = fs::read(dir.join("WinDivert.dll")).ok()?;
+    let sys = fs::read(dir.join("Monkey64.sys")).ok()?;
+    let files = HideFiles { dll, sys };
+    if files.dll.len() < 2 || &files.dll[..2] != b"MZ" {
+        return None;
+    }
+    if files.sys.len() < 2 || &files.sys[..2] != b"MZ" {
+        return None;
+    }
+    if hide_files_match_pinned(&files) {
+        Some(files)
+    } else {
+        None
     }
 }
 
-pub fn hide_embedded_hashes() -> (String, String) {
-    hide_embedded_files().hashes()
+/// Saves downloaded hide files to the cache. Best effort: a cache failure
+/// never affects the hiding operation itself.
+pub fn save_hide_cache(files: &HideFiles) {
+    let dir = hide_cache_dir();
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let _ = fs::write(dir.join("WinDivert.dll"), &files.dll);
+    let _ = fs::write(dir.join("Monkey64.sys"), &files.sys);
 }
 
-/// Downloads the two windivert-hide files from the `main` branch of the
-/// upstream repository into memory. Used only for the SHA-256 check and as an
-/// optional source when the embedded snapshot differs from the repository.
+/// Notification shown after an update/reinstall/rollback of zapret when
+/// hiding was enabled: hiding is no longer re-applied automatically.
+pub fn hide_reset_notice(lang: &str) -> String {
+    if lang == "ru" {
+        "Скрытие WinDivert сброшено обновлением zapret. Файлы сохранены в кэше — включите скрытие снова в настройках.".to_string()
+    } else {
+        "WinDivert hiding was reset by the zapret update. The files are cached — enable hiding again in the settings.".to_string()
+    }
+}
+
+/// Downloads the two windivert-hide files from the upstream repository into
+/// memory. The caller verifies the hashes and asks the user for confirmation.
 pub fn fetch_hide_repo_files() -> Result<HideFiles, String> {
-    let dll_path = unique_temp("windivert-hide-dll");
-    let sys_path = unique_temp("windivert-hide-sys");
-    let fetch = |name: &str, path: &Path| -> Result<Vec<u8>, String> {
+    const MAX_HIDE_FILE_BYTES: usize = 8 * 1024 * 1024;
+    let fetch = |name: &str| -> Result<Vec<u8>, String> {
         let url = format!("{}/{}", HIDE_REPO_BASE, name);
-        let path_s = path.to_string_lossy().to_string();
-        let (code, out) = capture(
-            "curl.exe",
-            &["-fsSL", "--max-time", "20", "-o", &path_s, &url],
-            Path::new("."),
-        );
-        if code != 0 {
-            return Err(format!("curl {name}: exit {code} {}", out.trim()));
-        }
-        let bytes = fs::read(path).map_err(|e| format!("read {name}: {e}"))?;
+        let bytes = http_get_bytes(&url, &[], None, 20, MAX_HIDE_FILE_BYTES)
+            .map_err(|e| format!("{name}: {e:?}"))?;
         if bytes.len() < 2 || &bytes[..2] != b"MZ" {
             return Err(format!("invalid executable {name}"));
         }
         Ok(bytes)
     };
-    let result = (|| {
-        let dll = fetch("WinDivert.dll", &dll_path)?;
-        let sys = fetch("Monkey64.sys", &sys_path)?;
-        Ok(HideFiles { dll, sys })
-    })();
-    let _ = fs::remove_file(&dll_path);
-    let _ = fs::remove_file(&sys_path);
-    result
+    let dll = fetch("WinDivert.dll")?;
+    let sys = fetch("Monkey64.sys")?;
+    Ok(HideFiles { dll, sys })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -226,34 +268,6 @@ pub fn disable_hidden_driver(env: &Env) -> Result<(), String> {
 /// the bypass was restored.
 pub fn clear_hide_backup(env: &Env) {
     let _ = fs::remove_dir_all(hide_backup_dir(env));
-}
-
-/// Re-applies hiding after zapret files were updated/rolled back, without any
-/// UI. `source` is the source remembered by the user ("exe" or "repo").
-/// Returns Err if the new driver is incompatible or the files are unavailable;
-/// the caller then turns the setting off and raises a warning notification.
-pub fn reapply_hide_after_update(env: &Env, source: &str) -> Result<(), String> {
-    if hide_state(env) == HideState::Hidden {
-        return if hide_backup_exists(env) {
-            Ok(())
-        } else {
-            Err("missing_backup".into())
-        };
-    }
-    let files = if source == "repo" {
-        fetch_hide_repo_files()?
-    } else {
-        hide_embedded_files()
-    };
-    if hide_state(env) != HideState::Normal {
-        return Err("unknown_state".into());
-    }
-    let official_sys = fs::read(env.bin().join("WinDivert64.sys"))
-        .map_err(|e| format!("read updated WinDivert64.sys: {e}"))?;
-    if official_sys != files.sys {
-        return Err("incompatible".into());
-    }
-    enable_hidden_driver(env, &files, source)
 }
 
 pub(crate) fn pending_notice_path() -> PathBuf {

@@ -24,11 +24,14 @@ extern "system" {
     fn CreateMutexW(attr: *const core::ffi::c_void, initial_owner: i32, name: *const u16) -> Handle;
     pub(crate) fn GetLastError() -> u32;
     pub(crate) fn CloseHandle(h: Handle) -> i32;
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+    fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
     fn GetLocalTime(st: *mut SystemTime);
     pub(crate) fn GetUserDefaultUILanguage() -> u16;
 }
 
-pub fn now_string() -> String {
+/// Current local time as (year, month, day, hour, minute, second).
+pub(crate) fn local_time_parts() -> (u16, u16, u16, u16, u16, u16) {
     let mut st = SystemTime {
         year: 0,
         month: 0,
@@ -40,9 +43,14 @@ pub fn now_string() -> String {
         milliseconds: 0,
     };
     unsafe { GetLocalTime(&mut st) };
+    (st.year, st.month, st.day, st.hour, st.minute, st.second)
+}
+
+pub fn now_string() -> String {
+    let (year, month, day, hour, minute, second) = local_time_parts();
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-        st.year, st.month, st.day, st.hour, st.minute, st.second
+        year, month, day, hour, minute, second
     )
 }
 
@@ -86,6 +94,102 @@ extern "system" {
     fn SetForegroundWindow(hwnd: Handle) -> i32;
 }
 
+// Registry (HKCU\...\Run) via advapi32 instead of reg.exe.
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegOpenKeyExW(
+        key: Handle,
+        subkey: *const u16,
+        options: u32,
+        sam: u32,
+        result: *mut Handle,
+    ) -> i32;
+    fn RegQueryValueExW(
+        key: Handle,
+        value_name: *const u16,
+        reserved: *mut u32,
+        typ: *mut u32,
+        data: *mut u8,
+        cb_data: *mut u32,
+    ) -> i32;
+    fn RegSetValueExW(
+        key: Handle,
+        value_name: *const u16,
+        reserved: u32,
+        typ: u32,
+        data: *const u8,
+        cb_data: u32,
+    ) -> i32;
+    fn RegDeleteValueW(key: Handle, value_name: *const u16) -> i32;
+    fn RegCloseKey(key: Handle) -> i32;
+}
+
+// COM IShellLinkW + IPersistFile for desktop shortcuts instead of PowerShell.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+const CLSID_SHELL_LINK: Guid = Guid {
+    data1: 0x0002_1401,
+    data2: 0,
+    data3: 0,
+    data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+};
+const IID_ISHELL_LINK_W: Guid = Guid {
+    data1: 0x0002_14F9,
+    data2: 0,
+    data3: 0,
+    data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+};
+const IID_IPERSIST_FILE: Guid = Guid {
+    data1: 0x0000_010B,
+    data2: 0,
+    data3: 0,
+    data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+};
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(reserved: *mut core::ffi::c_void, coinit: u32) -> i32;
+    fn CoUninitialize();
+    fn CoCreateInstance(
+        clsid: *const Guid,
+        outer: *mut core::ffi::c_void,
+        clsctx: u32,
+        iid: *const Guid,
+        out: *mut *mut core::ffi::c_void,
+    ) -> i32;
+}
+
+// IShellLinkW vtable slots (after IUnknown: 0 QueryInterface, 1 AddRef,
+// 2 Release): 20 = SetPath, 9 = SetWorkingDirectory, 17 = SetIconLocation;
+// IShellLinkW GetPath = 3.
+type ComRelease = unsafe extern "system" fn(*mut core::ffi::c_void) -> u32;
+type ComQueryInterface =
+    unsafe extern "system" fn(*mut core::ffi::c_void, *const Guid, *mut *mut core::ffi::c_void) -> i32;
+type ComSetPath = unsafe extern "system" fn(*mut core::ffi::c_void, *const u16) -> i32;
+type ComSetIcon = unsafe extern "system" fn(*mut core::ffi::c_void, *const u16, i32) -> i32;
+#[cfg(test)]
+type ComGetPath = unsafe extern "system" fn(
+    *mut core::ffi::c_void,
+    *mut u16,
+    i32,
+    *mut core::ffi::c_void,
+    u32,
+) -> i32;
+type ComSave = unsafe extern "system" fn(*mut core::ffi::c_void, *const u16, i32) -> i32;
+#[cfg(test)]
+type ComLoad = unsafe extern "system" fn(*mut core::ffi::c_void, *const u16, u32) -> i32;
+
+unsafe fn com_vtable(obj: *mut core::ffi::c_void) -> *const usize {
+    *(obj as *const *const usize)
+}
+
 pub(crate) fn wide<S: AsRef<OsStr>>(s: S) -> Vec<u16> {
     s.as_ref().encode_wide().chain(std::iter::once(0)).collect()
 }
@@ -96,6 +200,35 @@ pub fn is_admin() -> bool {
 
 pub fn elevate(background: bool) -> bool {
     elevate_with(if background { "--background" } else { "" })
+}
+
+/// Elevated relaunch: with silent elevation enabled the on-demand Task
+/// Scheduler task is started (no UAC prompt), otherwise the usual UAC prompt
+/// (`runas`) is used. The login/background launch always goes through `runas`
+/// because the autostart task itself already runs elevated.
+pub fn launch_elevated_or_task(background: bool, silent_elevation: bool) -> bool {
+    if silent_elevation && !background && run_elevated_task() {
+        return true;
+    }
+    elevate(background)
+}
+
+/// Blocks until the process with `pid` exits. Returns `false` when the process
+/// cannot be opened (for example it has already exited). Used by the
+/// `--elevate-wait` helper so the elevated relaunch starts only after the
+/// current instance has released the single-instance mutex.
+pub fn wait_pid_exit(pid: u32) -> bool {
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    unsafe {
+        let h = OpenProcess(SYNCHRONIZE, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        WaitForSingleObject(h, INFINITE);
+        CloseHandle(h);
+        true
+    }
 }
 
 pub fn elevate_with(params: &str) -> bool {
@@ -180,36 +313,257 @@ pub fn set_auto_update(env: &Env, enabled: bool) {
     }
 }
 
+const HKEY_CURRENT_USER: Handle = 0x8000_0001usize as Handle;
+const KEY_QUERY_VALUE: u32 = 0x0001;
+const KEY_SET_VALUE: u32 = 0x0002;
+const REG_SZ: u32 = 1;
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+fn open_run_key(sam: u32) -> Option<Handle> {
+    let sub = wide(RUN_KEY);
+    let mut hkey: Handle = std::ptr::null_mut();
+    let rc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, sam, &mut hkey) };
+    if rc == 0 && !hkey.is_null() {
+        Some(hkey)
+    } else {
+        None
+    }
+}
+
 pub(crate) fn run_value_exists(value: &str) -> bool {
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    let (code, _) = capture("reg.exe", &["query", key, "/v", value], Path::new("."));
-    code == 0
+    let Some(key) = open_run_key(KEY_QUERY_VALUE) else {
+        return false;
+    };
+    let name = wide(value);
+    let mut typ: u32 = 0;
+    let mut cb: u32 = 0;
+    let rc = unsafe {
+        RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut typ,
+            std::ptr::null_mut(),
+            &mut cb,
+        )
+    };
+    unsafe { RegCloseKey(key) };
+    rc == 0
 }
 
 pub(crate) fn delete_run_value(value: &str) {
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    capture("reg.exe", &["delete", key, "/v", value, "/f"], Path::new("."));
+    let Some(key) = open_run_key(KEY_SET_VALUE) else {
+        return;
+    };
+    let name = wide(value);
+    unsafe {
+        RegDeleteValueW(key, name.as_ptr());
+        RegCloseKey(key);
+    }
 }
 
-pub fn is_start_with_windows() -> bool {
-    run_value_exists(APP_NAME)
-}
-
-pub fn set_start_with_windows(enabled: bool) {
+fn write_run_value() {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    if enabled {
-        let value = format!("\"{exe}\" --background");
-        capture(
-            "reg.exe",
-            &["add", key, "/v", APP_NAME, "/t", "REG_SZ", "/d", &value, "/f"],
-            Path::new("."),
+    let Some(key) = open_run_key(KEY_SET_VALUE) else {
+        return;
+    };
+    let value = format!("\"{exe}\" --background");
+    let name = wide(APP_NAME);
+    let data = wide(value.as_str());
+    let bytes = (data.len() * std::mem::size_of::<u16>()) as u32;
+    unsafe {
+        RegSetValueExW(
+            key,
+            name.as_ptr(),
+            0,
+            REG_SZ,
+            data.as_ptr() as *const u8,
+            bytes,
         );
-    } else {
-        delete_run_value(APP_NAME);
+        RegCloseKey(key);
     }
+}
+
+/// Names of the Windows Task Scheduler tasks used for the prompt-free elevated
+/// launch (on demand) and for the elevated "Start with Windows" logon task.
+pub const ELEVATED_RUN_TASK: &str = "ZapretDeck";
+pub const ELEVATED_AUTOSTART_TASK: &str = "ZapretDeck Autostart";
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn current_user_account() -> String {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
+    if user.is_empty() || domain.is_empty() {
+        user
+    } else {
+        format!("{domain}\\{user}")
+    }
+}
+
+/// Task Scheduler XML (schema 1.2) for a task of the current user that runs
+/// with the highest available privileges and an interactive token. The task
+/// has no execution time limit (otherwise the default 72-hour limit would kill
+/// the GUI) and is allowed on battery power. `logon_trigger` adds the
+/// "At log on" trigger used by the elevated autostart task.
+pub fn elevated_task_xml(exe: &str, args: &str, logon_trigger: bool) -> String {
+    let user = xml_escape(&current_user_account());
+    let exe_xml = xml_escape(exe);
+    let dir = Path::new(exe)
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let dir_xml = xml_escape(&dir);
+    let triggers = if logon_trigger {
+        format!(
+            "  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n      <UserId>{user}</UserId>\n    </LogonTrigger>\n  </Triggers>\n"
+        )
+    } else {
+        String::new()
+    };
+    let arguments = if args.is_empty() {
+        String::new()
+    } else {
+        format!("      <Arguments>{}</Arguments>\n", xml_escape(args))
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>ZapretDeck</Author>
+    <Description>ZapretDeck: start with administrator rights without a UAC prompt.</Description>
+  </RegistrationInfo>
+{triggers}  <Principals>
+    <Principal id="Author">
+      <UserId>{user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{exe_xml}</Command>
+{arguments}      <WorkingDirectory>{dir_xml}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+}
+
+fn schtasks(args: &[&str]) -> i32 {
+    capture("schtasks.exe", args, Path::new(".")).0
+}
+
+pub fn elevated_task_exists(name: &str) -> bool {
+    schtasks(&["/Query", "/TN", name]) == 0
+}
+
+fn create_elevated_task(name: &str, exe: &str, args: &str, logon_trigger: bool) -> bool {
+    let xml = elevated_task_xml(exe, args, logon_trigger);
+    let mut path = unique_temp("zapret-task");
+    path.set_extension("xml");
+    let mut bytes = Vec::with_capacity(xml.len() * 2 + 2);
+    bytes.extend_from_slice(&[0xFF, 0xFE]); // UTF-16 LE BOM
+    for unit in xml.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    if fs::write(&path, &bytes).is_err() {
+        return false;
+    }
+    let path_s = path.to_string_lossy().to_string();
+    let code = schtasks(&["/Create", "/TN", name, "/XML", &path_s, "/F"]);
+    let _ = fs::remove_file(&path);
+    code == 0
+}
+
+fn delete_elevated_task(name: &str) {
+    if elevated_task_exists(name) {
+        schtasks(&["/Delete", "/TN", name, "/F"]);
+    }
+}
+
+/// Starts the elevated on-demand task. Task Scheduler launches it with the
+/// highest available privileges without a UAC prompt.
+pub fn run_elevated_task() -> bool {
+    schtasks(&["/Run", "/TN", ELEVATED_RUN_TASK]) == 0
+}
+
+fn current_exe_string() -> String {
+    std::env::current_exe()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+/// Reconciles the autostart state for the selected elevation mode.
+///
+/// Normal mode uses the HKCU Run value (`--background`) and removes both
+/// Task Scheduler tasks. Silent-elevation mode creates the on-demand elevated
+/// task `ZapretDeck`, optionally the logon task `ZapretDeck Autostart`, and
+/// removes the HKCU Run value. Returns false when the tasks could not be
+/// created (for example without administrator rights).
+pub fn set_start_with_windows(enabled: bool, silent_elevation: bool) -> bool {
+    if !silent_elevation {
+        delete_elevated_task(ELEVATED_RUN_TASK);
+        delete_elevated_task(ELEVATED_AUTOSTART_TASK);
+        if enabled {
+            write_run_value();
+        } else {
+            delete_run_value(APP_NAME);
+        }
+        return true;
+    }
+    if !is_admin() {
+        return false;
+    }
+    let exe = current_exe_string();
+    if exe.is_empty() {
+        return false;
+    }
+    if !create_elevated_task(ELEVATED_RUN_TASK, &exe, "", false) {
+        return false;
+    }
+    if enabled {
+        if !create_elevated_task(ELEVATED_AUTOSTART_TASK, &exe, "--background", true) {
+            delete_elevated_task(ELEVATED_RUN_TASK);
+            return false;
+        }
+    } else {
+        delete_elevated_task(ELEVATED_AUTOSTART_TASK);
+    }
+    delete_run_value(APP_NAME);
+    true
+}
+
+pub fn is_start_with_windows() -> bool {
+    run_value_exists(APP_NAME) || elevated_task_exists(ELEVATED_AUTOSTART_TASK)
 }
 
 /// Creates a desktop shortcut to this executable (mirrors the WPF action).
@@ -220,32 +574,124 @@ pub fn set_start_with_windows(enabled: bool) {
 /// Creating the .lnk at the 8.3 short path and filling in short paths as
 /// well avoids those characters, while Explorer still sees the shortcut on
 /// the normal desktop.
+/// Creates a `.lnk` file pointing at `exe` using COM (IShellLinkW +
+/// IPersistFile), without PowerShell's WScript.Shell.
+pub(crate) fn create_shortcut_at(exe: &Path, lnk: &Path) -> bool {
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const CLSCTX_INPROC_SERVER: u32 = 0x1;
+    const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
+    let exe_w = wide(exe);
+    let dir_w = wide(exe.parent().unwrap_or(Path::new(".")));
+    let icon_w = wide(exe);
+    let lnk_w = wide(lnk);
+    unsafe {
+        let hr_init = CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED);
+        let uninit = hr_init >= 0;
+        let mut done = false;
+        if hr_init >= 0 || hr_init == RPC_E_CHANGED_MODE {
+            let mut shell: *mut core::ffi::c_void = std::ptr::null_mut();
+            let hr = CoCreateInstance(
+                &CLSID_SHELL_LINK,
+                std::ptr::null_mut(),
+                CLSCTX_INPROC_SERVER,
+                &IID_ISHELL_LINK_W,
+                &mut shell,
+            );
+            if hr >= 0 && !shell.is_null() {
+                let vt = com_vtable(shell);
+                let set_path: ComSetPath = std::mem::transmute(*vt.add(20));
+                let set_dir: ComSetPath = std::mem::transmute(*vt.add(9));
+                let set_icon: ComSetIcon = std::mem::transmute(*vt.add(17));
+                let query: ComQueryInterface = std::mem::transmute(*vt.add(0));
+                let release: ComRelease = std::mem::transmute(*vt.add(2));
+                let fields_ok = set_path(shell, exe_w.as_ptr()) >= 0
+                    && set_dir(shell, dir_w.as_ptr()) >= 0
+                    && set_icon(shell, icon_w.as_ptr(), 0) >= 0;
+                if fields_ok {
+                    let mut persist: *mut core::ffi::c_void = std::ptr::null_mut();
+                    let hr2 = query(shell, &IID_IPERSIST_FILE, &mut persist);
+                    if hr2 >= 0 && !persist.is_null() {
+                        let pvt = com_vtable(persist);
+                        let save: ComSave = std::mem::transmute(*pvt.add(6));
+                        let prelease: ComRelease = std::mem::transmute(*pvt.add(2));
+                        done = save(persist, lnk_w.as_ptr(), 1) >= 0;
+                        prelease(persist);
+                    }
+                }
+                release(shell);
+            }
+        }
+        if uninit {
+            CoUninitialize();
+        }
+        done
+    }
+}
+
+/// Test helper: reads the target path stored in a `.lnk` file.
+#[cfg(test)]
+pub(super) fn shortcut_target(lnk: &Path) -> Option<PathBuf> {
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const CLSCTX_INPROC_SERVER: u32 = 0x1;
+    const SLGP_RAWPATH: u32 = 0x4;
+    let lnk_w = wide(lnk);
+    unsafe {
+        let hr_init = CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED);
+        let uninit = hr_init >= 0;
+        let mut shell: *mut core::ffi::c_void = std::ptr::null_mut();
+        let hr = CoCreateInstance(
+            &CLSID_SHELL_LINK,
+            std::ptr::null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_ISHELL_LINK_W,
+            &mut shell,
+        );
+        let mut out: Option<PathBuf> = None;
+        if hr >= 0 && !shell.is_null() {
+            let vt = com_vtable(shell);
+            let query: ComQueryInterface = std::mem::transmute(*vt.add(0));
+            let release: ComRelease = std::mem::transmute(*vt.add(2));
+            let mut persist: *mut core::ffi::c_void = std::ptr::null_mut();
+            let hr2 = query(shell, &IID_IPERSIST_FILE, &mut persist);
+            if hr2 >= 0 && !persist.is_null() {
+                let pvt = com_vtable(persist);
+                let load: ComLoad = std::mem::transmute(*pvt.add(5));
+                let prelease: ComRelease = std::mem::transmute(*pvt.add(2));
+                if load(persist, lnk_w.as_ptr(), 0) >= 0 {
+                    let get_path: ComGetPath = std::mem::transmute(*vt.add(3));
+                    let mut buf = [0u16; 1024];
+                    if get_path(
+                        shell,
+                        buf.as_mut_ptr(),
+                        buf.len() as i32,
+                        std::ptr::null_mut(),
+                        SLGP_RAWPATH,
+                    ) >= 0
+                    {
+                        let end = buf.iter().position(|&c| c == 0).unwrap_or(0);
+                        out = Some(PathBuf::from(String::from_utf16_lossy(&buf[..end])));
+                    }
+                }
+                prelease(persist);
+            }
+            release(shell);
+        }
+        if uninit {
+            CoUninitialize();
+        }
+        out
+    }
+}
+
 pub fn create_desktop_shortcut() -> bool {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(_) => return false,
     };
-    let exe_s = exe.to_string_lossy().replace('\'', "''");
-    let ps = format!(
-        "$ErrorActionPreference='Stop'; \
-         $fso=New-Object -ComObject Scripting.FileSystemObject; \
-         $desk=[Environment]::GetFolderPath('Desktop'); \
-         $deskS=$fso.GetFolder($desk).ShortPath; \
-         $exeS=$fso.GetFile('{exe}').ShortPath; \
-         $w=New-Object -ComObject WScript.Shell; \
-         $s=$w.CreateShortcut($deskS+'\\ZapretDeck.lnk'); \
-         $s.TargetPath=$exeS; \
-         $s.WorkingDirectory=$fso.GetFile('{exe}').ParentFolder.ShortPath; \
-         $s.IconLocation=$exeS; \
-         $s.Save()",
-        exe = exe_s
-    );
-    let (code, _) = capture(
-        "powershell.exe",
-        &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps],
-        Path::new("."),
-    );
-    code == 0
+    let Some(desk) = desktop_dir() else {
+        return false;
+    };
+    create_shortcut_at(&exe, &desk.join("ZapretDeck.lnk"))
 }
 
 /// Desktop folder of the current user (`CSIDL_DESKTOPDIRECTORY`).
@@ -281,4 +727,33 @@ pub fn remove_desktop_shortcut() -> bool {
     };
     let path = desk.join("ZapretDeck.lnk");
     path.is_file() && fs::remove_file(path).is_ok()
+}
+
+/// Deletes a staging folder after the helper process that ran from it has
+/// exited (helper mode `--cleanup-dir`). Only `.zapret-update-*` folders are
+/// touched; it retries briefly while the old helper releases its executable.
+pub fn cleanup_dir_after_exit(dir: &Path) {
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    // Only our own staging folders or the app's own %APPDATA%\ZapretDeck.
+    let appdata = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join("ZapretDeck");
+    let is_appdata = !appdata.as_os_str().is_empty() && dir == appdata;
+    if !name.starts_with(".zapret-update-") && !is_appdata {
+        return;
+    }
+    for _ in 0..100 {
+        if !dir.exists() {
+            return;
+        }
+        if fs::remove_dir_all(dir).is_ok() || !dir.exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = fs::remove_dir_all(dir);
 }

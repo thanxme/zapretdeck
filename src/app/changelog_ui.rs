@@ -1,8 +1,11 @@
-//! "What's new" UI: the release-notes window (version history) and the
+//! "What's new" UI: the release-notes modal (version history) and the
 //! one-time dialog shown after the application was updated.
+//!
+//! Both use the same modal presentation as the other dialogs in `dialogs.rs`:
+//! a dimmed backdrop, a centered card, a scrollable body and a footer button.
 use super::*;
 use eframe::egui;
-use egui::{RichText, Rounding, Stroke};
+use egui::{Color32, Margin, RichText, Rounding, Sense, Stroke};
 
 impl App {
     /// Modal shown once after the app starts in a newer version. The caller
@@ -34,126 +37,160 @@ impl App {
         });
     }
 
-    /// Embedded "What's new" window with the full version history.
+    /// Modal "What's new" with the full version history. Mirrors
+    /// `draw_modal` (dim layer, click blocker, centered card, Esc/outside
+    /// click to close), but renders the structured release notes body.
     pub(super) fn draw_changelog_window(&mut self, ctx: &egui::Context) {
         if !self.changelog_open {
+            self.changelog_prev_open = false;
+            return;
+        }
+        // A generic dialog takes priority over the changelog.
+        if self.modal.is_some() {
             return;
         }
         let p = Palette::for_theme(&self.settings.theme);
         let ru = self.settings.lang == "ru";
-        if self.modal.is_none()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            self.changelog_open = false;
-            return;
-        }
-        let title = if ru { "Что нового" } else { "What's new" };
         let screen = ctx.screen_rect();
-        let default_w = 680.0_f32.min((screen.width() - 32.0).max(420.0));
-        let body_h = (screen.height() * 0.62).clamp(240.0, 600.0);
-        let default_h = (body_h + 96.0).min((screen.height() - 48.0).max(320.0));
-        let default_pos = egui::pos2(
-            (screen.center().x - default_w / 2.0).max(screen.left() + 12.0),
-            screen.top() + 48.0,
+        let outside_allowed = self.changelog_prev_open;
+        self.changelog_prev_open = true;
+        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("changelog_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 110),
         );
-        let mut open = true;
-        egui::Window::new(title)
-            .id(egui::Id::new("changelog_window"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_pos(default_pos)
-            .default_size([default_w, default_h])
-            .min_size([420.0, 320.0])
-            .frame(
-                egui::Frame::none()
+
+        let content_w = (screen.width() * 0.60 - 40.0).clamp(280.0, 640.0);
+        let body_h = (screen.height() * 0.55).clamp(160.0, 520.0);
+        let mut close = false;
+        let mut dialog_rect = egui::Rect::NOTHING;
+        egui::Area::new(egui::Id::new("changelog_area"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.interact(
+                    screen,
+                    ui.id().with("changelog_blocker"),
+                    Sense {
+                        click: true,
+                        drag: false,
+                        focusable: false,
+                    },
+                );
+                ui.set_max_width(content_w + 40.0);
+                let frame = egui::Frame::none()
                     .fill(p.surface)
                     .stroke(Stroke::new(1.0_f32, p.border))
                     .rounding(Rounding::same(12.0))
-                    .inner_margin(Margin::same(16.0)),
-            )
-            .show(ctx, |ui| {
-                ui.set_width(ui.available_width());
-                self.draw_changelog_content(ui, &p, ru, body_h);
-            });
-        if !open {
-            self.changelog_open = false;
-        }
-    }
-
-    fn draw_changelog_content(&mut self, ui: &mut egui::Ui, p: &Palette, ru: bool, body_h: f32) {
-        let notes = core::release_notes();
-        if notes.is_empty() {
-            draw_muted(
-                ui,
-                p,
-                if ru {
-                    "Список изменений пока пуст."
-                } else {
-                    "No release notes yet."
-                },
-            );
-            return;
-        }
-        egui::ScrollArea::vertical()
-            .id_salt("changelog_scroll")
-            .max_height(body_h)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (idx, note) in notes.iter().enumerate() {
-                    if idx > 0 {
-                        ui.add_space(10.0);
-                        draw_separator(ui, p, 6.0, 6.0);
-                    }
-                    ui.horizontal(|ui| {
+                    .inner_margin(Margin::same(20.0))
+                    .show(ui, |ui| {
+                        ui.set_width(content_w);
                         ui.label(
-                            RichText::new(format!("ZapretDeck v{}", note.version))
-                                .font(font_semi(16.0))
+                            RichText::new(if ru { "Что нового" } else { "What's new" })
+                                .font(font_semi(TEXT_SECTION))
                                 .color(p.text),
                         );
-                        ui.label(
-                            RichText::new(format!("· {}", note.date_display()))
-                                .font(font_reg(TEXT_MUTED))
-                                .color(p.text_secondary),
-                        );
-                        if note.version == core::APP_VERSION {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    egui::Frame::none()
-                                        .fill(p.accent_soft)
-                                        .rounding(Rounding::same(10.0))
-                                        .inner_margin(Margin::symmetric(9.0, 3.0))
-                                        .show(ui, |ui| {
-                                            ui.label(
-                                                RichText::new(if ru {
-                                                    "текущая"
-                                                } else {
-                                                    "current"
-                                                })
-                                                .font(font_reg(11.5))
-                                                .color(p.accent),
-                                            );
-                                        });
-                                },
-                            );
-                        }
+                        ui.add_space(12.0);
+                        style_floating_scroll(ui, &p);
+                        let scroll = egui::ScrollArea::vertical()
+                            .drag_to_scroll(self.settings.drag_scroll_by_mouse)
+                            .id_salt("changelog_body")
+                            .max_height(body_h)
+                            .auto_shrink([false, true]);
+                        scroll.show(ui, |ui| {
+                            // Reserve a right gutter so the floating scrollbar
+                            // never covers text or the "current" badge.
+                            let content_w =
+                                (ui.available_width() - SCROLL_CONTENT_GUTTER).max(160.0);
+                            ui.set_width(content_w);
+                            draw_changelog_entries(ui, &p, ru);
+                        });
+                        ui.add_space(14.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let label = if ru { "Закрыть" } else { "Close" };
+                            if draw_btn(ui, &p, label, BtnKind::Normal, true) {
+                                close = true;
+                            }
+                        });
                     });
-                    ui.add_space(2.0);
-                    draw_release_body(ui, p, note.body(ru));
-                }
+                dialog_rect = frame.response.rect;
             });
-        ui.add_space(10.0);
-        let mut close_clicked = false;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = if ru { "Закрыть" } else { "Close" };
-            if draw_btn(ui, p, label, BtnKind::Normal, true) {
-                close_clicked = true;
+
+        if !close && esc {
+            close = true;
+        }
+        if !close && outside_allowed {
+            let clicked_outside = ctx.input(|i| {
+                i.pointer.any_click()
+                    && i.pointer
+                        .interact_pos()
+                        .map_or(false, |pos| !dialog_rect.contains(pos))
+            });
+            if clicked_outside {
+                close = true;
+            }
+        }
+        if close {
+            self.changelog_open = false;
+            self.changelog_prev_open = false;
+        }
+    }
+}
+
+/// Version history: newest release first, the current version is marked.
+fn draw_changelog_entries(ui: &mut egui::Ui, p: &Palette, ru: bool) {
+    let notes = core::release_notes();
+    if notes.is_empty() {
+        draw_muted(
+            ui,
+            p,
+            if ru {
+                "Список изменений пока пуст."
+            } else {
+                "No release notes yet."
+            },
+        );
+        return;
+    }
+    for (idx, note) in notes.iter().enumerate() {
+        if idx > 0 {
+            ui.add_space(10.0);
+            draw_separator(ui, p, 6.0, 6.0);
+        }
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("ZapretDeck v{}", note.version))
+                    .font(font_semi(TEXT_CARD))
+                    .color(p.text),
+            );
+            ui.label(
+                RichText::new(format!("· {}", note.date_display()))
+                    .font(font_reg(TEXT_MUTED))
+                    .color(p.text_secondary),
+            );
+            if note.version == core::APP_VERSION {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::Frame::none()
+                        .fill(p.accent_soft)
+                        .rounding(Rounding::same(10.0))
+                        .inner_margin(Margin::symmetric(9.0, 3.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(if ru { "текущая" } else { "current" })
+                                    .font(font_reg(11.5))
+                                    .color(p.accent),
+                            );
+                        });
+                });
             }
         });
-        if close_clicked {
-            self.changelog_open = false;
-        }
+        ui.add_space(2.0);
+        draw_release_body(ui, p, note.body(ru));
     }
 }
 

@@ -193,6 +193,143 @@ impl App {
         });
     }
 
+    /// Opens the custom hosts dialog after the list was downloaded: the
+    /// preview/update screen when there are new entries, or the "up to date"
+    /// screen (which still offers rolling back to a backup).
+    pub(super) fn open_hosts_dialog(&mut self, content: String) {
+        self.hosts_dialog_gen = self.hosts_dialog_gen.wrapping_add(1);
+        let new_lines = core::hosts_new_lines(&content);
+        let screen = if new_lines.is_empty() {
+            self.hosts_list = core::ListStatus::UpToDate;
+            HostsDialogScreen::UpToDate
+        } else {
+            self.hosts_list = core::ListStatus::UpdateAvailable;
+            HostsDialogScreen::Update
+        };
+        self.hosts_dialog = Some(HostsDialog {
+            content,
+            new_lines,
+            stats: core::hosts_stats(),
+            backups: core::list_hosts_backups(),
+            screen,
+            restore_sel: 0,
+            restore_back: screen,
+        });
+    }
+
+    fn hosts_write_error(&mut self, what: &str, err: &str) {
+        self.push_zapret_log(&format!("[HOSTS] {what} failed: {err}"));
+        self.notify(
+            NoticeKind::Error,
+            self.lv(
+                "Не удалось записать файл hosts. Запустите приложение от администратора.",
+                "Could not write the hosts file. Run the app as administrator.",
+            ),
+        );
+    }
+
+    /// "Добавить записи": adds only the missing entries, with a backup.
+    pub(super) fn hosts_apply_append(&mut self, content: &str) -> Result<(), String> {
+        let ru = self.settings.lang == "ru";
+        match core::update_hosts_append(content) {
+            Ok(n) => {
+                self.hosts_list = core::ListStatus::UpToDate;
+                self.push_zapret_log(&format!("[HOSTS] added {n} entries"));
+                let text = if ru {
+                    let m10 = n % 10;
+                    let m100 = n % 100;
+                    let verb = if m10 == 1 && m100 != 11 {
+                        "Добавлена"
+                    } else if (2..=5).contains(&m10) && !(12..=15).contains(&m100) {
+                        "Добавлены"
+                    } else {
+                        "Добавлено"
+                    };
+                    format!(
+                        "{verb} {} в файл hosts. Резервная копия сохранена.",
+                        ru_plural(n, "запись", "записи", "записей")
+                    )
+                } else {
+                    format!(
+                        "Added {} to the hosts file. Backup saved.",
+                        en_plural(n, "entry", "entries")
+                    )
+                };
+                self.notify(NoticeKind::Success, text.clone());
+                tray::balloon_if_hidden("ZapretDeck", &text);
+                Ok(())
+            }
+            Err(e) => {
+                self.hosts_write_error("append", &e);
+                Err(e)
+            }
+        }
+    }
+
+    /// "Заменить полностью": full rewrite of hosts, with a backup.
+    pub(super) fn hosts_apply_replace(&mut self, content: &str) -> Result<(), String> {
+        let ru = self.settings.lang == "ru";
+        match core::update_hosts_replace(content) {
+            Ok(n) => {
+                self.hosts_list = core::ListStatus::UpToDate;
+                self.push_zapret_log(&format!("[HOSTS] replaced ({n} entries)"));
+                let text = if ru {
+                    format!(
+                        "Файл hosts заменён полностью ({}). Резервная копия сохранена.",
+                        ru_plural(n, "запись", "записи", "записей")
+                    )
+                } else {
+                    format!(
+                        "The hosts file was fully replaced ({}). Backup saved.",
+                        en_plural(n, "entry", "entries")
+                    )
+                };
+                self.notify(NoticeKind::Success, text.clone());
+                tray::balloon_if_hidden("ZapretDeck", &text);
+                Ok(())
+            }
+            Err(e) => {
+                self.hosts_write_error("replace", &e);
+                Err(e)
+            }
+        }
+    }
+
+    /// Restores hosts from the selected backup; the current file is saved as a
+    /// `restore` backup first.
+    pub(super) fn hosts_apply_restore(
+        &mut self,
+        content: &str,
+        backup: &core::HostsBackup,
+    ) -> Result<(), String> {
+        let ru = self.settings.lang == "ru";
+        match core::restore_hosts_from_backup(&backup.path) {
+            Ok(()) => {
+                self.hosts_list = if core::hosts_needs_update(content) {
+                    core::ListStatus::UpdateAvailable
+                } else {
+                    core::ListStatus::UpToDate
+                };
+                self.push_zapret_log(&format!("[HOSTS] restored from {}", backup.label));
+                let text = if ru {
+                    format!(
+                        "Файл hosts восстановлен из копии от {}.",
+                        backup.label
+                    )
+                } else {
+                    format!("The hosts file was restored from the backup of {}.", backup.label)
+                };
+                self.notify(NoticeKind::Success, text.clone());
+                tray::balloon_if_hidden("ZapretDeck", &text);
+                Ok(())
+            }
+            Err(e) => {
+                self.hosts_write_error("restore", &e);
+                Err(e)
+            }
+        }
+    }
+
     /// Manual hosts install: the downloaded entries go to Notepad and the real
     /// hosts file is revealed in Explorer.
     pub(super) fn open_hosts_manual(&mut self, content: String) {

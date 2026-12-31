@@ -5,6 +5,64 @@
 use super::*;
 
 // ===================== zapret operations =====================
+/// Normalizes a driver `ImagePath` from the registry (it may be quoted, use the
+/// `\??\` prefix, forward slashes or `%SystemRoot%`-style variables) for
+/// comparison with a real file path.
+fn normalize_driver_path(raw: &str) -> String {
+    let mut s = raw.trim().trim_matches('"').trim().to_string();
+    if let Some(rest) = s.strip_prefix(r"\??\") {
+        s = rest.to_string();
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        s = rest.to_string();
+    }
+    // Expand simple %VAR% placeholders (for example %SystemRoot%).
+    let mut expanded = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(a) = rest.find('%') {
+        expanded.push_str(&rest[..a]);
+        let after = &rest[a + 1..];
+        match after.find('%') {
+            Some(b) => {
+                let var = &after[..b];
+                if let Ok(v) = std::env::var(var) {
+                    expanded.push_str(&v);
+                } else {
+                    expanded.push('%');
+                    expanded.push_str(var);
+                    expanded.push('%');
+                }
+                rest = &after[b + 1..];
+            }
+            None => {
+                expanded.push_str(&rest[a..]);
+                rest = "";
+            }
+        }
+    }
+    expanded.push_str(rest);
+    expanded.replace('/', "\\").trim().to_lowercase()
+}
+
+/// True when the registered service `ImagePath` points at the expected driver
+/// file. A missing value never matches: the service must be re-created.
+pub(crate) fn service_image_matches(image: Option<&str>, expected: &Path) -> bool {
+    let Some(image) = image else {
+        return false;
+    };
+    let image = normalize_driver_path(image);
+    let expected = normalize_driver_path(&expected.to_string_lossy());
+    !image.is_empty() && !expected.is_empty() && image == expected
+}
+
+/// Makes sure the kernel driver used by winws (WinDivert or the hidden Monkey
+/// build) is loaded from *this* zapret folder.
+///
+/// A service registered by another copy of zapret (or by an old folder after
+/// the app was moved) keeps its old `ImagePath`, so `sc start` fails with
+/// "Cannot create a file when that file already exists" and the bypass silently
+/// stops working. Such a service is re-created with the correct path. Returns 0
+/// only when the driver is actually running.
 pub fn ensure_driver(env: &Env, on_line: &mut dyn FnMut(&str), cancel: &AtomicBool) -> i32 {
     let monkey = env.bin().join("Monkey64.sys").is_file();
     let (name, sys) = if monkey {
@@ -12,29 +70,60 @@ pub fn ensure_driver(env: &Env, on_line: &mut dyn FnMut(&str), cancel: &AtomicBo
     } else {
         ("WinDivert", "WinDivert64.sys")
     };
+    let sys_path = env.bin().join(sys);
     on_line(if monkey {
         "[INFO] Hidden Monkey WinDivert driver detected."
     } else {
         "[INFO] Loading the WinDivert driver..."
     });
-    let (code, _) = capture("sc.exe", &["query", name], &env.base);
-    if code != 0 {
-        let sys_path = env.bin().join(sys).to_string_lossy().to_string();
-        capture(
-            "sc.exe",
-            &["create", name, "type=", "kernel", "binPath=", &sys_path],
-            &env.base,
-        );
+    if cancel.load(Ordering::SeqCst) {
+        return -1;
     }
-    let (code, _) = capture("sc.exe", &["start", name], &env.base);
-    let _ = cancel;
-    code
+    if service_state(name) != "not_installed"
+        && !service_image_matches(service_image_path(name).as_deref(), &sys_path)
+    {
+        on_line(&format!(
+            "[WARN] The {name} service points to another driver ({}); re-creating it for {} ...",
+            service_image_path(name).unwrap_or_else(|| "<unknown>".into()),
+            sys_path.display()
+        ));
+        let _ = scm_stop_and_delete(name, 5000);
+        // The SCM may keep a running driver marked for deletion for a moment;
+        // wait until the service object is gone before creating it again.
+        for _ in 0..30 {
+            if service_state(name) == "not_installed" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    if service_state(name) == "not_installed" {
+        let sys_str = sys_path.to_string_lossy().to_string();
+        let code = scm_create_kernel(name, &sys_str);
+        if code != 0 {
+            on_line(&format!(
+                "[ERROR] Could not create the {name} driver service (error {code})."
+            ));
+            return code as i32;
+        }
+    }
+    if service_state(name) == "running" {
+        return 0;
+    }
+    let code = scm_start(name);
+    if code == 0 {
+        0
+    } else {
+        on_line(&format!(
+            "[ERROR] Could not start the {name} driver service (error {code})."
+        ));
+        code as i32
+    }
 }
 
-pub fn unload_driver(env: &Env) {
+pub fn unload_driver(_env: &Env) {
     for name in ["monkey", "WinDivert", "WinDivert14"] {
-        capture("sc.exe", &["stop", name], &env.base);
-        capture("sc.exe", &["delete", name], &env.base);
+        let _ = scm_stop_and_delete(name, 5000);
     }
 }
 
@@ -45,7 +134,12 @@ pub fn run_strategy(
     cancel: &AtomicBool,
 ) -> i32 {
     kill_winws(env);
-    ensure_driver(env, on_line, cancel);
+    // The batch file reports its own errors as well, but the driver state is
+    // logged explicitly so a stale driver service is visible in the Log tab.
+    let drv = ensure_driver(env, on_line, cancel);
+    if drv != 0 {
+        on_line("[WARN] The WinDivert driver is not running; the strategy may fail to start.");
+    }
     let bat = env.base.join(name);
     run_batch(&bat, "", &env.base, None, on_line, cancel)
 }
@@ -60,9 +154,8 @@ pub fn stop_strategy(env: &Env, on_line: &mut dyn FnMut(&str)) -> i32 {
 /// Stops the installed `zapret` service without removing it. Used when the
 /// previous state was "service installed but stopped" and it has to be
 /// recreated after a test.
-pub fn stop_service(env: &Env) -> i32 {
-    let (code, _) = capture("net.exe", &["stop", "zapret"], &env.base);
-    code
+pub fn stop_service(_env: &Env) -> i32 {
+    scm_stop("zapret", 10_000) as i32
 }
 
 /// Silent restart used after a filter change. Keeps the launch type: an active
@@ -70,17 +163,33 @@ pub fn stop_service(env: &Env) -> i32 {
 /// the same .bat file. No dialog is shown (replaces the old WPF restart prompt).
 pub fn restart_bypass(env: &Env, on_line: &mut dyn FnMut(&str), cancel: &AtomicBool) -> i32 {
     let st = read_status(env);
-    if st.service == "running" {
-        on_line("[INFO] Restarting the zapret service ...");
-        capture("net.exe", &["stop", "zapret"], &env.base);
-        let mut waited = 0;
-        while waited < 50 && service_state("zapret", &env.base) != "stopped" {
-            std::thread::sleep(Duration::from_millis(200));
-            waited += 1;
+    // A service that is installed but not running (or stuck in "start pending")
+    // still needs a driver and a start; previously this function returned 0
+    // without doing anything, leaving the bypass dead after a filter change.
+    if st.service == "running" || st.service == "stopped" || st.service == "start_pending" {
+        if st.service == "running" {
+            on_line("[INFO] Restarting the zapret service ...");
+            let _ = scm_stop("zapret", 10_000);
+            if service_state("zapret") != "stopped" {
+                on_line("[ERROR] The zapret service did not stop in time; restart aborted.");
+                return -1;
+            }
+        } else {
+            on_line("[INFO] The zapret service is installed but not running; starting it ...");
         }
-        ensure_driver(env, on_line, cancel);
-        let (code, _) = capture("net.exe", &["start", "zapret"], &env.base);
-        return code;
+        let drv = ensure_driver(env, on_line, cancel);
+        if drv != 0 {
+            on_line("[ERROR] The WinDivert driver is not running; cannot start the zapret service.");
+            return drv;
+        }
+        let code = scm_start("zapret");
+        if code == 0 {
+            return 0;
+        }
+        on_line(&format!(
+            "[ERROR] The zapret service did not start (error {code})."
+        ));
+        return code as i32;
     }
     if st.winws {
         let mut name = st.strategy.clone().unwrap_or_default();
@@ -201,7 +310,12 @@ pub fn install_service(
         }
     };
 
-    ensure_driver(env, &mut log, cancel);
+    let drv = ensure_driver(env, &mut log, cancel);
+    if drv != 0 {
+        log(&format!(
+            "[APP] warning: the WinDivert driver is not running (ensure_driver={drv})"
+        ));
+    }
     // Drive the original service.bat exactly like the .NET app does: answer
     // the main menu ("1"), then the strategy number, then "0" to leave. The
     // strategy number is resolved from the list actually printed by
@@ -226,7 +340,7 @@ pub fn install_service(
     let code = service_menu(env, "1", Some(&mut responder), &mut log, cancel);
     // Give the service a moment to reach RUNNING before the UI reads status.
     for _ in 0..50 {
-        let state = service_state("zapret", &env.base);
+        let state = service_state("zapret");
         if state == "running" || state == "not_installed" {
             break;
         }
@@ -236,7 +350,7 @@ pub fn install_service(
         let _ = writeln!(
             f,
             "[APP] install finished: exit={code}, service={}",
-            service_state("zapret", &env.base)
+            service_state("zapret")
         );
     }
     code

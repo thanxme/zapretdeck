@@ -15,7 +15,6 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 const FOLDER_PREFIX: &str = "zapret-discord-youtube-";
@@ -54,22 +53,6 @@ fn wait_pid(pid: u32, timeout_ms: u32) -> bool {
         CloseHandle(h);
         exited
     }
-}
-
-fn hidden_command(exe: &str) -> Command {
-    let mut c = Command::new(exe);
-    c.creation_flags(CREATE_NO_WINDOW);
-    c
-}
-
-fn run_quiet(exe: &str, args: &[&str], dir: &Path) {
-    let _ = hidden_command(exe)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
 }
 
 // ===================== paths / persistence =====================
@@ -957,16 +940,7 @@ fn prepare_download_mode(
     on_line("[INFO] Extracting archive...");
     let extract = stage.join("extract");
     let _ = fs::create_dir_all(&extract);
-    let zip_s = zip.to_string_lossy().to_string();
-    let ext_s = extract.to_string_lossy().to_string();
-    let status = hidden_command("tar.exe")
-        .args(["-xf", &zip_s, "-C", &ext_s])
-        .current_dir(&env.base)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    if !matches!(status, Ok(s) if s.success()) {
+    if core::extract_zip(&zip, &extract).is_err() {
         let _ = fs::remove_file(&zip);
         let _ = fs::remove_dir_all(&extract);
         return Err("extract".into());
@@ -1130,17 +1104,9 @@ impl BypassState {
 }
 
 pub fn stop_bypass(env: &core::Env) {
-    for image in ["winws.exe", "winws2.exe"] {
-        run_quiet("taskkill.exe", &["/IM", image, "/F"], &env.base);
-    }
-    run_quiet("net.exe", &["stop", "zapret"], &env.base);
-    run_quiet("sc.exe", &["delete", "zapret"], &env.base);
-    run_quiet("net.exe", &["stop", "WinDivert"], &env.base);
-    run_quiet("sc.exe", &["delete", "WinDivert"], &env.base);
-    run_quiet("net.exe", &["stop", "monkey"], &env.base);
-    run_quiet("sc.exe", &["delete", "monkey"], &env.base);
-    run_quiet("net.exe", &["stop", "WinDivert14"], &env.base);
-    run_quiet("sc.exe", &["delete", "WinDivert14"], &env.base);
+    core::kill_winws(env);
+    let _ = core::scm_stop_and_delete("zapret", 5000);
+    core::unload_driver(env);
     std::thread::sleep(Duration::from_millis(600));
 }
 
@@ -1319,26 +1285,31 @@ fn append_log(path: &Path, line: &str) {
         .and_then(|mut f| writeln!(f, "[{}] {}", core::now_string(), line));
 }
 
-/// Removes the staging folder right after the helper has finished. The helper
-/// executable itself is still running from that folder, so it removes
-/// everything else immediately and lets a detached `cmd` delete the rest once
-/// this process has exited. Only folders created by `unique_stage` are touched.
-/// Starts a detached hidden `cmd` that removes `dir` in a couple of seconds,
-/// after the current process has exited. Only used for our own folders.
-pub fn schedule_dir_removal(dir: &Path) {
-    let dir_s = dir.to_string_lossy().to_string();
-    let inner = format!("ping -n 2 127.0.0.1 >nul & rmdir /s /q \"{dir_s}\"");
-    let _ = hidden_command("cmd.exe")
-        .raw_arg(format!("/d /s /c \"{inner}\""))
-        .current_dir(dir.parent().unwrap_or(Path::new(".")))
+/// Starts the installed app in helper mode `--cleanup-dir <dir>`: it is not
+/// running from the staging folder, so it can delete the folder once the old
+/// helper process exits (no cmd/ping/rmdir). Only our staging folders are
+/// accepted by the helper.
+pub fn schedule_dir_removal(dir: &Path, app_exe: &Path) {
+    if !app_exe.is_file() {
+        return;
+    }
+    let mut cmd = Command::new(app_exe);
+    cmd.arg("--cleanup-dir")
+        .arg(dir)
+        .current_dir(app_exe.parent().unwrap_or(Path::new(".")))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
-        .spawn();
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    let _ = cmd.spawn();
 }
 
-fn cleanup_stage_after_exit(stage: &Path) {
+/// Removes the staging folder right after the helper has finished. The helper
+/// executable itself is still running from that folder, so it removes
+/// everything else immediately and lets the installed app (`--cleanup-dir`)
+/// delete the rest once this process has exited. Only folders created by
+/// `unique_stage` are touched.
+fn cleanup_stage_after_exit(stage: &Path, app_exe: &Path) {
     let Some(name) = stage.file_name().map(|n| n.to_string_lossy().to_string()) else {
         return;
     };
@@ -1360,7 +1331,7 @@ fn cleanup_stage_after_exit(stage: &Path) {
         }
     }
     let _ = fs::remove_dir(stage);
-    schedule_dir_removal(stage);
+    schedule_dir_removal(stage, app_exe);
 }
 
 /// Removes every leftover staging folder next to the zapret directory.
@@ -1585,7 +1556,18 @@ pub fn run_helper(journal_path: &str) -> i32 {
     let rollback = j.get("rollback") == "1";
     let reinstall = j.get("reinstall") == "1";
     let keep = j.u32("keep");
+    // The installed app outside the staging folder is used as the cleanup
+    // helper after this process exits.
+    let cleanup_app = {
+        let old_app = old.join(&app_exe);
+        if old_app.is_file() {
+            old_app
+        } else {
+            target.join(&app_exe)
+        }
+    };
     let helper_mode = if rollback {
+
         "rollback"
     } else if reinstall {
         "reinstall"
@@ -1624,7 +1606,7 @@ pub fn run_helper(journal_path: &str) -> i32 {
         });
         write_result(&r);
         let _ = launch_app(&old, &app_exe, background, noelevate);
-        cleanup_stage_after_exit(&j.path("stage"));
+        cleanup_stage_after_exit(&j.path("stage"), &cleanup_app);
         return 1;
     }
 
@@ -1641,27 +1623,23 @@ pub fn run_helper(journal_path: &str) -> i32 {
         let env_new = core::Env {
             base: target.clone(),
         };
-        // Keep the "Hide WinDivert from anti-cheats" setting in effect after
-        // an update/rollback. A compatible hide is re-applied silently; an
-        // incompatible one leaves the bypass on official files, turns the
-        // toggle off and leaves a warning notification for the new instance.
+        // "Hide WinDivert from anti-cheats" is never re-applied automatically
+        // after an update/reinstall/rollback. If the new zapret files are the
+        // official WinDivert pair, turn the toggle off and leave a notification
+        // for the new instance; the verified hide files stay in the cache.
         let settings = core::Settings::load();
         if settings.hide_windivert {
             core::unload_driver(&env_new);
-            match core::reapply_hide_after_update(&env_new, &settings.hide_windivert_source) {
-                Ok(()) => append_log(&log, "hide re-applied after update"),
-                Err(err) => {
-                    append_log(&log, &format!("hide reapply failed: {err}"));
-                    let mut s = core::Settings::load();
-                    s.hide_windivert = false;
-                    s.save();
-                    let text = if settings.lang == "ru" {
-                        "Скрытие WinDivert от античитов не восстановлено после обновления zapret: файлы скрытия несовместимы или недоступны. Тумблер скрытия выключен, обход оставлен на официальных файлах."
-                    } else {
-                        "WinDivert hiding was not restored after the zapret update: the hide files are incompatible or unavailable. The hiding toggle was turned off and the bypass was left on the official files."
-                    };
-                    core::set_pending_notice(text);
-                }
+            let hide_ok = core::hide_state(&env_new) == core::HideState::Hidden
+                && core::hide_backup_exists(&env_new);
+            if hide_ok {
+                append_log(&log, "hide files survived the update");
+            } else {
+                append_log(&log, "hide reset after update");
+                let mut s = core::Settings::load();
+                s.hide_windivert = false;
+                s.save();
+                core::set_pending_notice(&core::hide_reset_notice(&settings.lang));
             }
         }
         let state = BypassState {
@@ -1730,13 +1708,13 @@ pub fn run_helper(journal_path: &str) -> i32 {
 
     if outcome.status == "ok" {
         let _ = launch_app(&target, &app_exe, background, noelevate);
-        cleanup_stage_after_exit(&j.path("stage"));
+        cleanup_stage_after_exit(&j.path("stage"), &cleanup_app);
         0
     } else {
         // Rollback should have restored the old folder; start it so the user
         // sees the failure notification.
         let _ = launch_app(&old, &app_exe, background, noelevate);
-        cleanup_stage_after_exit(&j.path("stage"));
+        cleanup_stage_after_exit(&j.path("stage"), &cleanup_app);
         1
     }
 }
@@ -2123,33 +2101,14 @@ pub fn parse_manager_manifest(text: &str) -> Result<ManagerRelease, String> {
     })
 }
 
-fn curl_text(url: &str, cwd: &Path) -> Result<String, String> {
+fn fetch_text(url: &str, _cwd: &Path) -> Result<String, String> {
     let ua = concat!("ZapretDeck/", env!("CARGO_PKG_VERSION"));
-    let out = hidden_command("curl.exe")
-        .args([
-            "-fsSL",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "25",
-            "-A",
-            ua,
-            url,
-        ])
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| "github".to_string())?;
-    if !out.status.success() {
-        // curl exit code 22 = HTTP error (404 when no release/manifest yet).
-        return if out.status.code() == Some(22) {
-            Err("http".into())
-        } else {
-            Err("github".into())
-        };
-    }
-    String::from_utf8(out.stdout).map_err(|_| "manifest".to_string())
+    core::http_get_text(url, &[], Some(ua), 25).map_err(|e| match e {
+        // An HTTP error (404 when no release/manifest exists yet) is different
+        // from an unreachable GitHub.
+        core::HttpError::Http(_) => "http".to_string(),
+        _ => "github".to_string(),
+    })
 }
 
 /// Update manifest URL. A test build may override it at compile time with
@@ -2166,7 +2125,7 @@ pub fn manager_latest_url() -> &'static str {
 }
 
 pub fn fetch_manager_release(cwd: &Path) -> Result<ManagerRelease, String> {
-    let text = curl_text(manager_latest_url(), cwd)?;
+    let text = fetch_text(manager_latest_url(), cwd)?;
     parse_manager_manifest(&text)
 }
 

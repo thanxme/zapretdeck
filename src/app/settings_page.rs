@@ -51,12 +51,12 @@ impl App {
         let mut hint_popup: Option<String> = None;
 
         let mut start = self.settings.start_with_windows;
+        let mut silent = self.settings.silent_elevation;
         let mut close_to_tray = self.settings.close_to_tray;
         let mut drag_scroll = self.settings.drag_scroll_by_mouse;
         let mut ui_scale = self.settings.ui_scale.clamp(100, 150);
         let hide_was_pending = self.hide_pending;
         let mut hide_windivert = hide_was_pending.unwrap_or(self.settings.hide_windivert);
-        let mut hide_check_repo = self.settings.hide_windivert_check_repo;
         let mut log_to_file = self.settings.log_to_file;
         let mut log_show_raw = self.log_show_raw;
         let mut log_expanded = self.log_expanded;
@@ -159,6 +159,19 @@ impl App {
             "При включении также включает «Сворачивать в трей при закрытии», чтобы приложение оставалось в трее.",
             "Enabling it also turns on “Minimize to tray on close” so the app stays in the tray.",
         );
+        let t_silent = self.lv("Запускать без запроса UAC", "Start without a UAC prompt");
+        let silent_dep_note = self.lv(
+            "Создаёт задачи в Планировщике заданий Windows для текущего пользователя («ZapretDeck» и «ZapretDeck Autostart»): приложение запускается с правами администратора без окна UAC — при входе в Windows и с ярлыка. Требуются права администратора.",
+            "Creates Windows Task Scheduler tasks for the current user (“ZapretDeck” and “ZapretDeck Autostart”): the app starts with administrator rights without a UAC prompt — at Windows logon and from the shortcut. Administrator rights are required.",
+        );
+        let silent_hint = self.lv(
+            "Задачи планировщика создаются заново при каждом запуске с правами администратора. При выключении опции задачи удаляются, а автозапуск (если включён) возвращается в обычный режим с запросом UAC. Настройка рассчитана на учётную запись администратора.",
+            "The scheduler tasks are re-created on every elevated start. Turning the option off removes the tasks and restores the regular UAC-prompt autostart (if enabled). This option is intended for an administrator account.",
+        );
+        let silent_no_admin_note = self.lv(
+            "Сейчас приложение запущено без прав администратора — перезапустите его от имени администратора, чтобы включить эту опцию.",
+            "The app is currently running without administrator rights — relaunch it as administrator to enable this option.",
+        );
         let t_close_tray = self.lv(
             "Сворачивать в трей при закрытии",
             "Minimize to tray on close",
@@ -187,8 +200,6 @@ impl App {
         let lang_ru = "Русский".to_string();
         let lang_en = "English".to_string();
         let t_theme = self.lv("Тема", "Theme");
-        let theme_light = self.lv("Светлая", "Light");
-        let theme_dark = self.lv("Тёмная", "Dark");
         let t_tray_notify = self.lv(
             "Уведомления в системном трее",
             "System tray notifications",
@@ -212,17 +223,13 @@ impl App {
             "Скрывать WinDivert от античитов",
             "Hide WinDivert from anti-cheats",
         );
-        let t_hide_check_repo = self.lv(
-            "Сверять файлы с репозиторием при включении",
-            "Verify files against the repository when enabling",
-        );
         let hide_hint = self.lv(
             "Заменяет WinDivert.dll и WinDivert64.sys на скрытые файлы windivert-hide (Monkey). Скрываются только имена службы и файла драйвера; устройство \\\\.\\WinDivert и подпись драйвера не скрываются, защита от античитов не гарантируется. Запущенный обход перезапускается тем же способом, что и был.",
             "Replaces WinDivert.dll and WinDivert64.sys with hidden windivert-hide files (Monkey). Only the driver service and file names are hidden; the \\\\.\\WinDivert device and driver signature are not, so anti-cheat protection is not guaranteed. A running bypass restarts the same way it was launched.",
         );
         let hide_note = self.lv(
-            "Файлы из репозитория zapret-win-bundle (ветка master). При совпадении SHA-256 используются встроенные файлы.",
-            "Files come from the zapret-win-bundle repository (master branch). When SHA-256 matches, the embedded files are used.",
+            "Файлы скрытия (WinDivert.dll, Monkey64.sys) скачиваются с GitHub (bol-van/zapret-win-bundle) при включении и проверяются по SHA-256. В приложение они не встроены. После обновления zapret скрытие нужно включить заново — файлы уже будут в кэше.",
+            "The hide files (WinDivert.dll, Monkey64.sys) are downloaded from GitHub (bol-van/zapret-win-bundle) when enabling and verified by SHA-256. They are not embedded into the app. After a zapret update, hiding has to be enabled again — the files are already cached.",
         );
         let t_shortcut = self.lv("Ярлык на рабочем столе", "Desktop shortcut");
         let shortcut_desc = self.lv(
@@ -375,6 +382,30 @@ impl App {
                     ui.add_space(6.0);
                     draw_muted(ui, &p, &start_hint);
                     draw_separator(ui, &p, 14.0, 14.0);
+                    let can_silent = core::is_admin();
+                    ui.add_enabled_ui(can_silent, |ui| {
+                        ui.horizontal(|ui| {
+                            let _ = draw_toggle(ui, &p, &mut silent, &t_silent);
+                            ui.add_space(4.0);
+                            if draw_hint(ui, &p, &silent_dep_note) {
+                                hint_popup = Some(silent_dep_note.clone());
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    draw_muted(ui, &p, &silent_hint);
+                    if !can_silent {
+                        ui.add_space(4.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(silent_no_admin_note.as_str())
+                                    .size(TEXT_MUTED)
+                                    .color(p.warning),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    draw_separator(ui, &p, 14.0, 14.0);
                     ui.horizontal(|ui| {
                         let _ = draw_toggle(ui, &p, &mut close_to_tray, &t_close_tray);
                         ui.add_space(4.0);
@@ -449,21 +480,18 @@ impl App {
                         }
                     });
                     draw_separator(ui, &p, 14.0, 14.0);
-                    centered_row(ui, 28.0, |ui| {
-                        ui.label(
-                            RichText::new(t_theme.as_str())
-                                .font(font_semi(TEXT_CARD))
-                                .color(p.text),
-                        );
-                        ui.add_space(12.0);
-                        if draw_radio(ui, &p, theme == "Light", &theme_light) {
-                            theme = "Light".to_string();
-                        }
-                        ui.add_space(12.0);
-                        if draw_radio(ui, &p, theme == "Dark", &theme_dark) {
-                            theme = "Dark".to_string();
-                        }
-                    });
+                    // Four preview cards (2×2): standard neutral themes and
+                    // the themed skins, see app/theme_picker.rs.
+                    ui.label(
+                        RichText::new(t_theme.as_str())
+                            .font(font_semi(TEXT_CARD))
+                            .color(p.text),
+                    );
+                    ui.add_space(8.0);
+                    {
+                        let bg = &mut self.theme_bg;
+                        let _ = theme_cards(ui, &p, &mut theme, bg, ru, false);
+                    }
                     draw_separator(ui, &p, 14.0, 14.0);
                     ui.horizontal(|ui| {
                         let _ = draw_toggle(
@@ -875,6 +903,23 @@ impl App {
                     });
                 });
 
+                let t_wizard = self.lv("Мастер настройки", "Setup wizard");
+                let t_wizard_desc = self.lv(
+                    "Пошаговая настройка: папка zapret, проверка окружения, выбор стратегии, включение обхода, Telegram-прокси и автозапуск. Мастер можно пройти заново в любой момент.",
+                    "Step-by-step setup: zapret folder, environment check, strategy selection, enabling the bypass, Telegram proxy and autostart. You can re-run the wizard at any time.",
+                );
+                let b_wizard = self.lv("Запустить мастер настройки", "Run setup wizard");
+                self.nav_anchor(ui, "app_settings_wizard");
+                ui.add_space(12.0);
+                draw_category(ui, &p, &t_wizard);
+                draw_card(ui, &p, |ui| {
+                    draw_muted(ui, &p, &t_wizard_desc);
+                    ui.add_space(10.0);
+                    if draw_btn(ui, &p, &b_wizard, BtnKind::Normal, true) {
+                        action = Some(Action::StartWizard);
+                    }
+                });
+
                 self.nav_anchor(ui, "app_settings_reset");
                 ui.add_space(12.0);
                 draw_category(ui, &p, &t_reset);
@@ -1163,16 +1208,6 @@ impl App {
                                 hint_popup = Some(hide_hint.clone());
                             }
                         });
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(18.0);
-                            let _ = draw_check(
-                                ui,
-                                &p,
-                                &mut hide_check_repo,
-                                &t_hide_check_repo,
-                            );
-                        });
                     });
                     ui.add_space(6.0);
                     draw_muted(ui, &p, &hide_note);
@@ -1209,25 +1244,51 @@ impl App {
 
 
         if start != self.settings.start_with_windows {
-            self.settings.start_with_windows = start;
-            core::set_start_with_windows(start);
-            let tray_was = self.settings.close_to_tray;
-            if start {
-                // The autostart entry launches the app hidden in the tray, so
-                // closing the window should keep it there too.
-                self.settings.close_to_tray = true;
-                self.settings.close_ask_done = true;
-                close_to_tray = true;
-            }
-            self.save_settings();
-            if start && !tray_was {
-                let tray_label = self.lv(
-                    "Сворачивать в трей при закрытии",
-                    "Minimize to tray on close",
+            let applied = core::set_start_with_windows(start, self.settings.silent_elevation);
+            if !applied && self.settings.silent_elevation {
+                self.notify(
+                    NoticeKind::Warning,
+                    self.lv(
+                        "Не удалось обновить задачи Планировщика заданий. Запустите ZapretDeck от имени администратора и попробуйте снова.",
+                        "Could not update the Task Scheduler tasks. Run ZapretDeck as administrator and try again.",
+                    ),
                 );
-                self.notify_toggle(&tray_label, true);
+            } else {
+                self.settings.start_with_windows = start;
+                let tray_was = self.settings.close_to_tray;
+                if start {
+                    // The autostart entry launches the app hidden in the tray, so
+                    // closing the window should keep it there too.
+                    self.settings.close_to_tray = true;
+                    self.settings.close_ask_done = true;
+                    close_to_tray = true;
+                }
+                self.save_settings();
+                if start && !tray_was {
+                    let tray_label = self.lv(
+                        "Сворачивать в трей при закрытии",
+                        "Minimize to tray on close",
+                    );
+                    self.notify_toggle(&tray_label, true);
+                }
+                self.notify_toggle(&t_start, start);
             }
-            self.notify_toggle(&t_start, start);
+        }
+        if silent != self.settings.silent_elevation && core::is_admin() {
+            let applied = core::set_start_with_windows(self.settings.start_with_windows, silent);
+            if applied {
+                self.settings.silent_elevation = silent;
+                self.save_settings();
+                self.notify_toggle(&t_silent, silent);
+            } else {
+                self.notify(
+                    NoticeKind::Warning,
+                    self.lv(
+                        "Не удалось создать задачи в Планировщике заданий Windows. Запустите ZapretDeck от имени администратора и попробуйте снова.",
+                        "Could not create the Windows Task Scheduler tasks. Run ZapretDeck as administrator and try again.",
+                    ),
+                );
+            }
         }
         if drag_scroll != self.settings.drag_scroll_by_mouse {
             self.settings.drag_scroll_by_mouse = drag_scroll;
@@ -1295,10 +1356,6 @@ impl App {
                 *core::lock(&self.shared.next_integrity) =
                     Instant::now() + Duration::from_secs(delay);
             }
-        }
-        if hide_check_repo != self.settings.hide_windivert_check_repo {
-            self.settings.hide_windivert_check_repo = hide_check_repo;
-            self.save_settings();
         }
         if log_show_raw != self.log_show_raw {
             self.log_show_raw = log_show_raw;
@@ -1385,7 +1442,7 @@ impl App {
                 }
                 if self.settings.start_with_windows {
                     self.settings.start_with_windows = false;
-                    core::set_start_with_windows(false);
+                    core::set_start_with_windows(false, self.settings.silent_elevation);
                     self.save_settings();
                     let start_label = self.lv(
                         "Запускать вместе с Windows",

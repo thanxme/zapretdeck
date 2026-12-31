@@ -32,17 +32,20 @@ mod env;
 mod fakes;
 mod fsutil;
 mod hide;
+mod http;
 mod integrity;
 mod lists_sync;
 mod logs;
 mod ops;
 mod platform;
 mod process;
+mod services;
 mod settings;
 mod status;
 mod sync;
 mod test_results;
 mod update_core;
+mod zip;
 
 // Re-export subsystem items at the `core::` root so callers and tests
 // continue to use `core::<item>` without module paths.
@@ -53,17 +56,20 @@ pub(crate) use env::*;
 pub(crate) use fakes::*;
 pub(crate) use fsutil::*;
 pub(crate) use hide::*;
+pub(crate) use http::*;
 pub(crate) use integrity::*;
 pub(crate) use lists_sync::*;
 pub(crate) use logs::*;
 pub(crate) use ops::*;
 pub(crate) use platform::*;
 pub(crate) use process::*;
+pub(crate) use services::*;
 pub(crate) use settings::*;
 pub(crate) use status::*;
 pub(crate) use sync::*;
 pub(crate) use test_results::*;
 pub(crate) use update_core::*;
+pub(crate) use zip::*;
 
 #[cfg(test)]
 mod tests {
@@ -513,5 +519,223 @@ mod tests {
         assert_eq!(run.dpi_counts, Some((24, 24)));
         assert!((run.strategies[0].total - 90.0).abs() < 1e-9);
         assert!((run.strategies[1].total - 80.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn elevated_task_xml_has_required_privileges_and_trigger() {
+        let run = elevated_task_xml(r"C:\zapret\ZapretDeck.exe", "", false);
+        assert!(run.contains("<RunLevel>HighestAvailable</RunLevel>"));
+        assert!(run.contains("<LogonType>InteractiveToken</LogonType>"));
+        assert!(run.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
+        assert!(run.contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"));
+        assert!(run.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
+        assert!(run.contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"));
+        assert!(run.contains("<Command>C:\\zapret\\ZapretDeck.exe</Command>"));
+        assert!(run.contains("<WorkingDirectory>C:\\zapret</WorkingDirectory>"));
+        assert!(!run.contains("<LogonTrigger>"));
+        assert!(!run.contains("<Arguments>"));
+
+        let auto = elevated_task_xml(r"C:\zapret\ZapretDeck.exe", "--background", true);
+        assert!(auto.contains("<LogonTrigger>"));
+        assert!(auto.contains("<Arguments>--background</Arguments>"));
+        // XML special characters are escaped.
+        let odd = elevated_task_xml(r"C:\A & B\ZapretDeck.exe", "--background", true);
+        assert!(odd.contains("C:\\A &amp; B\\ZapretDeck.exe"));
+        assert!(!odd.contains("& B"));
+    }
+
+    #[test]
+    fn service_image_matches_normalizes_registry_paths() {
+        let expected = Path::new(r"C:\zapret\bin\WinDivert64.sys");
+        assert!(service_image_matches(
+            Some(r"\??\C:\zapret\bin\WinDivert64.sys"),
+            expected
+        ));
+        assert!(service_image_matches(
+            Some("\"c:\\ZAPRET\\bin\\windivert64.sys\""),
+            expected
+        ));
+        assert!(service_image_matches(
+            Some(r"C:/zapret/bin/WinDivert64.sys"),
+            expected
+        ));
+        // A driver service left over from another folder must not match.
+        assert!(!service_image_matches(
+            Some(r"\??\C:\Users\me\Projects\zapretdeck\target\release\bin\WinDivert64.sys"),
+            expected
+        ));
+        assert!(!service_image_matches(
+            Some(r"C:\zapret\bin\Monkey64.sys"),
+            expected
+        ));
+        assert!(!service_image_matches(None, expected));
+        assert!(!service_image_matches(Some(""), expected));
+    }
+
+    #[test]
+    fn extract_zip_roundtrip_and_rejects_traversal() {
+        use std::io::Write as _;
+        let root = temp_base("zip");
+        let zip_path = root.join("archive.zip");
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut w = ::zip::ZipWriter::new(file);
+            let opts = ::zip::write::SimpleFileOptions::default()
+                .compression_method(::zip::CompressionMethod::Deflated);
+            w.start_file("top/file.txt", opts).unwrap();
+            w.write_all(b"hello zip").unwrap();
+            w.add_directory("empty", opts).unwrap();
+            w.finish().unwrap();
+        }
+        let out = root.join("out");
+        extract_zip(&zip_path, &out).unwrap();
+        assert_eq!(
+            fs::read(out.join("top").join("file.txt")).unwrap(),
+            b"hello zip"
+        );
+        assert!(out.join("empty").is_dir());
+        // Traversal entries are rejected and never written outside `dest`.
+        let bad = root.join("bad.zip");
+        {
+            let file = fs::File::create(&bad).unwrap();
+            let mut w = ::zip::ZipWriter::new(file);
+            let opts = ::zip::write::SimpleFileOptions::default();
+            w.start_file("../evil.txt", opts).unwrap();
+            w.write_all(b"x").unwrap();
+            w.finish().unwrap();
+        }
+        let out2 = root.join("out2");
+        assert!(extract_zip(&bad, &out2).is_err());
+        assert!(!root.join("evil.txt").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn shortcut_roundtrip_uses_com() {
+        let root = temp_base("shortcut");
+        let exe = root.join("ZapretDeck.exe");
+        fs::write(&exe, b"MZ").unwrap();
+        let lnk = root.join("ZapretDeck.lnk");
+        assert!(create_shortcut_at(&exe, &lnk));
+        assert!(lnk.is_file());
+        let target = shortcut_target(&lnk).expect("shortcut target");
+        // The shell link may store/resolve 8.3 short names (for example when
+        // TEMP is `%USERPROFILE%\AppData\Local\Temp` on a CI runner whose
+        // profile name is longer than 8 characters), so compare the resolved
+        // long paths rather than the raw spelling.
+        let norm = |p: &Path| -> String {
+            fs::canonicalize(p)
+                .unwrap_or_else(|_| p.to_path_buf())
+                .to_string_lossy()
+                .trim_start_matches(r"\\?\")
+                .to_lowercase()
+                .replace('/', "\\")
+        };
+        assert_eq!(norm(&target), norm(&exe));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_script_must_exists_inside_utils() {
+        let base = temp_base("test-script");
+        fs::create_dir_all(base.join("utils")).unwrap();
+        let env = Env { base: base.clone() };
+        assert!(validated_test_script(&env).is_err());
+        fs::write(base.join("utils").join("test zapret.ps1"), "").unwrap();
+        assert!(validated_test_script(&env).is_ok());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn port_owner_finds_listening_socket_pid() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (pid, _) = port_owner(port).expect("owner of listening port");
+        assert_eq!(pid, std::process::id());
+        drop(listener);
+    }
+
+    #[test]
+    fn hosts_append_replace_restore_with_backups() {
+        let root = temp_base("hosts");
+        let hosts = root.join("hosts");
+        let backups = root.join("backups");
+        fs::write(&hosts, "# header\r\n127.0.0.1 localhost\r\n").unwrap();
+        let list = "# list comment\n149.154.167.220 my.telegram.org\n149.154.167.220 desktop.telegram.org\n127.0.0.1  LOCALHOST\n";
+        // Existing entries (case/space-insensitive) and comments are skipped.
+        assert_eq!(
+            hosts_new_lines_at(&hosts, list),
+            vec![
+                "149.154.167.220 my.telegram.org",
+                "149.154.167.220 desktop.telegram.org"
+            ]
+        );
+        assert_eq!(update_hosts_append_at(&hosts, &backups, list).unwrap(), 2);
+        let text = fs::read_to_string(&hosts).unwrap();
+        assert!(text.starts_with("# header\r\n127.0.0.1 localhost\r\n"));
+        assert!(text.contains("149.154.167.220 my.telegram.org\r\n"));
+        assert!(text.ends_with("\r\n"));
+        // Second append adds nothing and makes no new backup.
+        assert_eq!(update_hosts_append_at(&hosts, &backups, list).unwrap(), 0);
+        let list1 = list_hosts_backups_at(&backups);
+        assert_eq!(list1.len(), 1);
+        assert_eq!(list1[0].reason, "add");
+        assert_eq!(
+            fs::read(&list1[0].path).unwrap(),
+            b"# header\r\n127.0.0.1 localhost\r\n"
+        );
+        // Full replacement writes the list with CRLF and a trailing newline.
+        let n =
+            update_hosts_replace_at(&hosts, &backups, "1.1.1.1 a.example\n2.2.2.2 b.example\n")
+                .unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(
+            fs::read_to_string(&hosts).unwrap(),
+            "1.1.1.1 a.example\r\n2.2.2.2 b.example\r\n"
+        );
+        let list2 = list_hosts_backups_at(&backups);
+        assert_eq!(list2[0].reason, "replace");
+        // Restore the "add" backup: current hosts is saved as a restore backup.
+        let add_backup = list2
+            .iter()
+            .find(|b| b.reason == "add")
+            .unwrap()
+            .path
+            .clone();
+        restore_hosts_from_backup_at(&hosts, &backups, &add_backup).unwrap();
+        assert_eq!(fs::read(&hosts).unwrap(), fs::read(&add_backup).unwrap());
+        let list3 = list_hosts_backups_at(&backups);
+        assert_eq!(list3[0].reason, "restore");
+        assert_eq!(
+            fs::read(&list3[0].path).unwrap(),
+            b"1.1.1.1 a.example\r\n2.2.2.2 b.example\r\n"
+        );
+        assert_eq!(list3[0].label.len(), 16);
+        // Rotation keeps only the latest HOSTS_BACKUPS_KEEP copies.
+        for _ in 0..12 {
+            backup_hosts_at(&hosts, &backups, "add").unwrap();
+        }
+        assert_eq!(list_hosts_backups_at(&backups).len(), HOSTS_BACKUPS_KEEP);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn settings_silent_elevation_roundtrip() {
+        let base = temp_base("settings-silent");
+        let old = std::env::var_os("APPDATA");
+        std::env::set_var("APPDATA", &base);
+        let mut s = Settings::default();
+        assert!(!s.silent_elevation);
+        s.silent_elevation = true;
+        s.start_with_windows = true;
+        s.save();
+        let loaded = Settings::load();
+        assert!(loaded.silent_elevation);
+        assert!(loaded.start_with_windows);
+        match old {
+            Some(v) => std::env::set_var("APPDATA", v),
+            None => std::env::remove_var("APPDATA"),
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 }

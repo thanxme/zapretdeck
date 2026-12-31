@@ -160,6 +160,7 @@ impl App {
             Action::OpenChangelog => {
                 self.changelog_open = true;
             }
+            Action::StartWizard => self.start_wizard(),
             Action::ManagerCheck => self.start_manager_check(true),
             Action::ManagerInstall => {
                 let state = self.manager_update_state;
@@ -1197,6 +1198,15 @@ impl App {
             ModalCmd::OpenChangelog => {
                 self.changelog_open = true;
             }
+            ModalCmd::WizardInstallService => {
+                if let Some(name) = self
+                    .wizard
+                    .as_ref()
+                    .and_then(|w| w.strategy.clone())
+                {
+                    self.install_service(name);
+                }
+            }
             ModalCmd::SaveListsAndLeave(tab) => {
                 self.save_all_dirty_lists();
                 if !self.has_unsaved_lists() {
@@ -1309,12 +1319,8 @@ impl App {
                 self.modal_check_warn = false;
                 self.delete_app_data(delete_extras);
             }
-            ModalCmd::HideEnableEmbedded => {
-                self.pending_hide_repo = None;
-                self.start_hide_toggle(true, "exe", core::hide_embedded_files(), None);
-            }
-            ModalCmd::HideEnableRepo => {
-                if let Some(files) = self.pending_hide_repo.take() {
+            ModalCmd::HideConfirmEnable | ModalCmd::HideConfirmNew => {
+                if let Some(files) = self.pending_hide_files.take() {
                     self.start_hide_toggle(true, "repo", files, None);
                 } else {
                     self.hide_pending = None;
@@ -1328,7 +1334,7 @@ impl App {
                 }
             }
             ModalCmd::CancelHideEnable => {
-                self.pending_hide_repo = None;
+                self.pending_hide_files = None;
                 self.hide_pending = None;
             }
             ModalCmd::ClearResults => self.clear_results(),
@@ -1342,52 +1348,11 @@ impl App {
                 self.save_settings();
                 self.open_history();
             }
-            ModalCmd::ApplyHosts(content) => {
-                if core::rewrite_hosts(&content) {
-                    self.hosts_list = core::ListStatus::UpToDate;
-                    self.notify(
-                        NoticeKind::Success,
-                        self.lv(
-                            "Файл hosts полностью обновлён.",
-                            "The hosts file was fully updated.",
-                        ),
-                    );
-                } else {
-                    self.notify(
-                        NoticeKind::Error,
-                        self.lv(
-                            "Не удалось записать файл hosts. Запустите приложение от администратора.",
-                            "Could not write the hosts file. Run the app as administrator.",
-                        ),
-                    );
-                }
-            }
-            ModalCmd::ManualHosts(content) => self.open_hosts_manual(content),
             ModalCmd::DownloadIpset => {
                 // Switching to "loaded" found no saved list: download and
                 // install it, then restart the bypass so the new mode applies.
                 self.pending_ipset_restart = true;
                 self.update_list_action(false);
-            }
-            ModalCmd::AppendHosts(content) => {
-                if core::append_hosts(&content) {
-                    self.hosts_list = core::ListStatus::UpToDate;
-                    self.notify(
-                        NoticeKind::Success,
-                        self.lv(
-                            "Новые записи добавлены в конец файла hosts.",
-                            "The new entries were appended to the hosts file.",
-                        ),
-                    );
-                } else {
-                    self.notify(
-                        NoticeKind::Error,
-                        self.lv(
-                            "Не удалось записать файл hosts. Запустите приложение от администратора.",
-                            "Could not write the hosts file. Run the app as administrator.",
-                        ),
-                    );
-                }
             }
             ModalCmd::RunAfterStopService(name) => {
                 self.notify_best_selection(&name, false, false);

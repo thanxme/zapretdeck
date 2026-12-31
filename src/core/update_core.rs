@@ -25,14 +25,7 @@ pub fn local_version(env: &Env) -> String {
 }
 
 pub fn remote_version() -> Result<String, NetError> {
-    let (code, out) = capture(
-        "curl.exe",
-        &["-s", "-L", "--max-time", "20", VERSION_URL],
-        Path::new("."),
-    );
-    if code != 0 {
-        return Err(classify_curl(code));
-    }
+    let out = http_get_text(VERSION_URL, &[], None, 20).map_err(NetError::from)?;
     let v = out.trim().to_string();
     if v.is_empty() {
         Err(NetError::Failed)
@@ -165,10 +158,8 @@ pub fn apply_update(
     on_line("[INFO] Stopping zapret service and processes...");
     on_progress(0.02, UpdatePhase::Stopping);
     kill_winws(env);
-    capture("net.exe", &["stop", "zapret"], &env.base);
-    capture("sc.exe", &["delete", "zapret"], &env.base);
-    capture("net.exe", &["stop", "WinDivert"], &env.base);
-    capture("sc.exe", &["delete", "WinDivert"], &env.base);
+    let _ = scm_stop_and_delete("zapret", 5000);
+    unload_driver(env);
 
     if create_backup {
         let folder = env
@@ -205,7 +196,6 @@ pub fn apply_update(
     }
 
     let zip = unique_temp("zapret-update").with_extension("zip");
-    let zip_s = zip.to_string_lossy().to_string();
     on_line("[INFO] Downloading update...");
     on_progress(0.12, UpdatePhase::Download);
     let download = {
@@ -224,12 +214,11 @@ pub fn apply_update(
 
     let extract = unique_temp("zapret-extract");
     let _ = fs::create_dir_all(&extract);
-    let ext_s = extract.to_string_lossy().to_string();
     on_progress(0.82, UpdatePhase::Extracting);
-    let (code, _) = capture("tar.exe", &["-xf", &zip_s, "-C", &ext_s], &env.base);
-    if code != 0 {
-        on_line("[ERROR] extraction failed");
+    if let Err(err) = extract_zip(&zip, &extract) {
+        on_line(&format!("[ERROR] extraction failed: {err}"));
         let _ = fs::remove_file(&zip);
+        let _ = fs::remove_dir_all(&extract);
         return Err(UpdateError::Extract);
     }
 
@@ -286,39 +275,7 @@ pub fn apply_update(
     Ok(())
 }
 
-/// Reads the total size of a remote file from a HEAD request. Used only to
-/// turn the growing temp-file size into a real download percentage; a missing
-/// or malformed header simply disables the percentage for that download.
-pub(crate) fn remote_size(url: &str, cwd: &Path, user_agent: Option<&str>) -> Option<u64> {
-    let mut args: Vec<String> = vec![
-        "-L".into(),
-        "--fail".into(),
-        "-s".into(),
-        "-I".into(),
-    ];
-    if let Some(ua) = user_agent {
-        args.push("-A".into());
-        args.push(ua.to_string());
-    }
-    args.push(url.to_string());
-    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let (code, out) = capture("curl.exe", &arg_refs, cwd);
-    if code != 0 {
-        return None;
-    }
-    out.lines()
-        .filter_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            if key.trim().eq_ignore_ascii_case("content-length") {
-                value.trim().parse::<u64>().ok()
-            } else {
-                None
-            }
-        })
-        .last()
-}
-
-/// Downloads a file with curl and reports progress. `Some(fraction)` is sent
+/// Downloads a file with WinHTTP and reports progress. `Some(fraction)` is sent
 /// when the total size is known from `Content-Length`; `None` is sent when it
 /// is unknown (the caller should show an indeterminate progress state).
 /// Returns `NetError::Failed` if cancelled (callers check `cancel`).
@@ -332,64 +289,21 @@ pub fn download_file_with_progress(
     on_progress: &mut dyn FnMut(Option<f32>),
     cancel: &AtomicBool,
 ) -> Result<(), NetError> {
-    let total = remote_size(url, cwd, user_agent).filter(|v| *v > 0);
-    if total.is_none() {
-        on_progress(None);
+    let _ = cwd;
+    if let Some(parent) = dest.parent() {
+        let _ = fs::create_dir_all(parent);
     }
-    let dest_s = dest.to_string_lossy().to_string();
-    let mut cmd = Command::new("curl.exe");
-    cmd.args(["-L", "--fail", "-s", "-o", dest_s.as_str()]);
-    if let Some(ua) = user_agent {
-        cmd.arg("-A").arg(ua);
-    }
-    if retries > 0 {
-        cmd.arg("--retry").arg(retries.to_string());
-    }
-    if max_time_secs > 0 {
-        cmd.arg("--max-time").arg(max_time_secs.to_string());
-    }
-    cmd.arg(url)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(_) => return Err(NetError::Failed),
-    };
-    let pid = child.id();
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            kill_tree(pid);
-            let _ = child.wait();
-            let _ = fs::remove_file(dest);
-            return Err(NetError::Failed);
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let code = status.code().unwrap_or(-1);
-                if code != 0 {
-                    let _ = fs::remove_file(dest);
-                    return Err(classify_curl(code));
-                }
-                on_progress(Some(1.0));
-                return Ok(());
-            }
-            Ok(None) => {}
-            Err(_) => {
-                kill_tree(pid);
-                let _ = child.wait();
-                let _ = fs::remove_file(dest);
-                return Err(NetError::Failed);
-            }
-        }
-        if let Some(total) = total {
-            let size = fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
-            on_progress(Some((size as f32 / total as f32).clamp(0.0, 0.999)));
-        }
-        std::thread::sleep(Duration::from_millis(120));
-    }
+    http_download(
+        url,
+        dest,
+        user_agent,
+        &[],
+        max_time_secs,
+        retries,
+        on_progress,
+        cancel,
+    )
+    .map_err(NetError::from)
 }
 
 pub(crate) fn download_with_progress(
@@ -399,51 +313,10 @@ pub(crate) fn download_with_progress(
     on_progress: &mut dyn FnMut(f32),
     cancel: &AtomicBool,
 ) -> Result<(), NetError> {
-    let total = remote_size(url, cwd, None).filter(|v| *v > 0);
-    let dest_s = dest.to_string_lossy().to_string();
-    let mut cmd = Command::new("curl.exe");
-    cmd.args(["-L", "--fail", "-s", "-o", dest_s.as_str(), url])
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(_) => return Err(NetError::Failed),
+    let mut cb = |frac: Option<f32>| {
+        if let Some(f) = frac {
+            on_progress(f);
+        }
     };
-    let pid = child.id();
-
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            kill_tree(pid);
-            let _ = child.wait();
-            let _ = fs::remove_file(dest);
-            return Err(NetError::Failed);
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let code = status.code().unwrap_or(-1);
-                if code != 0 {
-                    let _ = fs::remove_file(dest);
-                    return Err(classify_curl(code));
-                }
-                on_progress(1.0);
-                return Ok(());
-            }
-            Ok(None) => {}
-            Err(_) => {
-                kill_tree(pid);
-                let _ = child.wait();
-                let _ = fs::remove_file(dest);
-                return Err(NetError::Failed);
-            }
-        }
-        if let Some(total) = total {
-            let size = fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
-            on_progress((size as f32 / total as f32).clamp(0.0, 0.999));
-        }
-        std::thread::sleep(Duration::from_millis(120));
-    }
+    download_file_with_progress(url, dest, cwd, None, 0, 0, &mut cb, cancel)
 }
-

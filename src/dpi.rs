@@ -10,7 +10,6 @@ use std::ffi::c_void;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -427,25 +426,13 @@ fn parse_release_json(text: &str) -> Result<ReleaseInfo, String> {
 }
 
 pub fn fetch_latest() -> Result<ReleaseInfo, String> {
-    let (code, out) = core::capture(
-        "curl.exe",
-        &[
-            "-s",
-            "-L",
-            "--fail",
-            "--max-time",
-            "20",
-            "-H",
-            "User-Agent: ZapretDeck",
-            "-H",
-            "Accept: application/vnd.github+json",
-            RELEASES_LATEST_API,
-        ],
-        Path::new("."),
-    );
-    if code != 0 {
-        return Err("github_unreachable".into());
-    }
+    let out = core::http_get_text(
+        RELEASES_LATEST_API,
+        &[("Accept", "application/vnd.github+json")],
+        Some("ZapretDeck"),
+        20,
+    )
+    .map_err(|_| "github_unreachable".to_string())?;
     parse_release_json(&out)
 }
 
@@ -1360,16 +1347,7 @@ fn run_in_conpty(
             }
             if cancel.load(Ordering::Relaxed) && !cancelled {
                 cancelled = true;
-                let mut kill = Command::new("taskkill.exe");
-                kill.args(["/PID", &pi.dw_process_id.to_string(), "/T", "/F"])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null());
-                {
-                    use std::os::windows::process::CommandExt;
-                    kill.creation_flags(0x0800_0000);
-                }
-                let _ = kill.status();
+                crate::core::kill_tree(pi.dw_process_id);
                 unsafe {
                     TerminateProcess(pi.h_process, 1);
                 }

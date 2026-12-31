@@ -32,6 +32,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 // Shared UI building blocks.
 mod nav;
 mod theme;
+mod theme_bg;
+mod theme_picker;
 mod widgets;
 
 // Pages and overlays.
@@ -58,6 +60,7 @@ mod actions_handler;
 mod message_handling;
 mod render_helpers;
 mod window_impl;
+mod wizard;
 
 // Re-export shared building blocks into the app module root so main code and
 // child modules can use them without long paths.
@@ -66,8 +69,10 @@ use dpi_ui::*;
 use helpers::*;
 use log_support::*;
 use render_helpers::*;
+use wizard::WizardState;
 use nav::*;
 use theme::*;
+use theme_picker::*;
 use widgets::*;
 
 // ===================== Application shell state =====================
@@ -152,13 +157,10 @@ enum ResultsScan {
     Ok,
 }
 
-// Test-results log geometry. Logs and the list editor use the same floating
-// scrollbar as every other scroll area; the invisible wheel zone is the narrow
-// strip at the right edge. The wheel scrolls the block only while the pointer
-// is inside that strip.
+// Test-results log geometry. Logs use the same floating scrollbar as every
+// other scroll area; the invisible wheel zone is the narrow strip at the right
+// edge. The wheel scrolls the block only while the pointer is inside that strip.
 const RESULTS_LOG_HEIGHT: f32 = 260.0;
-/// Collapsed height of a user-list editor, matching the results-log panel.
-const LIST_VIEW_H: f32 = 260.0;
 /// Progress bar appears only after this delay to avoid flicker on quick actions.
 const PROGRESS_DELAY: Duration = Duration::from_millis(450);
 const RESULTS_SCROLL_ZONE_W: f32 = 24.0;
@@ -612,6 +614,7 @@ enum OpKind {
 enum ModalCmd {
     Close,
     OpenChangelog,
+    WizardInstallService,
     ClearHistory,
     RunAfterStopService(String),
     SwitchService(String),
@@ -620,17 +623,14 @@ enum ModalCmd {
     DownloadZapret,
     RollbackUpdate(PathBuf),
     DiagAnswer(bool),
-    ApplyHosts(String),
-    AppendHosts(String),
-    ManualHosts(String),
     DownloadIpset,
     ClearResults,
     CloseToTray,
     ExitApp,
     ResetSettings,
     DeleteAppData,
-    HideEnableEmbedded,
-    HideEnableRepo,
+    HideConfirmEnable,
+    HideConfirmNew,
     CancelHideEnable,
     ExcludeIntegrityFile(String),
     ExcludeIntegrityFolder(String),
@@ -680,6 +680,25 @@ struct Modal {
     title: String,
     body: String,
     cmds: Vec<(String, ModalCmd)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostsDialogScreen {
+    Update,
+    UpToDate,
+    Restore,
+}
+
+/// Custom hosts update dialog: shows the entries that will be added, the
+/// automatic backup/rollback controls and the backup restore picker.
+struct HostsDialog {
+    content: String,
+    new_lines: Vec<String>,
+    stats: (usize, usize),
+    backups: Vec<core::HostsBackup>,
+    screen: HostsDialogScreen,
+    restore_sel: usize,
+    restore_back: HostsDialogScreen,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -778,6 +797,7 @@ enum DiagAskKind {
 
 enum Msg {
     Log(String),
+    WizardGithubCheck(bool),
     Progress {
         value: f32,
         stage: ProgressStage,
@@ -859,7 +879,6 @@ enum Msg {
     },
     HideToggleDone {
         enable: bool,
-        source: String,
         ok: bool,
         error: String,
         warning: Option<String>,
@@ -936,6 +955,7 @@ enum Action {
     ClearResults,
     UpdateHistory,
     OpenChangelog,
+    StartWizard,
     ClearLog,
     ClearZapretLog,
     OpenTgProxyLogFolder,
@@ -1272,14 +1292,18 @@ struct ListEditState {
     /// The file exists but could not be read; saving is blocked until reload.
     read_failed: bool,
     error: Option<String>,
-    /// Shows the restart-bypass prompt right in this card after a save.
+    /// A save happened and the bypass is restarted; the page-level banner
+    /// offers "Restart bypass" until then.
     restart_pending: bool,
     /// Whether the list of validation notes under the editor is expanded.
     issues_expanded: bool,
     /// Whether the editor is expanded to the full text height (no inner
-    /// scroll). Collapsed editors have a fixed height with the journal-style
-    /// scroll band.
+    /// scroll). Collapsed editors fill the available card height and scroll
+    /// inside their own numbered viewport.
     field_expanded: bool,
+    /// 1-based line to jump to (click on "Line N" in a validation note); the
+    /// editor moves the caret there and scrolls the line into view.
+    jump_line: Option<usize>,
 }
 
 impl ListEditState {
@@ -1299,6 +1323,7 @@ impl ListEditState {
                 restart_pending: false,
                 issues_expanded: false,
                 field_expanded: false,
+                jump_line: None,
             },
             Ok(None) => ListEditState {
                 kind,
@@ -1312,6 +1337,7 @@ impl ListEditState {
                 restart_pending: false,
                 issues_expanded: false,
                 field_expanded: false,
+                jump_line: None,
             },
             Err(e) => ListEditState {
                 kind,
@@ -1325,6 +1351,7 @@ impl ListEditState {
                 restart_pending: false,
                 issues_expanded: false,
                 field_expanded: false,
+                jump_line: None,
             },
         }
     }
@@ -1504,8 +1531,15 @@ pub struct App {
     // Pending state of the "Hide WinDivert from anti-cheats" toggle while a
     // repository check or file/driver swap is running.
     hide_pending: Option<bool>,
-    // Repository windivert-hide files fetched during a hash mismatch check.
-    pending_hide_repo: Option<core::HideFiles>,
+    // windivert-hide files waiting for the user's confirmation (cached or
+    // fetched from the repository).
+    pending_hide_files: Option<core::HideFiles>,
+    // Custom "Обновление файла hosts" dialog (preview/backup/restore).
+    hosts_dialog: Option<HostsDialog>,
+    // Incremented each time the hosts dialog is opened: each dialog (and each
+    // of its screens) gets its own egui Area id, so a short screen opened after
+    // a tall one never inherits the previous height.
+    hosts_dialog_gen: u64,
     // Inline "Active fakes" controls in the overview tab.
     fakes_discord: Option<String>,
     fakes_game: Option<String>,
@@ -1615,6 +1649,8 @@ pub struct App {
     dpi_selected_native_history: Option<String>,
     dpi_selected_official_history: Option<String>,
     dpi_history_filter: String,
+    // Whether the full check-history list is expanded under the recent tiles.
+    dpi_history_open: bool,
     dpi_legend_open: bool,
     dpi_results_expanded: bool,
     dpi_reports_count: usize,
@@ -1634,10 +1670,20 @@ pub struct App {
     // Theme/lang key of the last DWM title-bar styling applied to the native
     // help viewport (None while the help window is closed).
     help_chrome_key: Option<String>,
-    // Embedded "What's new" window with the version history.
+    // "What's new" modal with the version history. prev_open suppresses the
+    // outside click that opened it on the first frame (like modal_prev_open).
     changelog_open: bool,
+    changelog_prev_open: bool,
+    // First-run setup wizard (overlay). See app/wizard.rs.
+    wizard: Option<WizardState>,
+    // True while the strategy test was started from the wizard: the next
+    // TestDone fills the wizard result instead of opening the usual dialog.
+    wizard_pending_test: bool,
     window_focused: bool,
     window_rounded: bool,
+    // Embedded background artworks for the two themed skins (decoded lazily
+    // and reused by the theme preview cards).
+    theme_bg: theme_bg::ThemeBg,
 
     // Port fields are kept as editable strings so typing is not wiped by the
     // per-frame redraw (like the WPF TextBoxes, which are loaded once).

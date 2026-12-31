@@ -217,15 +217,7 @@ impl App {
         // After the cancellation the worker restores the pre-test bypass; a
         // second click must not kill the strategy it is starting.
         if !already_stopping {
-            for image in ["winws.exe", "winws2.exe"] {
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/IM", image, "/F"])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .creation_flags(0x0800_0000)
-                    .status();
-            }
+            core::kill_winws(&self.env);
         }
         let msg = self.lv("[TEST] Остановка теста…", "[TEST] Stopping the test…");
         self.push_zapret_log(&msg);

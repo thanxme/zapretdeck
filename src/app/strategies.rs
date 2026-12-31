@@ -124,7 +124,10 @@ impl App {
             .max_height(list_h)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+                // Reserve a right gutter so the floating scrollbar in its own
+                // column never covers "running" or the selected row frame.
+                let content_w = (ui.available_width() - SCROLL_CONTENT_GUTTER).max(120.0);
+                ui.set_width(content_w);
                 if list.is_empty() {
                     ui.add_space(28.0);
                     ui.vertical_centered(|ui| {

@@ -39,20 +39,27 @@ pub(super) fn nav_sub_item_icon(
     });
     let inset = rect.shrink2(egui::vec2(15.0, 1.5));
     let bg = if selected {
-        p.accent_soft
+        p.sel_bg
     } else if resp.hovered() {
         p.surface_alt
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(inset, Rounding::same(6.0), bg);
+    if selected && p.sel_bar.a() > 0 {
+        let bar = egui::Rect::from_min_size(
+            egui::pos2(inset.left(), inset.center().y - 7.0),
+            egui::vec2(2.0, 14.0),
+        );
+        ui.painter().rect_filled(bar, Rounding::same(1.0), p.sel_bar);
+    }
     let font = if selected {
         font_semi(MENU_SUB)
     } else {
         font_reg(MENU_SUB)
     };
     let color = if selected {
-        p.accent_hover
+        p.sel_text
     } else {
         p.text_secondary
     };
@@ -141,19 +148,26 @@ pub(super) fn nav_item_icon(
     });
     let inset = rect.shrink2(egui::vec2(6.0, 0.0));
     let bg = if selected {
-        p.accent_soft
+        p.sel_bg
     } else if resp.hovered() {
         p.surface_alt
     } else {
         Color32::TRANSPARENT
     };
     ui.painter().rect_filled(inset, Rounding::same(8.0), bg);
+    if selected && p.sel_bar.a() > 0 {
+        let bar = egui::Rect::from_min_size(
+            egui::pos2(inset.left(), inset.top() + 8.0),
+            egui::vec2(2.0, (inset.height() - 16.0).max(4.0)),
+        );
+        ui.painter().rect_filled(bar, Rounding::same(1.0), p.sel_bar);
+    }
     let font = if selected {
         font_semi(MENU_SECTION)
     } else {
         font_reg(MENU_SECTION)
     };
-    let color = if selected { p.accent_hover } else { p.text };
+    let color = if selected { p.sel_text } else { p.text };
     ui.painter().text(
         egui::pos2(inset.left() + 12.0, inset.center().y),
         egui::Align2::LEFT_CENTER,
@@ -223,6 +237,7 @@ pub(super) fn section_icon(key: &str) -> Option<&'static str> {
         "app_settings_interface" => "\u{E790}", // Color
         "app_settings_log" => "\u{E81C}",       // History (journal)
         "app_settings_update" => "\u{E895}",    // Sync
+        "app_settings_wizard" => "\u{E7BE}",    // Education (setup wizard)
         "app_settings_reset" => "\u{E74D}",     // Delete
         _ => return None,
     })
@@ -256,7 +271,7 @@ pub(super) fn rail_button(
     });
     let btn = egui::Rect::from_center_size(rect.center(), egui::vec2(40.0, 40.0));
     let bg = if selected {
-        p.accent_soft
+        p.sel_bg
     } else if resp.hovered() {
         p.surface_alt
     } else {
@@ -264,17 +279,18 @@ pub(super) fn rail_button(
     };
     ui.painter().rect_filled(btn, Rounding::same(10.0), bg);
     if selected {
+        let bar = if p.sel_bar.a() > 0 { p.sel_bar } else { p.accent };
         ui.painter().rect_filled(
             egui::Rect::from_min_size(
                 egui::pos2(rect.left() + 2.0, rect.center().y - 9.0),
                 egui::vec2(3.0, 18.0),
             ),
             Rounding::same(1.5),
-            p.accent,
+            bar,
         );
     }
     let color = if selected {
-        p.accent_hover
+        p.sel_text
     } else if resp.hovered() {
         p.text
     } else {

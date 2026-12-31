@@ -23,14 +23,257 @@ pub fn capture(program: &str, args: &[&str], cwd: &Path) -> (i32, String) {
     }
 }
 
+// ===================== Win32 process helpers =====================
+
+#[repr(C)]
+struct ProcessEntry32W {
+    dw_size: u32,
+    cnt_usage: u32,
+    th32_process_id: u32,
+    th32_default_heap_id: usize,
+    th32_module_id: u32,
+    cnt_threads: u32,
+    th32_parent_process_id: u32,
+    pc_pri_class_base: i32,
+    dw_flags: u32,
+    sz_exe_file: [u16; 260],
+}
+
+#[repr(C)]
+struct MibTcpRowOwnerPid {
+    state: u32,
+    local_addr: u32,
+    local_port: u32,
+    remote_addr: u32,
+    remote_port: u32,
+    owning_pid: u32,
+}
+
+const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+const PROCESS_TERMINATE: u32 = 0x0001;
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+const MIB_TCP_STATE_LISTEN: u32 = 2;
+const TCP_TABLE_OWNER_PID_ALL: u32 = 5;
+const AF_INET: u32 = 2;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Handle;
+    fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
+    fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+    fn TerminateProcess(process: Handle, exit_code: u32) -> i32;
+    fn QueryFullProcessImageNameW(
+        process: Handle,
+        flags: u32,
+        buf: *mut u16,
+        size: *mut u32,
+    ) -> i32;
+}
+
+#[link(name = "iphlpapi")]
+extern "system" {
+    fn GetExtendedTcpTable(
+        table: *mut core::ffi::c_void,
+        size: *mut u32,
+        order: i32,
+        af: u32,
+        table_class: u32,
+        reserved: u32,
+    ) -> u32;
+}
+
+#[derive(Clone)]
+pub struct ProcessInfo {
+    pub pid: u32,
+    pub ppid: u32,
+    /// Executable file name, for example `winws.exe`.
+    pub name: String,
+}
+
+/// Snapshot of all running processes (each entry is copied out of the
+/// kernel32 snapshot, so no handles stay open).
+pub fn list_processes() -> Vec<ProcessInfo> {
+    let mut out = Vec::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == (-1isize) as Handle || snapshot.is_null() {
+            return out;
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        if Process32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                let end = entry
+                    .sz_exe_file
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.sz_exe_file.len());
+                let name = String::from_utf16_lossy(&entry.sz_exe_file[..end]);
+                out.push(ProcessInfo {
+                    pid: entry.th32_process_id,
+                    ppid: entry.th32_parent_process_id,
+                    name,
+                });
+                if Process32NextW(snapshot, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+    }
+    out
+}
+
+/// Full image path of a process, or None when it cannot be queried.
+pub fn process_image_path(pid: u32) -> Option<PathBuf> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut size);
+        CloseHandle(handle);
+        if ok == 0 || size == 0 {
+            return None;
+        }
+        Some(PathBuf::from(String::from_utf16_lossy(&buf[..size as usize])))
+    }
+}
+
+fn terminate_pid(pid: u32) -> bool {
+    unsafe {
+        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let ok = TerminateProcess(handle, 1) != 0;
+        CloseHandle(handle);
+        ok
+    }
+}
+
+fn path_is_under(path: &Path, base: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let p = norm(path);
+    let b = norm(base);
+    let b = b.trim_end_matches('\\');
+    !b.is_empty() && (p == b || p.starts_with(&format!("{b}\\")))
+}
+
+/// Kills running `winws.exe` / `winws2.exe` processes via WinAPI. Processes
+/// whose image path is readable and belongs to another folder are left alone;
+/// when the path cannot be read the process is killed by name (as before).
+pub(crate) fn kill_winws(env: &Env) {
+    for p in list_processes() {
+        let lower = p.name.to_ascii_lowercase();
+        if lower != "winws.exe" && lower != "winws2.exe" {
+            continue;
+        }
+        if let Some(image) = process_image_path(p.pid) {
+            if !path_is_under(&image, &env.base) {
+                continue;
+            }
+        }
+        terminate_pid(p.pid);
+    }
+}
+
+/// Terminates a process and all its descendants (the process tree), children
+/// first. Used instead of `taskkill /PID <pid> /T /F`.
 pub(crate) fn kill_tree(pid: u32) {
-    let _ = Command::new("taskkill")
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
+    let procs = list_processes();
+    let mut targets: Vec<u32> = Vec::new();
+    let mut stack: Vec<u32> = vec![pid];
+    let mut guard = 0;
+    while let Some(cur) = stack.pop() {
+        guard += 1;
+        if guard > 4096 {
+            break;
+        }
+        for p in &procs {
+            if p.ppid == cur && p.pid != cur && p.pid != 0 && !targets.contains(&p.pid) {
+                targets.push(p.pid);
+                stack.push(p.pid);
+            }
+        }
+    }
+    // Children first, then the root process.
+    for child in targets {
+        terminate_pid(child);
+    }
+    terminate_pid(pid);
+}
+
+/// Finds the PID (and image path, when readable) of the process listening on a
+/// local IPv4 TCP port. Replaces `netstat -ano -p tcp`.
+pub fn port_owner(port: u16) -> Option<(u32, String)> {
+    let mut size: u32 = 0;
+    let mut buf: Vec<u8> = Vec::new();
+    let mut rc = unsafe {
+        GetExtendedTcpTable(
+            std::ptr::null_mut(),
+            &mut size,
+            0,
+            AF_INET,
+            TCP_TABLE_OWNER_PID_ALL,
+            0,
+        )
+    };
+    for _ in 0..4 {
+        if rc == 0 && size == 0 {
+            return None;
+        }
+        if rc != 0 && rc != 122 {
+            return None;
+        }
+        if size == 0 {
+            return None;
+        }
+        buf.resize(size as usize, 0);
+        rc = unsafe {
+            GetExtendedTcpTable(
+                buf.as_mut_ptr() as *mut core::ffi::c_void,
+                &mut size,
+                0,
+                AF_INET,
+                TCP_TABLE_OWNER_PID_ALL,
+                0,
+            )
+        };
+        if rc == 0 {
+            break;
+        }
+    }
+    if rc != 0 || buf.len() < 4 {
+        return None;
+    }
+    let count = u32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+    let row_size = std::mem::size_of::<MibTcpRowOwnerPid>();
+    for i in 0..count {
+        let off = 4 + i * row_size;
+        if off + row_size > buf.len() {
+            break;
+        }
+        let row = unsafe {
+            std::ptr::read_unaligned(buf.as_ptr().add(off) as *const MibTcpRowOwnerPid)
+        };
+        let local_port = u16::from_be((row.local_port & 0xFFFF) as u16);
+        if local_port != port {
+            continue;
+        }
+        let foreign_zero = row.remote_addr == 0 && (row.remote_port & 0xFFFF) == 0;
+        if row.state == MIB_TCP_STATE_LISTEN || foreign_zero {
+            let pid = row.owning_pid;
+            let path = process_image_path(pid)
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            return Some((pid, path));
+        }
+    }
+    None
 }
 
 pub struct MenuResponder {

@@ -70,6 +70,7 @@ ZapretDeck — менеджер для Windows, который объединя�
 ## Первый запуск
 - Менеджер работает с папкой zapret, в которой лежит файл ZapretDeck.exe. Если файлы zapret не найдены, Главное предложит скачать официальный архив.
 - Для запуска службы Windows и работы драйвера WinDivert нужны права администратора. Без них доступны чтение состояния, нативный Telegram-прокси, DPI-детектор и часть настроек.
+- При первом запуске открывается мастер настройки: папка zapret → проверка окружения → выбор стратегии → включение обхода → Telegram-прокси (по желанию) → «Интерфейс и запуск» (тема, автозапуск, ярлык). Мастер можно пропустить и запустить заново в «Настройки приложения → Мастер настройки».
 - Язык RU/EN и тема переключаются в верхней панели. Доступны четыре темы: стандартные нейтральные «Светлая» и «Тёмная» и тематические с фоновыми артами «Лунная принцесса» (тёмная) и «Тушь и красный» (светлая); выбрать тему можно карточками с превью в разделе «Настройки приложения → Интерфейс» или на последнем шаге мастера. Значок солнца/луны переключает светлую и тёмную тему внутри выбранного семейства. Масштаб интерфейса 100–150% находится в разделе «Настройки приложения → Интерфейс».
 - Левое меню сворачивается в узкую панель иконок и разворачивается обратно кнопкой с тремя полосками в левом верхнем углу; состояние запоминается.
 
@@ -100,6 +101,7 @@ ZapretDeck is a Windows manager that brings together control of DPI bypass throu
 ## First launch
 - The manager works with a zapret folder containing ZapretDeck.exe. If zapret files are not found, Overview offers to download the official archive.
 - Administrator rights are required to install/run the Windows service and manage the WinDivert driver. Without them, status reading, the native Telegram proxy, the DPI detector and some settings remain available.
+- The setup wizard opens on first launch: zapret folder → environment check → strategy selection → enabling the bypass → Telegram proxy (optional) → “Appearance and startup” (theme, autostart, shortcut). The wizard can be skipped and re-run in “App settings → Setup wizard”.
 - The RU/EN language and the theme are switched in the top bar. Four themes are available: the standard neutral “Light” and “Dark” and the themed artwork skins “Moon Princess” (dark) and “Ink & Red” (light); pick one with the preview cards in “App settings → Interface” or on the last step of the wizard. The sun/moon icon swaps light and dark inside the selected family. Interface scale 100–150% is in “App settings → Interface”.
 - The left menu collapses into a narrow icon rail and expands back with the three-line button in the top-left corner; the state is remembered.
 
@@ -645,6 +647,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - «Запускать вместе с Windows» добавляет автозапуск (в фоне, в трее). При включении он автоматически включает «Сворачивать в трей при закрытии» — так же, как включение автоподбора стратегий или автообновления.
 - Автоподбор стратегий, автообновление и запуск с Windows работают в фоне, пока приложение открыто или находится в трее. При выключении сворачивания в трей автоподбор и автозапуск выключаются, а автообновление переходит в режим «Только уведомлять».
 - Кнопка «Создать ярлык» в блоке «Ярлык на рабочем столе» создаёт ярлык для запуска приложения.
+- «Запускать без запроса UAC» создаёт задачи Планировщика заданий Windows «ZapretDeck» и «ZapretDeck Autostart»: приложение и автозапуск стартуют с правами администратора без окна UAC. При выключении опции задачи удаляются, а автозапуск возвращается к обычному запуску с запросом UAC.
 
 ## Интерфейс
 - Тема выбирается карточками с превью (2×2): стандартные нейтральные «Светлая» и «Тёмная» без фоновых картинок и тематические «Лунная принцесса» (тёмная, с фоновым артом) и «Тушь и красный» (светлая, с фоновым артом). У тематических тем свои кнопки: основная, опасная и обычная; в «Туши и красном» основная кнопка — чёрная тушь, опасная — красная, обычная — белая с чёрной рамкой.
@@ -684,6 +687,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - “Start with Windows” adds autostart (in the background, in the tray). Enabling it also turns on “Minimize to tray on close” automatically, just like enabling strategy auto-selection or auto-update.
 - Strategy auto-selection, auto-update and Start with Windows keep working in the background while the app is open or running in the tray. Turning minimize-to-tray off disables auto-selection and autostart and switches auto-update to “Notify only”.
 - The “Create shortcut” button in the “Desktop shortcut” block creates a shortcut to launch the app.
+- “Start without a UAC prompt” creates the Windows Task Scheduler tasks “ZapretDeck” and “ZapretDeck Autostart”: the app and autostart launch elevated without a UAC window. Turning the option off removes the tasks and restores the regular UAC-prompt autostart.
 
 ## Interface
 - The theme is picked with preview cards (2×2): the standard neutral “Light” and “Dark” without background artwork and the themed “Moon Princess” (dark, with background art) and “Ink & Red” (light, with background art). The themed skins have their own buttons: primary, danger and normal; in “Ink & Red” the primary button is black ink, danger is red and normal is white with an ink border.
@@ -842,6 +846,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - zapret использует драйвер WinDivert для перехвата пакетов. Это легальный сетевой драйвер, но антивирусы могут относиться к нему настороженно.
 - Скачиваемые компоненты: официальный клиент tg-ws-proxy (GitHub Flowseal, MIT) и официальный модуль DPI-детектор (GitHub Runnin4ik/dpi-detector). Они сохраняются в %APPDATA%\ZapretDeck (tgws и dpidetector) и проверяются по SHA-256. Их можно удалить в любой момент.
 - Скрытие WinDivert использует файлы windivert-hide (WinDivert.dll и Monkey64.sys) из репозитория bol-van/zapret-win-bundle (ветка master); они не встроены в ZapretDeck.exe, скачиваются при включении по кнопке, проверяются по SHA-256 и кэшируются в %APPDATA%\ZapretDeck\windivert-hide\files. ZapretDeck их не изменяет.
+- Системный hosts изменяется только по кнопке в отдельном диалоге: показывается предпросмотр, перед записью создаётся резервная копия в %APPDATA%\ZapretDeck\backups\hosts (последние 10), доступен откат. Службы, реестр, процессы, порты, DNS, загрузки и распаковка архивов выполняются через WinAPI и встроенные библиотеки, без внешних утилит reg.exe, sc.exe, net.exe, taskkill, curl.exe и tar.exe.
 
 # Что важно понимать
 - zapret не является VPN или прокси для всего трафика и не шифрует его. Он меняет способ отправки пакетов, чтобы обойти DPI-ограничения, но не скрывает ваш IP и не даёт анонимности.
@@ -870,6 +875,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - zapret uses the WinDivert driver to intercept packets. It is a legitimate network driver, but antiviruses may be suspicious of it.
 - Downloaded components: the official tg-ws-proxy client (GitHub Flowseal, MIT) and the official DPI detector module (GitHub Runnin4ik/dpi-detector). They are stored in %APPDATA%\ZapretDeck (tgws and dpidetector) and verified by SHA-256. They can be removed at any time.
 - WinDivert hiding uses windivert-hide files (WinDivert.dll and Monkey64.sys) from the bol-van/zapret-win-bundle repository (master branch); they are not embedded into ZapretDeck.exe, are downloaded on demand when enabling, verified by SHA-256 and cached in %APPDATA%\ZapretDeck\windivert-hide\files. ZapretDeck does not modify them.
+- The system hosts file is modified only from a button in a dedicated dialog: a preview is shown, a backup is created in %APPDATA%\ZapretDeck\backups\hosts before each write (the latest 10 are kept) and rollback is available. Services, registry, processes, ports, DNS, downloads and archive extraction use WinAPI and bundled libraries, without external reg.exe, sc.exe, net.exe, taskkill, curl.exe or tar.exe tools.
 
 # What is important to understand
 - zapret is not a VPN or a proxy for all traffic and does not encrypt it. It changes how packets are sent to bypass DPI restrictions, but does not hide your IP or provide anonymity.

@@ -48,6 +48,22 @@ impl App {
                 self.status = core::read_status(&self.env);
                 self.record_test_run(mode);
                 self.refresh_results();
+                // A test started by the setup wizard fills the wizard result
+                // instead of opening the regular result dialog.
+                if self.wizard_pending_test {
+                    self.wizard_pending_test = false;
+                    if let Some(w) = self.wizard.as_mut() {
+                        w.test_pending = false;
+                        w.test_done = true;
+                        w.test_cancelled = cancelled;
+                        if !cancelled {
+                            if let Some(best) = self.best.clone() {
+                                w.strategy = Some(best);
+                            }
+                        }
+                    }
+                    return;
+                }
                 self.push_zapret_log(&format!(
                     "[TEST] {}: {} ({} {})",
                     self.l("завершён", "finished"),

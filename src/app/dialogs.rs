@@ -34,6 +34,7 @@ fn modal_button_kind(cmd: &ModalCmd, label: &str) -> BtnKind {
             | ModalCmd::TgProxyRemoveConfirm
             | ModalCmd::TgProxyDeleteBackupConfirm(_)
             | ModalCmd::TgProxyStopExternalConfirm
+            | ModalCmd::HideConfirmNew
     ) {
         BtnKind::Danger
     } else if matches!(
@@ -54,6 +55,7 @@ fn modal_button_kind(cmd: &ModalCmd, label: &str) -> BtnKind {
             | ModalCmd::SaveListsAndLeave(_)
             | ModalCmd::SaveListsAndExit
             | ModalCmd::ResetSettings
+            | ModalCmd::HideConfirmEnable
     ) {
         BtnKind::Primary
     } else if label.contains("Закрыть")
@@ -444,7 +446,7 @@ impl App {
         // the current window size, so resizing keeps the layout usable.
         let chrome_key = format!("{}|{}", self.settings.theme, ru);
         if self.help_chrome_key.as_deref() != Some(chrome_key.as_str())
-            && apply_help_titlebar(ru, self.settings.theme == "Dark", &p)
+            && apply_help_titlebar(ru, is_dark_theme(&self.settings.theme), &p)
         {
             self.help_chrome_key = Some(chrome_key);
         }
@@ -816,7 +818,12 @@ impl App {
                             .max_height(body_h)
                             .auto_shrink([false, true]);
                         body_scroll.show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                // Reserve a right gutter so the floating scrollbar
+                                // never covers the dialog text (e.g. the one-time
+                                // "What's new" note shown after an update).
+                                let content_w =
+                                    (ui.available_width() - SCROLL_CONTENT_GUTTER).max(160.0);
+                                ui.set_width(content_w);
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(modal.body.as_str())
@@ -904,6 +911,649 @@ impl App {
                 }
                 if self.quitting {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
+    /// Custom "Обновление файла hosts" dialog: preview of new entries, backup
+    /// warning, rollback button and the backup restore picker.
+    pub(super) fn draw_hosts_dialog(&mut self, ctx: &egui::Context) {
+        if self.hosts_dialog.is_none() || self.modal.is_some() {
+            return;
+        }
+        let Some(mut d) = self.hosts_dialog.take() else {
+            return;
+        };
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum HostsAction {
+            None,
+            Close,
+            Manual,
+            Append,
+            Replace,
+            GotoRestore,
+            Back,
+            Restore(usize),
+        }
+        let p = Palette::for_theme(&self.settings.theme);
+        let ru = self.settings.lang == "ru";
+        let drag_scroll = self.settings.drag_scroll_by_mouse;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("hosts_dialog_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 110),
+        );
+
+        let dialog_w = (screen.width() * 0.72).clamp(400.0, 660.0);
+        let preview_h = (screen.height() * 0.36).clamp(100.0, 220.0);
+
+        let path_txt = core::hosts_file_path().to_string_lossy().to_string();
+        let (stats_lines, stats_entries) = d.stats;
+        let stats_txt = if ru {
+            format!(
+                "сейчас: {} · {}",
+                ru_plural(stats_lines, "строка", "строки", "строк"),
+                ru_plural(stats_entries, "запись", "записи", "записей")
+            )
+        } else {
+            format!(
+                "now: {} · {}",
+                en_plural(stats_lines, "line", "lines"),
+                en_plural(stats_entries, "entry", "entries")
+            )
+        };
+        let title = match d.screen {
+            HostsDialogScreen::Update => self.lv("Обновление файла hosts", "Hosts file update"),
+            HostsDialogScreen::UpToDate => {
+                self.lv("Файл hosts актуальный", "The hosts file is up to date")
+            }
+            HostsDialogScreen::Restore => self.lv(
+                "Восстановить hosts из резервной копии?",
+                "Restore hosts from a backup?",
+            ),
+        }
+        .to_string();
+        let will_add = if ru {
+            format!(
+                "Будет добавлено: {}",
+                ru_plural(d.new_lines.len(), "запись", "записи", "записей")
+            )
+        } else {
+            format!(
+                "Will be added: {}",
+                en_plural(d.new_lines.len(), "entry", "entries")
+            )
+        };
+        let add_hint = self
+            .lv(
+                "уже существующие записи не дублируются, комментарии и пустые строки пропускаются",
+                "existing entries are not duplicated; comments and blank lines are skipped",
+            )
+            .to_string();
+        let warn_text = self
+            .lv(
+                "Файл hosts действует на всю систему. Перед изменением автоматически создаётся резервная копия; запись — только по нажатию кнопки.",
+                "The hosts file affects the whole system. A backup is created automatically before the change; the file is written only when you press a button.",
+            )
+            .to_string();
+        let b_rollback = self.lv("Откатить hosts…", "Roll back hosts…").to_string();
+        let b_manual = self.lv("Вручную", "Manually").to_string();
+        let b_cancel = self.lv("Отмена", "Cancel").to_string();
+        let b_close = self.lv("Закрыть", "Close").to_string();
+        let b_replace = self.lv("Заменить полностью", "Replace completely").to_string();
+        let b_append = self.lv("Добавить записи", "Append entries").to_string();
+        let b_restore = self.lv("Восстановить", "Restore").to_string();
+        let backups_cap = if ru {
+            format!(
+                "резервных копий: {} · последняя {}",
+                d.backups.len(),
+                d.backups
+                    .first()
+                    .map(|b| b.label.as_str())
+                    .unwrap_or("-")
+            )
+        } else {
+            format!(
+                "backups: {} · latest {}",
+                d.backups.len(),
+                d.backups
+                    .first()
+                    .map(|b| b.label.as_str())
+                    .unwrap_or("-")
+            )
+        };
+        let check_title = self
+            .lv(
+                "Установленные записи совпадают со списком",
+                "The installed entries match the list",
+            )
+            .to_string();
+        let check_sub = self
+            .lv(
+                "Добавлять нечего. Изменения в файл не вносились.",
+                "Nothing to add. The file was not changed.",
+            )
+            .to_string();
+        let restore_note = self
+            .lv(
+                "Текущий файл hosts сначала будет сохранён в резервную копию («перед восстановлением»), затем заменён содержимым выбранной копии — целиком, байт в байт.",
+                "The current hosts file is first saved to a backup (“before restoring”), then replaced with the selected copy byte for byte.",
+            )
+            .to_string();
+        let restore_cap = if ru {
+            format!(
+                "Хранятся последние {} копий в %APPDATA%\\ZapretDeck\\backups\\hosts\\.",
+                core::HOSTS_BACKUPS_KEEP
+            )
+        } else {
+            format!(
+                "The latest {} backups are kept in %APPDATA%\\ZapretDeck\\backups\\hosts\\.",
+                core::HOSTS_BACKUPS_KEEP
+            )
+        };
+        let no_backups = self
+            .lv("Резервных копий пока нет.", "There are no backups yet.")
+            .to_string();
+        let reason_labels: Vec<String> = d
+            .backups
+            .iter()
+            .map(|b| match b.reason.as_str() {
+                "add" => self
+                    .lv("перед добавлением записей", "before adding entries")
+                    .to_string(),
+                "replace" => self
+                    .lv("перед заменой файла", "before replacing the file")
+                    .to_string(),
+                "restore" => self
+                    .lv("перед восстановлением", "before restoring")
+                    .to_string(),
+                other => other.to_string(),
+            })
+            .collect();
+
+        let mut action = HostsAction::None;
+        // A persistent egui Area reuses its previous frame size as the next
+        // max_rect. Give every opened dialog and every screen (update /
+        // up-to-date / restore) its own Area id, otherwise a short screen
+        // inherits the tall height of the update screen and stretches with a
+        // huge empty gap.
+        let screen_key: u8 = match d.screen {
+            HostsDialogScreen::Update => 0,
+            HostsDialogScreen::UpToDate => 1,
+            HostsDialogScreen::Restore => 2,
+        };
+        let area_id = egui::Id::new(("hosts_dialog_area", self.hosts_dialog_gen, screen_key));
+        egui::Area::new(area_id)
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.interact(
+                    screen,
+                    ui.id().with("hosts_dialog_blocker"),
+                    Sense {
+                        click: true,
+                        drag: false,
+                        focusable: false,
+                    },
+                );
+                ui.set_max_width(dialog_w + 40.0);
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0_f32, p.border))
+                    .rounding(Rounding::same(12.0))
+                    .inner_margin(Margin::same(20.0))
+                    .show(ui, |ui| {
+                        ui.set_width(dialog_w);
+                        ui.label(
+                            RichText::new(title.as_str())
+                                .font(font_semi(TEXT_SECTION))
+                                .color(p.text),
+                        );
+                        ui.add_space(12.0);
+
+                        let draw_fileline = |ui: &mut egui::Ui| {
+                            egui::Frame::none()
+                                .fill(p.surface_alt)
+                                .stroke(Stroke::new(1.0_f32, p.border))
+                                .rounding(Rounding::same(9.0))
+                                .inner_margin(Margin::symmetric(12.0, 9.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(path_txt.as_str())
+                                                .font(font_mono(TEXT_MONO_SMALL))
+                                                .color(p.text),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    RichText::new(stats_txt.as_str())
+                                                        .font(font_reg(TEXT_CAPTION))
+                                                        .color(p.text_secondary),
+                                                );
+                                            },
+                                        );
+                                    });
+                                });
+                        };
+                        let draw_rollback_row = |ui: &mut egui::Ui,
+                                                 action: &mut HostsAction| {
+                            if d.backups.is_empty() {
+                                return;
+                            }
+                            ui.add_space(10.0);
+                            ui.horizontal(|ui| {
+                                if draw_btn(
+                                    ui,
+                                    &p,
+                                    &b_rollback,
+                                    BtnKind::Normal,
+                                    true,
+                                ) {
+                                    *action = HostsAction::GotoRestore;
+                                }
+                                ui.add_space(8.0);
+                                ui.label(
+                                    RichText::new(backups_cap.as_str())
+                                        .font(font_reg(TEXT_CAPTION))
+                                        .color(p.text_secondary),
+                                );
+                            });
+                        };
+
+                        match d.screen {
+                            HostsDialogScreen::Update => {
+                                draw_fileline(ui);
+                                ui.add_space(12.0);
+                                ui.label(
+                                    RichText::new(will_add.as_str())
+                                        .font(font_semi(TEXT_BODY))
+                                        .color(p.text),
+                                );
+                                ui.add_space(2.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(add_hint.as_str())
+                                            .font(font_reg(TEXT_CAPTION))
+                                            .color(p.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(8.0);
+                                egui::Frame::none()
+                                    .fill(p.console_bg)
+                                    .stroke(Stroke::new(1.0_f32, p.border))
+                                    .rounding(Rounding::same(9.0))
+                                    .inner_margin(Margin::symmetric(14.0, 8.0))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        style_floating_scroll(ui, &p);
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("hosts_dialog_preview")
+                                            .drag_to_scroll(drag_scroll)
+                                            .max_height(preview_h)
+                                            .auto_shrink([false, false])
+                                            .show(ui, |ui| {
+                                                let w = (ui.available_width() - 12.0)
+                                                    .max(120.0);
+                                                ui.set_width(w);
+                                                for line in &d.new_lines {
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(line.as_str())
+                                                                .font(font_mono(
+                                                                    TEXT_MONO_SMALL,
+                                                                ))
+                                                                .color(p.console_text),
+                                                        )
+                                                        .wrap(),
+                                                    );
+                                                }
+                                            });
+                                    });
+                                ui.add_space(10.0);
+                                egui::Frame::none()
+                                    .fill(Color32::from_rgba_unmultiplied(
+                                        p.warning.r(),
+                                        p.warning.g(),
+                                        p.warning.b(),
+                                        20,
+                                    ))
+                                    .stroke(Stroke::new(
+                                        1.0_f32,
+                                        Color32::from_rgba_unmultiplied(
+                                            p.warning.r(),
+                                            p.warning.g(),
+                                            p.warning.b(),
+                                            90,
+                                        ),
+                                    ))
+                                    .rounding(Rounding::same(9.0))
+                                    .inner_margin(Margin::symmetric(12.0, 9.0))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(warn_text.as_str())
+                                                    .font(font_reg(TEXT_CAPTION))
+                                                    .color(p.warning),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                draw_rollback_row(ui, &mut action);
+                                ui.add_space(14.0);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_append,
+                                            BtnKind::Primary,
+                                            true,
+                                        ) {
+                                            action = HostsAction::Append;
+                                        }
+                                        ui.add_space(8.0);
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_replace,
+                                            BtnKind::Normal,
+                                            true,
+                                        ) {
+                                            action = HostsAction::Replace;
+                                        }
+                                        ui.add_space(8.0);
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_manual,
+                                            BtnKind::Normal,
+                                            true,
+                                        ) {
+                                            action = HostsAction::Manual;
+                                        }
+                                        ui.add_space(8.0);
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_cancel,
+                                            BtnKind::Normal,
+                                            true,
+                                        ) {
+                                            action = HostsAction::Close;
+                                        }
+                                    },
+                                );
+                            }
+                            HostsDialogScreen::UpToDate => {
+                                ui.horizontal(|ui| {
+                                    egui::Frame::none()
+                                        .fill(Color32::from_rgba_unmultiplied(
+                                            p.success.r(),
+                                            p.success.g(),
+                                            p.success.b(),
+                                            30,
+                                        ))
+                                        .rounding(Rounding::same(16.0))
+                                        .inner_margin(Margin::symmetric(10.0, 5.0))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                RichText::new("✓")
+                                                    .font(font_semi(16.0))
+                                                    .color(p.success),
+                                            );
+                                        });
+                                    ui.add_space(6.0);
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(check_title.as_str())
+                                                .font(font_semi(TEXT_CARD))
+                                                .color(p.text),
+                                        );
+                                        ui.label(
+                                            RichText::new(check_sub.as_str())
+                                                .font(font_reg(TEXT_CAPTION))
+                                                .color(p.text_secondary),
+                                        );
+                                    });
+                                });
+                                ui.add_space(12.0);
+                                draw_fileline(ui);
+                                draw_rollback_row(ui, &mut action);
+                                ui.add_space(14.0);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_close,
+                                            BtnKind::Normal,
+                                            true,
+                                        ) {
+                                            action = HostsAction::Close;
+                                        }
+                                        ui.add_space(8.0);
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_manual,
+                                            BtnKind::Normal,
+                                            true,
+                                        ) {
+                                            action = HostsAction::Manual;
+                                        }
+                                    },
+                                );
+                            }
+                            HostsDialogScreen::Restore => {
+                                if d.backups.is_empty() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(no_backups.as_str())
+                                                .font(font_reg(TEXT_BODY))
+                                                .color(p.text_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                                for i in 0..d.backups.len() {
+                                    let b = d.backups[i].clone();
+                                    let selected = d.restore_sel == i;
+                                    let fill = if selected {
+                                        p.accent_soft
+                                    } else {
+                                        p.surface_alt
+                                    };
+                                    let stroke_col = if selected {
+                                        p.accent
+                                    } else {
+                                        p.border
+                                    };
+                                    let lines_txt = if ru {
+                                        ru_plural(b.lines, "строка", "строки", "строк")
+                                    } else {
+                                        en_plural(b.lines, "line", "lines")
+                                    };
+                                    let right_txt = format!(
+                                        "{lines_txt} · {}",
+                                        human_size(b.bytes, ru)
+                                    );
+                                    let reason_txt = reason_labels
+                                        .get(i)
+                                        .cloned()
+                                        .unwrap_or_default();
+                                    let fr = egui::Frame::none()
+                                        .fill(fill)
+                                        .stroke(Stroke::new(1.0_f32, stroke_col))
+                                        .rounding(Rounding::same(9.0))
+                                        .inner_margin(Margin::symmetric(12.0, 8.0))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            ui.horizontal(|ui| {
+                                                if ui.radio(selected, "").clicked() {
+                                                    d.restore_sel = i;
+                                                }
+                                                ui.add_space(2.0);
+                                                ui.vertical(|ui| {
+                                                    ui.label(
+                                                        RichText::new(b.label.as_str())
+                                                            .font(font_semi(TEXT_BODY))
+                                                            .color(p.text),
+                                                    );
+                                                    ui.label(
+                                                        RichText::new(reason_txt.as_str())
+                                                            .font(font_reg(TEXT_CAPTION))
+                                                            .color(p.text_secondary),
+                                                    );
+                                                });
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        ui.label(
+                                                            RichText::new(right_txt.as_str())
+                                                                .font(font_reg(TEXT_CAPTION))
+                                                                .color(p.text_secondary),
+                                                        );
+                                                    },
+                                                );
+                                            });
+                                        });
+                                    if d.restore_sel != i {
+                                        let click = ui.interact(
+                                            fr.response.rect,
+                                            ui.id().with(("hosts_backup_row", i)),
+                                            Sense::click(),
+                                        );
+                                        if click.clicked() {
+                                            d.restore_sel = i;
+                                        }
+                                    }
+                                    ui.add_space(6.0);
+                                }
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(restore_note.as_str())
+                                            .font(font_reg(TEXT_CAPTION))
+                                            .color(p.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(6.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(restore_cap.as_str())
+                                            .font(font_reg(TEXT_CAPTION))
+                                            .color(p.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(14.0);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let has_backups = !d.backups.is_empty();
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_restore,
+                                            BtnKind::Primary,
+                                            has_backups,
+                                        ) {
+                                            action = HostsAction::Restore(d.restore_sel);
+                                        }
+                                        ui.add_space(8.0);
+                                        if draw_btn(
+                                            ui,
+                                            &p,
+                                            &b_cancel,
+                                            BtnKind::Normal,
+                                            true,
+                                        ) {
+                                            action = HostsAction::Back;
+                                        }
+                                    },
+                                );
+                            }
+                        }
+                    });
+            });
+
+        let esc = ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+        });
+        if action == HostsAction::None && esc {
+            action = HostsAction::Close;
+        }
+        match action {
+            HostsAction::None => {
+                self.hosts_dialog = Some(d);
+            }
+            HostsAction::Close => {
+                self.hosts_dialog = None;
+            }
+            HostsAction::GotoRestore => {
+                d.restore_back = d.screen;
+                d.screen = HostsDialogScreen::Restore;
+                d.restore_sel = 0;
+                d.backups = core::list_hosts_backups();
+                self.hosts_dialog = Some(d);
+            }
+            HostsAction::Back => {
+                d.screen = d.restore_back;
+                self.hosts_dialog = Some(d);
+            }
+            HostsAction::Manual => {
+                let content = d.content.clone();
+                self.hosts_dialog = None;
+                self.open_hosts_manual(content);
+            }
+            HostsAction::Append => {
+                let content = d.content.clone();
+                if self.hosts_apply_append(&content).is_ok() {
+                    self.hosts_dialog = None;
+                } else {
+                    d.backups = core::list_hosts_backups();
+                    self.hosts_dialog = Some(d);
+                }
+            }
+            HostsAction::Replace => {
+                let content = d.content.clone();
+                if self.hosts_apply_replace(&content).is_ok() {
+                    self.hosts_dialog = None;
+                } else {
+                    d.backups = core::list_hosts_backups();
+                    self.hosts_dialog = Some(d);
+                }
+            }
+            HostsAction::Restore(i) => {
+                if let Some(b) = d.backups.get(i).cloned() {
+                    let content = d.content.clone();
+                    if self.hosts_apply_restore(&content, &b).is_ok() {
+                        self.hosts_dialog = None;
+                    } else {
+                        d.backups = core::list_hosts_backups();
+                        if d.restore_sel >= d.backups.len() {
+                            d.restore_sel = 0;
+                        }
+                        self.hosts_dialog = Some(d);
+                    }
+                } else {
+                    self.hosts_dialog = Some(d);
                 }
             }
         }

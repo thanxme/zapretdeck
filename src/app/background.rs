@@ -1508,15 +1508,15 @@ pub(super) fn schedule_app_restart() {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let exe_s = exe.to_string_lossy().to_string();
     let noelevate = std::env::args().any(|a| a.eq_ignore_ascii_case("--noelevate"));
-    let mut inner = format!("ping -n 3 127.0.0.1 >nul & start \"\" \"{exe_s}\"");
+    // The same executable in `--relaunch <pid>` helper mode waits for this
+    // process to exit and starts a fresh copy directly (no cmd/ping).
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.arg("--relaunch").arg(std::process::id().to_string());
     if noelevate {
-        inner.push_str(" --noelevate");
+        cmd.arg("--noelevate");
     }
-    let mut cmd = std::process::Command::new("cmd.exe");
-    cmd.raw_arg(format!("/d /s /c \"{inner}\""))
-        .current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
+    cmd.current_dir(exe.parent().unwrap_or(std::path::Path::new(".")))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -1525,6 +1525,6 @@ pub(super) fn schedule_app_restart() {
 }
 
 pub(super) fn clear_temp_files() -> usize {
-    core::clear_own_temp_files()
+    core::clear_all_own_temp_files()
 }
 

@@ -26,6 +26,173 @@ pub(super) fn dpi_verdict_color(p: &Palette, verdict: &str) -> Color32 {
     }
 }
 
+/// Tinted background for the verdict badge (kept in the same family as the
+/// verdict color).
+pub(super) fn dpi_verdict_bg(p: &Palette, verdict: &str) -> Color32 {
+    match verdict {
+        "ok" => p.success.gamma_multiply(0.28),
+        "partial" => p.warning.gamma_multiply(0.28),
+        "blocked" | "error" => p.error.gamma_multiply(0.28),
+        _ => p.surface,
+    }
+}
+
+/// Verdict badge (dot + label) used in the results header and in the legend.
+pub(super) fn dpi_verdict_badge(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    label: &str,
+    verdict_key: &str,
+) {
+    let color = dpi_verdict_color(p, verdict_key);
+    let bg = dpi_verdict_bg(p, verdict_key);
+    egui::Frame::none()
+        .fill(bg)
+        .stroke(Stroke::new(1.0_f32, color))
+        .rounding(Rounding::same(11.0))
+        .inner_margin(Margin::symmetric(9.0, 3.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 3.5, color);
+                ui.label(
+                    RichText::new(label)
+                        .font(font_semi(TEXT_CAPTION))
+                        .color(color),
+                );
+            });
+        });
+}
+
+/// Tile for one recent check in the history strip.
+pub(super) fn dpi_history_tile(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    date: &str,
+    verdict: &str,
+    verdict_key: &str,
+    selected: bool,
+) -> egui::Response {
+    let color = dpi_verdict_color(p, verdict_key);
+    let date_font = font_semi(12.5);
+    let verdict_font = font_semi(11.5);
+    let gal_date = ui.fonts(|f| f.layout_no_wrap(date.to_owned(), date_font.clone(), p.text));
+    let gal_verdict = ui.fonts(|f| f.layout_no_wrap(verdict.to_owned(), verdict_font.clone(), color));
+    let w = (gal_date.size().x.max(11.0 + gal_verdict.size().x) + 20.0).ceil();
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 44.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            true,
+            selected,
+            format!("{date} {verdict}"),
+        )
+    });
+    let fill = if selected { p.accent_soft } else { p.surface_alt };
+    let stroke = if selected {
+        Stroke::new(1.2_f32, p.accent)
+    } else if resp.hovered() {
+        Stroke::new(1.0_f32, p.accent.gamma_multiply(0.7))
+    } else {
+        Stroke::new(1.0_f32, p.border)
+    };
+    ui.painter().rect(rect, Rounding::same(8.0), fill, stroke);
+    ui.painter()
+        .galley(egui::pos2(rect.left() + 10.0, rect.top() + 5.0), gal_date, p.text);
+    ui.painter().circle_filled(
+        egui::pos2(rect.left() + 13.5, rect.top() + 31.5),
+        3.5,
+        color,
+    );
+    ui.painter().galley(
+        egui::pos2(rect.left() + 22.0, rect.top() + 23.0),
+        gal_verdict,
+        color,
+    );
+    if selected && resp.has_focus() {
+        paint_focus_ring(ui, p, rect, 8.0);
+    }
+    resp
+}
+
+fn dpi_parse_started(started: &str) -> Option<(i32, u32, u32, u32, u32, u32)> {
+    let (date, rest) = started.trim().split_once(' ')?;
+    let mut d = date.split('-');
+    let year: i32 = d.next()?.parse().ok()?;
+    let month: u32 = d.next()?.parse().ok()?;
+    let day: u32 = d.next()?.parse().ok()?;
+    let mut t = rest.split(':');
+    let hour: u32 = t.next()?.parse().ok()?;
+    let minute: u32 = t.next()?.parse().ok()?;
+    let second: u32 = t
+        .next()
+        .and_then(|v| v.get(..2).unwrap_or(v).parse().ok())
+        .unwrap_or(0);
+    Some((year, month, day, hour, minute, second))
+}
+
+/// "2026-12-30 10:02:07" -> "30.12 10:02" (history tile date).
+pub(super) fn dpi_short_started(started: &str) -> String {
+    match dpi_parse_started(started) {
+        Some((_, month, day, hour, minute, _)) => {
+            format!("{day:02}.{month:02} {hour:02}:{minute:02}")
+        }
+        None => started.to_string(),
+    }
+}
+
+/// "2026-12-30 10:02:07" -> "30.12.2026 10:02:07" (list/meta date).
+pub(super) fn dpi_long_started(started: &str) -> String {
+    match dpi_parse_started(started) {
+        Some((year, month, day, hour, minute, second)) => format!(
+            "{day:02}.{month:02}.{year:04} {hour:02}:{minute:02}:{second:02}"
+        ),
+        None => started.to_string(),
+    }
+}
+
+/// "0123" -> "0–3", "013" -> "0–1, 3", "" -> "—".
+pub(super) fn dpi_format_tests(tests: &str) -> String {
+    let mut nums: Vec<u32> = tests.chars().filter_map(|c| c.to_digit(10)).collect();
+    if nums.is_empty() {
+        return "—".to_string();
+    }
+    nums.sort_unstable();
+    nums.dedup();
+    let mut parts: Vec<String> = Vec::new();
+    let mut start = nums[0];
+    let mut prev = nums[0];
+    for &n in &nums[1..] {
+        if n == prev + 1 {
+            prev = n;
+            continue;
+        }
+        parts.push(if start == prev {
+            start.to_string()
+        } else {
+            format!("{start}–{prev}")
+        });
+        start = n;
+        prev = n;
+    }
+    parts.push(if start == prev {
+        start.to_string()
+    } else {
+        format!("{start}–{prev}")
+    });
+    parts.join(", ")
+}
+
+pub(super) fn dpi_duration_text(duration_s: f32) -> String {
+    if duration_s > 0.001 {
+        format!("{:.1} s", duration_s)
+    } else {
+        "—".to_string()
+    }
+}
+
 pub(super) fn dpi_tone_color(p: &Palette, kind: &str) -> Color32 {
     match kind {
         "ok" => p.success,
@@ -172,105 +339,287 @@ pub(super) fn dpi_localize_official_text(text: &str, ru: bool) -> String {
         .replace("выход н/д", "exit n/a")
 }
 
-pub(super) fn dpi_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool, official: bool) {
-    let mut items: Vec<(&str, &str, &str)> = Vec::new();
-    if ru {
-        items.extend([
-            ("ЧАСТИЧНО", "yellow", "Пройдена только часть проверок."),
-            ("ЕСТЬ БЛОКИРОВКИ", "red", "Обнаружены признаки блокировки или подмены."),
-            ("НЕТ ДАННЫХ", "gray", "Недостаточно данных для итога."),
-            ("ПРОВЕРКА ОСТАНОВЛЕНА", "gray", "Проверка прервана пользователем."),
-        ]);
-        if official {
-            items.extend([
-                ("OK / ОК", "green", "Проверка или запрос выполнены успешно."),
-                ("FAIL / DNS FAIL / TIMEOUT / ОШИБКА / ERROR", "red", "Проверка не пройдена: ошибка, тайм-аут или домен не разрешился через DNS."),
-                ("НЕДОСТУПНО / НЕДОСТУПНЫ", "red", "Ресурс или дата-центр недоступны."),
-                ("ЗАМЕДЛЕНИЕ / ОБРЫВ / ЗАМЕДЛЕНИЕ+ОБРЫВ", "yellow", "Замедление или обрыв загрузки."),
-                ("TLS DROP / TCP DROP / SYN DROP", "red", "Пакеты отброшены, соединение не установлено или оборвано."),
-                ("MIXED", "yellow", "Смешанные результаты проверки."),
-                ("REDIR", "green", "Перенаправление (редирект)."),
-                ("ISP PAGE", "red", "Страница-заглушка провайдера."),
-                ("Найден / Не найден / Ограничение", "gray", "Результат поиска белого SNI."),
-                ("—", "gray", "Нет данных или значение не применимо."),
-            ]);
-        } else {
-            items.extend([
-                ("OK / ОК", "green", "Проверка или запрос выполнены успешно."),
-                ("FAIL / DNS FAIL / ОШИБКА / ERROR", "red", "Проверка не пройдена, домен не разрешился через DNS или произошла ошибка."),
-                ("TIMEOUT / TCP RST / REFUSED / EOF / TLS ALERT …", "red", "Тайм-аут, сброс или отказ соединения, неожиданное закрытие, отказ TLS."),
-                ("INJECTED HTTP", "red", "Вместо TLS получен HTTP-ответ — признак подмены или блокировки."),
-                ("DNS FAKE / LOCAL IP", "yellow", "DNS вернул fake-IP (198.18.0.0/15) или локальный/приватный адрес — возможна подмена."),
-                ("DETECTED", "red", "Обнаружен обрыв или блокировка (TCP 16–20 KB, SNI)."),
-                ("НЕДОСТУПНО / BLOCKED", "red", "Ресурс или медиа-трафик Telegram недоступны."),
-                ("ЗАМЕДЛЕНИЕ / ЗАМЕДЛЕНИЕ + ОБРЫВ", "yellow", "Замедление или обрыв загрузки Telegram."),
-                ("—", "gray", "Нет данных или значение не применимо."),
-            ]);
-        }
-    } else {
-        items.extend([
-            ("PARTIAL", "yellow", "Only some checks passed."),
-            ("BLOCKING DETECTED", "red", "Signs of blocking or substitution detected."),
-            ("NO DATA", "gray", "Not enough data for a verdict."),
-            ("CHECK STOPPED", "gray", "The check was stopped by the user."),
-        ]);
-        if official {
-            items.extend([
-                ("OK", "green", "The check or request succeeded."),
-                ("FAIL / DNS FAIL / TIMEOUT / ERROR", "red", "The check failed: error, timeout, or the domain could not be resolved via DNS."),
-                ("BLOCKED", "red", "The resource or data center is unavailable."),
-                ("SLOW / DROP / SLOW + DROP", "yellow", "Slowdown or download drop."),
-                ("TLS DROP / TCP DROP / SYN DROP", "red", "Packets dropped; connection not established or interrupted."),
-                ("MIXED", "yellow", "Mixed check results."),
-                ("REDIR", "green", "Redirect."),
-                ("ISP PAGE", "red", "ISP stub page."),
-                ("Found / Not found / Limited", "gray", "Whitelist SNI search result."),
-                ("—", "gray", "No data or not applicable."),
-            ]);
-        } else {
-            items.extend([
-                ("OK", "green", "The check or request succeeded."),
-                ("FAIL / DNS FAIL / ERROR", "red", "The check failed, the domain could not be resolved via DNS, or an error occurred."),
-                ("TIMEOUT / TCP RST / REFUSED / EOF / TLS ALERT …", "red", "Timeout, connection reset or refused, unexpected close, TLS rejection."),
-                ("INJECTED HTTP", "red", "HTTP response instead of TLS — sign of injection or blocking."),
-                ("DNS FAKE / LOCAL IP", "yellow", "DNS returned a fake IP (198.18.0.0/15) or a local/private address — possible substitution."),
-                ("DETECTED", "red", "Drop or block detected (TCP 16–20 KB, SNI)."),
-                ("BLOCKED", "red", "The resource or Telegram media traffic is unavailable."),
-                ("SLOW / SLOW + DROP", "yellow", "Slowdown or download drop."),
-                ("—", "gray", "No data or not applicable."),
-            ]);
-        }
-    }
-    draw_muted(
-        ui,
-        p,
-        if ru {
-            "Что означают статусы и итог проверки:"
-        } else {
-            "What check statuses and the verdict mean:"
-        },
-    );
-    ui.add_space(4.0);
-    for (status_text, tone, desc) in items {
-        let color = match tone {
-            "green" => p.success,
-            "yellow" => p.warning,
-            "red" => p.error,
-            _ => p.text_secondary,
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(status_text)
-                    .font(font_semi(TEXT_MUTED))
-                    .color(color),
-            );
+/// Unified legend for both the native engine and the official module: verdict
+/// badges (same style as the results header and history tiles) and semantic
+/// status groups that include the tokens of both engines.
+pub(super) fn dpi_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool) {
+    egui::Frame::none()
+        .fill(p.surface_alt)
+        .stroke(Stroke::new(1.0_f32, p.border))
+        .rounding(Rounding::same(8.0))
+        .inner_margin(Margin::symmetric(12.0, 10.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(
+                    RichText::new(if ru {
+                        "Легенда: итог проверки и статусы в результатах"
+                    } else {
+                        "Legend: verdict and result statuses"
+                    })
+                    .font(font_semi(TEXT_BODY))
+                    .color(p.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(if ru {
+                            "одна для нативного движка и официального модуля"
+                        } else {
+                            "shared by the native engine and the official module"
+                        })
+                        .font(font_reg(TEXT_CAPTION))
+                        .color(p.text_secondary),
+                    );
+                });
+            });
             ui.add_space(8.0);
-            ui.add(
-                egui::Label::new(RichText::new(desc).size(TEXT_BODY).color(p.text)).wrap(),
+            ui.label(
+                RichText::new(if ru { "ИТОГ ПРОВЕРКИ" } else { "CHECK VERDICT" })
+                    .font(font_semi(11.0))
+                    .color(p.text_secondary),
             );
+            ui.add_space(6.0);
+            let verdicts: [(&str, &str, &str); 6] = if ru {
+                [
+                    ("ok", "ОК", "Все проверки пройдены."),
+                    ("partial", "ЧАСТИЧНО", "Пройдена только часть проверок."),
+                    ("blocked", "ЕСТЬ БЛОКИРОВКИ", "Найдены признаки блокировки или подмены."),
+                    ("error", "ОШИБКА", "Проверка не выполнена: сбой запуска или движка."),
+                    ("unknown", "НЕТ ДАННЫХ", "Недостаточно данных для итога."),
+                    (
+                        "cancelled",
+                        "ПРОВЕРКА ОСТАНОВЛЕНА",
+                        "Прервана пользователем; показаны полученные результаты.",
+                    ),
+                ]
+            } else {
+                [
+                    ("ok", "OK", "All checks passed."),
+                    ("partial", "PARTIAL", "Only some checks passed."),
+                    (
+                        "blocked",
+                        "BLOCKING DETECTED",
+                        "Signs of blocking or substitution detected.",
+                    ),
+                    ("error", "ERROR", "The check did not run: startup or engine failure."),
+                    ("unknown", "NO DATA", "Not enough data for a verdict."),
+                    (
+                        "cancelled",
+                        "CHECK STOPPED",
+                        "Stopped by the user; partial results are shown.",
+                    ),
+                ]
+            };
+            let gap = 8.0;
+            let col_w = ((ui.available_width() - gap * 2.0) / 3.0).max(120.0);
+            for row in verdicts.chunks(3) {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for (i, (key, label, desc)) in row.iter().enumerate() {
+                        if i > 0 {
+                            ui.add_space(gap);
+                        }
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(col_w, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(col_w);
+                                dpi_verdict_badge(ui, p, label, key);
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(*desc)
+                                            .font(font_reg(11.5))
+                                            .color(p.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        );
+                    }
+                });
+                ui.add_space(6.0);
+            }
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(if ru {
+                    "СТАТУСЫ В РЕЗУЛЬТАТАХ"
+                } else {
+                    "STATUSES IN RESULTS"
+                })
+                .font(font_semi(11.0))
+                .color(p.text_secondary),
+            );
+            ui.add_space(6.0);
+            let left: [(&str, Color32, &str); 7] = if ru {
+                [
+                    ("OK", p.success, "Проверка или запрос выполнены успешно."),
+                    (
+                        "TIMEOUT · TCP RST · REFUSED · EOF · TLS ALERT",
+                        p.error,
+                        "Тайм-аут, сброс, отказ или обрыв соединения.",
+                    ),
+                    (
+                        "INJECTED HTTP",
+                        p.error,
+                        "Вместо TLS получен HTTP-ответ — признак подмены или блокировки.",
+                    ),
+                    (
+                        "DNS FAKE · LOCAL IP",
+                        p.warning,
+                        "DNS вернул fake-IP (198.18.0.0/15) или локальный/приватный адрес — возможна подмена.",
+                    ),
+                    (
+                        "DETECTED",
+                        p.error,
+                        "Обрыв или блокировка (TCP 16–20 КБ, SNI; нативный движок).",
+                    ),
+                    ("REDIR", p.success, "Перенаправление (редирект), не ошибка."),
+                    ("—", p.text_secondary, "Нет данных или значение не применимо."),
+                ]
+            } else {
+                [
+                    ("OK", p.success, "The check or request succeeded."),
+                    (
+                        "TIMEOUT · TCP RST · REFUSED · EOF · TLS ALERT",
+                        p.error,
+                        "Timeout, reset, refusal or connection drop.",
+                    ),
+                    (
+                        "INJECTED HTTP",
+                        p.error,
+                        "HTTP response instead of TLS — sign of injection or blocking.",
+                    ),
+                    (
+                        "DNS FAKE · LOCAL IP",
+                        p.warning,
+                        "DNS returned a fake IP (198.18.0.0/15) or a local/private address — possible substitution.",
+                    ),
+                    (
+                        "DETECTED",
+                        p.error,
+                        "Drop or block detected (TCP 16–20 KB, SNI; native engine).",
+                    ),
+                    ("REDIR", p.success, "Redirect, not an error."),
+                    ("—", p.text_secondary, "No data or not applicable."),
+                ]
+            };
+            let right: [(&str, Color32, &str); 7] = if ru {
+                [
+                    (
+                        "FAIL · DNS FAIL · ОШИБКА · ERROR",
+                        p.error,
+                        "Не пройдено: ошибка или домен не разрешился через DNS.",
+                    ),
+                    (
+                        "TLS DROP · TCP DROP · SYN DROP",
+                        p.error,
+                        "Пакеты отброшены — соединение не установлено или оборвано (официальный модуль).",
+                    ),
+                    (
+                        "ISP PAGE",
+                        p.error,
+                        "Страница-заглушка провайдера (официальный модуль).",
+                    ),
+                    (
+                        "ЗАМЕДЛЕНИЕ · ОБРЫВ · MIXED",
+                        p.warning,
+                        "Замедление или обрыв загрузки, смешанные результаты (MIXED — официальный модуль).",
+                    ),
+                    (
+                        "НЕДОСТУПНО · BLOCKED",
+                        p.error,
+                        "Ресурс, дата-центр или медиа-трафик Telegram недоступны.",
+                    ),
+                    (
+                        "Найден · Не найден · Ограничение",
+                        p.text_secondary,
+                        "Результат поиска белого SNI (официальный модуль).",
+                    ),
+                    (
+                        "",
+                        p.text_secondary,
+                        "Пометка «официальный модуль» — метка встречается только у него; без пометки — общая или нативная.",
+                    ),
+                ]
+            } else {
+                [
+                    (
+                        "FAIL · DNS FAIL · ERROR",
+                        p.error,
+                        "Failed: error or the domain did not resolve via DNS.",
+                    ),
+                    (
+                        "TLS DROP · TCP DROP · SYN DROP",
+                        p.error,
+                        "Packets dropped — connection not established or interrupted (official module).",
+                    ),
+                    ("ISP PAGE", p.error, "ISP stub page (official module)."),
+                    (
+                        "SLOW · DROP · MIXED",
+                        p.warning,
+                        "Slowdown or download drop, mixed results (MIXED — official module).",
+                    ),
+                    (
+                        "BLOCKED",
+                        p.error,
+                        "The resource, data center or Telegram media traffic is unavailable.",
+                    ),
+                    (
+                        "Found · Not found · Limited",
+                        p.text_secondary,
+                        "Whitelist SNI search result (official module).",
+                    ),
+                    (
+                        "",
+                        p.text_secondary,
+                        "“Official module” marks tokens that only the official module produces; the rest are shared or native-only.",
+                    ),
+                ]
+            };
+            let sgap = 14.0;
+            let scol_w = ((ui.available_width() - sgap) / 2.0).max(150.0);
+            for i in 0..left.len() {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for c in 0..2 {
+                        if c == 1 {
+                            ui.add_space(sgap);
+                        }
+                        let (tokens, color, desc) = if c == 0 { left[i] } else { right[i] };
+                        let is_note = tokens.is_empty();
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(scol_w, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(scol_w);
+                                if !is_note {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(tokens)
+                                                .font(font_semi(12.5))
+                                                .color(color),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(1.0);
+                                }
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(desc)
+                                            .font(font_reg(if is_note { 11.5 } else { 12.0 }))
+                                            .color(p.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        );
+                    }
+                });
+                ui.add_space(6.0);
+            }
         });
-        draw_separator(ui, p, 3.0, 5.0);
-    }
 }
 
 pub(super) fn log_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool, kind: LogLegendKind) {
@@ -767,5 +1116,27 @@ pub(super) fn dpi_native_report_text(
         ));
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dpi_format_tests, dpi_long_started, dpi_short_started};
+
+    #[test]
+    fn dpi_history_formatters() {
+        assert_eq!(dpi_short_started("2026-12-30 10:02:07"), "30.12 10:02");
+        assert_eq!(
+            dpi_long_started("2026-12-30 10:02:07"),
+            "30.12.2026 10:02:07"
+        );
+        assert_eq!(dpi_short_started("не дата"), "не дата");
+        assert_eq!(dpi_long_started(""), "");
+        assert_eq!(dpi_format_tests("0123"), "0–3");
+        assert_eq!(dpi_format_tests("012345"), "0–5");
+        assert_eq!(dpi_format_tests("013"), "0–1, 3");
+        assert_eq!(dpi_format_tests("2"), "2");
+        assert_eq!(dpi_format_tests("3210"), "0–3");
+        assert_eq!(dpi_format_tests(""), "—");
+    }
 }
 

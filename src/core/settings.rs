@@ -16,12 +16,15 @@ pub struct HistoryEntry {
 
 #[derive(Clone)]
 pub struct Settings {
-    pub theme: String, // "Light" | "Dark"
+    pub theme: String, // "Light" | "Dark" (standard) | "Moon" | "Ink" (themed)
     pub lang: String,  // "ru" | "en"
     pub game_mode: u8, // 0 disabled, 1 tcp, 2 udp, 3 all
     pub gf_tcp: String,
     pub gf_udp: String,
     pub start_with_windows: bool,
+    // Launch with administrator rights without a UAC prompt through Windows
+    // Task Scheduler tasks (also used for the "Start with Windows" logon task).
+    pub silent_elevation: bool,
     // Update mode: "off" | "notify" | "auto". The older auto_update /
     // update_check fields are kept in sync for the zapret utils flag and for
     // settings files written by previous builds.
@@ -46,16 +49,17 @@ pub struct Settings {
     pub close_to_tray: bool,
     // Whether the one-time "close or tray" question has been answered.
     pub close_ask_done: bool,
+    // Whether the first-run setup wizard was completed or skipped.
+    pub onboarding_done: bool,
+    // Step to resume the wizard at after an elevated relaunch (0 = first step).
+    pub onboarding_step: u8,
     // Whether pages and lists can be scrolled by dragging with a mouse button.
     pub drag_scroll_by_mouse: bool,
     // Whether the left navigation menu is hidden to give more room to content.
     pub sidebar_collapsed: bool,
-    // Hide WinDivert from anti-cheats using windivert-hide files.
+    // Hide WinDivert from anti-cheats using windivert-hide files downloaded
+    // from the upstream repository (they are not embedded into the exe).
     pub hide_windivert: bool,
-    // Verify the embedded windivert-hide files against the repository on enable.
-    pub hide_windivert_check_repo: bool,
-    // Source used to apply hiding: "exe" (embedded) or "repo".
-    pub hide_windivert_source: String,
     // Show Windows tray balloons when the window is hidden/unfocused.
     pub tray_notifications: bool,
     // Persist the application log to rotating files under AppData.
@@ -120,6 +124,7 @@ impl Default for Settings {
             gf_tcp: "1024-65535".into(),
             gf_udp: "1024-65535".into(),
             start_with_windows: false,
+            silent_elevation: false,
             update_mode: "off".into(),
             auto_update: false,
             auto_select: false,
@@ -136,11 +141,11 @@ impl Default for Settings {
             manager_keep_backups: 3,
             close_to_tray: false,
             close_ask_done: false,
+            onboarding_done: false,
+            onboarding_step: 0,
             drag_scroll_by_mouse: false,
             sidebar_collapsed: false,
             hide_windivert: false,
-            hide_windivert_check_repo: true,
-            hide_windivert_source: "exe".into(),
             tray_notifications: true,
             log_to_file: false,
             zapret_log_to_file: false,
@@ -215,6 +220,8 @@ impl Settings {
         let mut tg_mode_seen = false;
         let mut tg_hours_seen = false;
         let mut tg_startup_seen = false;
+        let mut last_seen_seen = false;
+        let mut onboarding_seen = false;
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -225,12 +232,19 @@ impl Settings {
                 None => continue,
             };
             match k.trim() {
-                "theme" => s.theme = v.trim().to_string(),
+                "theme" => {
+                    let t = v.trim();
+                    s.theme = match t {
+                        "Light" | "Dark" | "Moon" | "Ink" => t.to_string(),
+                        _ => "Light".to_string(),
+                    };
+                }
                 "lang" => s.lang = v.trim().to_string(),
                 "game_mode" => s.game_mode = v.trim().parse().unwrap_or(0),
                 "gf_tcp" => s.gf_tcp = v.trim().to_string(),
                 "gf_udp" => s.gf_udp = v.trim().to_string(),
                 "start_with_windows" => s.start_with_windows = v.trim() == "1",
+                "silent_elevation" => s.silent_elevation = v.trim() == "1",
                 "update_mode" => {
                     let m = v.trim().to_lowercase();
                     s.update_mode = if m == "auto" || m == "notify" || m == "off" {
@@ -279,17 +293,6 @@ impl Settings {
                 "drag_scroll_by_mouse" => s.drag_scroll_by_mouse = v.trim() == "1",
                 "sidebar_collapsed" => s.sidebar_collapsed = v.trim() == "1",
                 "hide_windivert" => s.hide_windivert = v.trim() == "1",
-                "hide_windivert_check_repo" => {
-                    s.hide_windivert_check_repo = v.trim() == "1";
-                }
-                "hide_windivert_source" => {
-                    let src = v.trim().to_lowercase();
-                    s.hide_windivert_source = if src == "repo" {
-                        "repo".into()
-                    } else {
-                        "exe".into()
-                    };
-                }
                 "tray_notifications" => {
                     s.tray_notifications = v.trim() != "0";
                 }
@@ -399,7 +402,17 @@ impl Settings {
                 }
                 "window_w" => s.window_w = v.trim().parse().unwrap_or(1120.0),
                 "window_h" => s.window_h = v.trim().parse().unwrap_or(820.0),
-                "last_seen_version" => s.last_seen_version = v.trim().to_string(),
+                "last_seen_version" => {
+                    s.last_seen_version = v.trim().to_string();
+                    last_seen_seen = true;
+                }
+                "onboarding_done" => {
+                    s.onboarding_done = v.trim() == "1";
+                    onboarding_seen = true;
+                }
+                "onboarding_step" => {
+                    s.onboarding_step = v.trim().parse().unwrap_or(0).min(5)
+                }
                 "history" => {
                     // ts|strategy|t1|t2|total
                     let parts: Vec<&str> = v.split('|').collect();
@@ -472,6 +485,19 @@ impl Settings {
         s.ui_scale = s.ui_scale.clamp(100, 150);
         s.dpi_reports_keep_count = s.dpi_reports_keep_count.min(1000);
         s.dpi_reports_keep_days = s.dpi_reports_keep_days.min(3650);
+        // Settings written before the "What's new" feature have no
+        // last_seen_version key. Treat such an existing profile as an upgrade
+        // from an older version so the one-time changelog is shown once.
+        // A fresh install has no settings file and returns earlier, staying
+        // silent.
+        if !last_seen_seen {
+            s.last_seen_version = "0.0.0".into();
+        }
+        // Existing profiles from builds without the setup wizard are treated
+        // as already configured; only a fresh install shows the wizard.
+        if !onboarding_seen {
+            s.onboarding_done = true;
+        }
         s
     }
 
@@ -487,6 +513,10 @@ impl Settings {
         out.push_str(&format!("gf_tcp={}\n", self.gf_tcp));
         out.push_str(&format!("gf_udp={}\n", self.gf_udp));
         out.push_str(&format!("start_with_windows={}\n", if self.start_with_windows { 1 } else { 0 }));
+        out.push_str(&format!(
+            "silent_elevation={}\n",
+            if self.silent_elevation { 1 } else { 0 }
+        ));
         out.push_str(&format!("update_mode={}\n", self.update_mode));
         out.push_str(&format!(
             "auto_update={}\n",
@@ -535,18 +565,6 @@ impl Settings {
         out.push_str(&format!(
             "hide_windivert={}\n",
             if self.hide_windivert { 1 } else { 0 }
-        ));
-        out.push_str(&format!(
-            "hide_windivert_check_repo={}\n",
-            if self.hide_windivert_check_repo { 1 } else { 0 }
-        ));
-        out.push_str(&format!(
-            "hide_windivert_source={}\n",
-            if self.hide_windivert_source == "repo" {
-                "repo"
-            } else {
-                "exe"
-            }
         ));
         out.push_str(&format!(
             "tray_notifications={}\n",
@@ -651,6 +669,13 @@ impl Settings {
         out.push_str(&format!("window_h={}\n", self.window_h));
         if !self.last_seen_version.is_empty() {
             out.push_str(&format!("last_seen_version={}\n", self.last_seen_version));
+        }
+        out.push_str(&format!(
+            "onboarding_done={}\n",
+            if self.onboarding_done { 1 } else { 0 }
+        ));
+        if self.onboarding_step != 0 {
+            out.push_str(&format!("onboarding_step={}\n", self.onboarding_step.min(5)));
         }
         for h in &self.history {
             out.push_str(&format!(

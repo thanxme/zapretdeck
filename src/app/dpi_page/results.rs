@@ -13,29 +13,6 @@ impl App {
         .to_string()
     }
 
-    pub(in crate::app) fn dpi_history_label(&self, e: &dpi_report::HistoryEntry) -> String {
-        let ru = self.settings.lang == "ru";
-        let engine = if e.engine == "native" {
-            if ru { "нативный" } else { "native" }
-        } else if ru {
-            "официальный модуль"
-        } else {
-            "official module"
-        };
-        let dur = if e.duration_s > 0.001 {
-            format!("{:.1} s", e.duration_s)
-        } else {
-            "—".to_string()
-        };
-        format!(
-            "{} · {} · {} · {}",
-            e.started,
-            engine,
-            self.dpi_verdict_text(&e.verdict),
-            dur
-        )
-    }
-
     pub(in crate::app) fn dpi_current_verdict(&self) -> String {
         if let Some(rep) = &self.dpi_report {
             return dpi_report::native_verdict(rep);
@@ -67,7 +44,7 @@ impl App {
         let width = width.max(80.0);
         let width_q = (width * 4.0).round() as u32;
         let flags = ((self.settings.lang == "ru") as u32)
-            | (((self.settings.theme == "Dark") as u32) << 1);
+            | (theme_index(&self.settings.theme) << 1);
         let gen = self.dpi_result_gen;
         let changed = !self.dpi_results_cache.valid
             || self.dpi_results_cache.official != official

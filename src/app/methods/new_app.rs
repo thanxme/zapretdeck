@@ -26,19 +26,12 @@ impl App {
                 }
                 core::HideState::Normal if settings.hide_windivert => {
                     // The toggle is on but the files are official (for example
-                    // after an external zapret replacement). Re-apply silently;
-                    // if that is impossible, turn the toggle off and warn.
-                    hide_state_changed = true;
-                    if core::reapply_hide_after_update(&env, &settings.hide_windivert_source).is_err() {
-                        settings.hide_windivert = false;
-                        settings.save();
-                        let text = if settings.lang == "ru" {
-                            "Скрытие WinDivert от античитов не восстановлено: файлы скрытия несовместимы или недоступны. Тумблер скрытия выключен, обход оставлен на официальных файлах."
-                        } else {
-                            "WinDivert hiding was not restored: the hide files are incompatible or unavailable. The hiding toggle was turned off and the bypass was left on the official files."
-                        };
-                        core::set_pending_notice(text);
-                    }
+                    // after an external zapret replacement). Hiding is never
+                    // re-applied automatically: turn the toggle off and leave
+                    // a notification; the cached files make re-enabling easy.
+                    settings.hide_windivert = false;
+                    settings.save();
+                    core::set_pending_notice(&core::hide_reset_notice(&settings.lang));
                 }
                 _ => {}
             }
@@ -208,7 +201,9 @@ impl App {
             integrity_dialog_open: false,
             reinstall_prepping: false,
             hide_pending: None,
-            pending_hide_repo: None,
+            pending_hide_files: None,
+        hosts_dialog: None,
+        hosts_dialog_gen: 0,
             icon_tex: None,
             ipset_list: if env_valid_at_startup {
                 core::ListStatus::Checking
@@ -310,6 +305,7 @@ impl App {
             dpi_selected_native_history: None,
             dpi_selected_official_history: None,
             dpi_history_filter: String::new(),
+            dpi_history_open: false,
             dpi_legend_open: false,
             dpi_results_expanded: false,
             dpi_reports_count: 0,
@@ -325,8 +321,12 @@ impl App {
             help_selected: 0,
             help_chrome_key: None,
             changelog_open: false,
+            changelog_prev_open: false,
+            wizard: None,
+            wizard_pending_test: false,
             window_focused: !background,
             window_rounded: false,
+            theme_bg: theme_bg::ThemeBg::default(),
             gf_tcp_min,
             gf_tcp_max,
             gf_udp_min,
@@ -408,12 +408,17 @@ impl App {
             app.sync_fakes_selection();
         }
         // The folder may have a new name after the swap; refresh autostart.
+        // In silent-elevation mode also make sure the Task Scheduler tasks
+        // exist and point at the current executable.
         if core::is_start_with_windows() && !app.settings.start_with_windows {
             app.settings.start_with_windows = true;
             app.save_settings();
         }
-        if app.settings.start_with_windows {
-            core::set_start_with_windows(true);
+        if app.settings.start_with_windows || app.settings.silent_elevation {
+            core::set_start_with_windows(
+                app.settings.start_with_windows,
+                app.settings.silent_elevation,
+            );
         }
 
         // The scheduler performs the startup check and the periodic ones; it
@@ -504,6 +509,12 @@ impl App {
             if !previous_seen.is_empty() {
                 app.show_whats_new_modal();
             }
+        }
+
+        // First launch after a fresh install: open the setup wizard. Existing
+        // profiles are migrated as already configured in Settings::load.
+        if !app.settings.onboarding_done {
+            app.start_wizard();
         }
 
         app

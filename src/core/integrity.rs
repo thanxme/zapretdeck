@@ -358,11 +358,10 @@ pub fn check_files_with_progress(
 
         on_progress("extract", None);
         let _ = fs::create_dir_all(&extract);
-        let zip_s = zip.to_string_lossy().to_string();
-        let ext_s = extract.to_string_lossy().to_string();
-        let (code, _) = capture("tar.exe", &["-xf", &zip_s, "-C", &ext_s], &cwd);
-        if code != 0 {
-            on_line("[ERROR] Could not extract the reference archive.");
+        if let Err(err) = extract_zip(&zip, &extract) {
+            on_line(&format!(
+                "[ERROR] Could not extract the reference archive: {err}"
+            ));
             return Err(NetError::Failed);
         }
         if cancel.load(Ordering::Relaxed) {

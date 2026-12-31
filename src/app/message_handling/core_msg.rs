@@ -4,6 +4,11 @@ impl App {
     pub(super) fn handle_core_msg(&mut self, msg: Msg) {
         match msg {
             Msg::Log(l) => self.push_zapret_log(&l),
+            Msg::WizardGithubCheck(ok) => {
+                if let Some(w) = self.wizard.as_mut() {
+                    w.github = Some(ok);
+                }
+            }
             Msg::Progress { value, stage } => {
                 // Progress messages are only meaningful while the operation is
                 // still running; a late message must not resurrect the bar.
@@ -208,36 +213,7 @@ impl App {
                     }
                     Ok(content) => {
                         self.note_github_ok();
-                        if core::hosts_needs_update(&content) {
-                            self.hosts_list = core::ListStatus::UpdateAvailable;
-                            let body = self.lv(
-                                "Доступно обновление файла hosts.\n\nАвтоматически — файл hosts будет полностью перезаписан скачанными записями.\nДобавить записи в hosts — дописать новые записи в конец файла, не изменяя существующие.\nВручную — открыть скачанные записи в Блокноте, а файл hosts — в Проводнике.",
-                                "A hosts file update is available.\n\nAutomatically — the hosts file will be fully replaced with the downloaded entries.\nAppend hosts entries — add the new entries to the end of the file without changing existing ones.\nManually — open the downloaded entries in Notepad and the hosts file in Explorer.",
-                            );
-                            let manual = self.lv("Вручную", "Manually");
-                            let append = self.lv("Добавить записи в hosts", "Append hosts entries");
-                            let auto = self.lv("Автоматически", "Automatically");
-                            let cancel = self.lv("Отмена", "Cancel");
-                            self.modal = Some(Modal {
-                                title: self.lv("Обновление hosts", "Hosts update"),
-                                body,
-                                cmds: vec![
-                                    (manual, ModalCmd::ManualHosts(content.clone())),
-                                    (append, ModalCmd::AppendHosts(content.clone())),
-                                    (auto, ModalCmd::ApplyHosts(content)),
-                                    (cancel, ModalCmd::Close),
-                                ],
-                            });
-                        } else {
-                            self.hosts_list = core::ListStatus::UpToDate;
-                            self.notify(
-                                NoticeKind::Info,
-                                self.lv(
-                                    "Файл hosts уже актуальный.",
-                                    "The hosts file is already up to date.",
-                                ),
-                            );
-                        }
+                        self.open_hosts_dialog(content);
                     }
                 }
             }
@@ -381,12 +357,11 @@ impl App {
             }
             Msg::HideToggleDone {
                 enable,
-                source,
                 ok,
                 error,
                 warning,
             } => {
-                self.handle_hide_toggle_done(enable, source, ok, error, warning);
+                self.handle_hide_toggle_done(enable, ok, error, warning);
             }
             _ => {}
         }

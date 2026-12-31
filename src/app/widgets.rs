@@ -32,6 +32,38 @@ pub(super) fn paint_focus_ring(ui: &egui::Ui, p: &Palette, rect: egui::Rect, rad
     );
 }
 
+/// Fills a rounded rectangle with a vertical two-stop gradient. The rounded
+/// rectangle is painted in the top colour; the straight middle part gets a
+/// gradient mesh down to the bottom colour while the rounding bands keep the
+/// solid top/bottom colours (invisible on the 8 px corner radius).
+pub(super) fn paint_vgradient_rect(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    rounding: Rounding,
+    top: Color32,
+    bottom: Color32,
+) {
+    painter.rect_filled(rect, rounding, top);
+    if top == bottom || rect.height() <= 1.0 {
+        return;
+    }
+    let r = rounding.nw.min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let y0 = rect.top() + r;
+    let y1 = rect.bottom() - r;
+    if y1 <= y0 {
+        painter.rect_filled(rect, rounding, mix_color(top, bottom, 0.5));
+        return;
+    }
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(egui::pos2(rect.left(), y0), top);
+    mesh.colored_vertex(egui::pos2(rect.right(), y0), top);
+    mesh.colored_vertex(egui::pos2(rect.right(), y1), bottom);
+    mesh.colored_vertex(egui::pos2(rect.left(), y1), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 /// Button styled like the WPF `Button` / `PrimaryButton` templates.
 pub(super) fn draw_button_impl(
     ui: &mut egui::Ui,
@@ -49,9 +81,10 @@ pub(super) fn draw_button_impl(
         font_reg(TEXT_BODY)
     };
     let base_text = match kind {
-        BtnKind::Primary | BtnKind::Danger => p.text_on_accent,
+        BtnKind::Primary => p.primary_text,
+        BtnKind::Danger => p.danger_text,
         BtnKind::DangerOutline => p.error,
-        BtnKind::Normal => p.text,
+        BtnKind::Normal => p.normal_text,
     };
     let gal = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), base_text));
     let pad = egui::vec2(14.0, 8.0);
@@ -72,48 +105,40 @@ pub(super) fn draw_button_impl(
     });
     let hovered = enabled && resp.hovered();
     let pressed = enabled && resp.is_pointer_button_down_on();
-    let fill = match kind {
-        BtnKind::Primary => {
-            if hovered {
-                p.accent_solid_hover
-            } else {
-                p.accent_solid
-            }
+    // Each button kind has its own fill/hover colours in the palette:
+    // primary and danger are vertical two-stop gradients, normal/outline are
+    // flat fills. Disabled buttons fall back to the muted surface.
+    let (top, bottom, border) = match kind {
+        BtnKind::Primary => (
+            if hovered { p.primary_hover_top } else { p.primary_top },
+            if hovered { p.primary_hover_bottom } else { p.primary_bottom },
+            p.primary_border,
+        ),
+        BtnKind::Danger => (
+            if hovered { p.danger_hover_top } else { p.danger_top },
+            if hovered { p.danger_hover_bottom } else { p.danger_bottom },
+            p.danger_border,
+        ),
+        BtnKind::DangerOutline => {
+            let fill = if hovered { p.normal_hover } else { p.normal_bg };
+            (fill, fill, p.error)
         }
-        BtnKind::Danger => {
-            if hovered {
-                c(0xC4, 0x2B, 0x2B)
-            } else {
-                c(0xB9, 0x1C, 0x1C)
-            }
-        }
-        BtnKind::DangerOutline | BtnKind::Normal => {
-            if hovered {
-                p.surface_alt
-            } else {
-                p.surface
-            }
+        BtnKind::Normal => {
+            let fill = if hovered { p.normal_hover } else { p.normal_bg };
+            (fill, fill, p.normal_border)
         }
     };
-    let fill = if !enabled {
-        p.surface_alt
+    let (top, bottom, border) = if !enabled {
+        (p.surface_alt, p.surface_alt, p.border)
     } else if pressed {
-        fill.gamma_multiply(0.85)
+        (top.gamma_multiply(0.85), bottom.gamma_multiply(0.85), border)
     } else {
-        fill
+        (top, bottom, border)
     };
-    let stroke = if !enabled || kind == BtnKind::Normal {
-        Stroke::new(1.0_f32, p.border)
-    } else if kind == BtnKind::DangerOutline {
-        Stroke::new(1.0_f32, p.error)
-    } else {
-        Stroke::NONE
-    };
-    ui.painter()
-        .rect_filled(rect, Rounding::same(8.0), fill);
-    if stroke != Stroke::NONE {
+    paint_vgradient_rect(ui.painter(), rect, Rounding::same(8.0), top, bottom);
+    if border.a() > 0 {
         ui.painter()
-            .rect_stroke(rect, Rounding::same(8.0), stroke);
+            .rect_stroke(rect, Rounding::same(8.0), Stroke::new(1.0_f32, border));
     }
     let color = if enabled {
         base_text
@@ -385,6 +410,11 @@ pub(super) fn draw_radio(ui: &mut egui::Ui, p: &Palette, selected: bool, label: 
 }
 
 // ===================== Scrollbars, tooltips and log formatting =====================
+
+/// Right gutter (px) reserved inside a scroll area whose content must not be
+/// covered by the floating 7 px scrollbar (modal bodies, strategy lists).
+/// Keep in sync with `bar_width` + `bar_inner_margin` + `bar_outer_margin`.
+pub(super) const SCROLL_CONTENT_GUTTER: f32 = 16.0;
 
 /// The single scrollbar style shared by every scroll area in the app: pages,
 /// sidebar, dialogs, help, strategies, the finder, logs and the list editor.
@@ -1310,8 +1340,262 @@ pub(super) fn draw_text_area(
         .inner
 }
 
-/// Monospace multiline editor for a user list, with a bounded height and its
-/// own scroll area so a large list does not stretch the page indefinitely.
+/// Result of the numbered user-list editor.
+pub(super) struct ListEditorOutput {
+    pub response: egui::Response,
+    /// Total logical lines in the text (1-based count, comments included).
+    pub total_lines: usize,
+    /// First and last logical lines visible in the collapsed viewport.
+    pub visible_from: usize,
+    pub visible_to: usize,
+}
+
+// Gutter geometry inside the editor frame (logical pixels): line numbers are
+// right-aligned at 30, a separator sits at 38 and the text starts at 46.
+const LIST_GUTTER_NUM_RIGHT: f32 = 30.0;
+const LIST_GUTTER_SEP_X: f32 = 38.0;
+const LIST_GUTTER_TEXT_X: f32 = 46.0;
+
+/// Character index (not bytes) of the first character of 1-based `line_no`.
+fn line_start_char_index(text: &str, line_no: usize) -> usize {
+    let target = line_no.max(1);
+    let mut line = 1usize;
+    let mut idx = 0usize;
+    for ch in text.chars() {
+        if line >= target {
+            break;
+        }
+        idx += 1;
+        if ch == '\n' {
+            line += 1;
+        }
+    }
+    idx
+}
+
+struct EditorBody {
+    out: egui::text_edit::TextEditOutput,
+    total_lines: usize,
+    visible_from: usize,
+    visible_to: usize,
+}
+
+/// Lays out the gutter + multiline TextEdit and paints the line numbers,
+/// error/warning highlights and underlines on top of the galley. Works both
+/// inside the collapsed inner scroll area and in the expanded (page-scroll)
+/// mode.
+#[allow(clippy::too_many_arguments)]
+fn draw_editor_body(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    id_key: &'static str,
+    value: &mut String,
+    hint: &str,
+    text_w: f32,
+    clipped_viewport: bool,
+    error_lines: &[usize],
+    warn_lines: &[usize],
+    jump: Option<usize>,
+) -> EditorBody {
+    let mono = font_mono(TEXT_MONO);
+    let out = ui
+        .horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            // Reserve the number column; the numbers themselves are painted
+            // below from the actual galley rows so they match wrapped lines.
+            ui.allocate_exact_size(egui::vec2(LIST_GUTTER_TEXT_X, 0.0), Sense::hover());
+            egui::TextEdit::multiline(value)
+                .id_salt(("list_editor_text", id_key))
+                .frame(false)
+                .hint_text(hint)
+                .text_color(p.text)
+                .desired_width(text_w)
+                .desired_rows(1)
+                .cursor_at_end(false)
+                .font(mono.clone())
+                .show(ui)
+        })
+        .inner;
+
+    let origin = out.galley_pos;
+    let text_rect = out.response.rect;
+    let rows = &out.galley.rows;
+    let mut line_starts: Vec<usize> = Vec::new();
+    if !rows.is_empty() {
+        line_starts.push(0);
+        for i in 1..rows.len() {
+            if rows[i - 1].ends_with_newline {
+                line_starts.push(i);
+            }
+        }
+    }
+    let total_lines = line_starts.len().max(1);
+    let line_rows = |line_idx: usize| -> Option<(usize, usize)> {
+        if line_starts.is_empty() || line_idx >= line_starts.len() {
+            return None;
+        }
+        let first = line_starts[line_idx];
+        let last = if line_idx + 1 < line_starts.len() {
+            line_starts[line_idx + 1]
+        } else {
+            rows.len()
+        };
+        Some((first, last))
+    };
+    let fallback_row_h = ui.fonts(|f| f.row_height(&mono));
+    let line_y = |line_idx: usize| -> (f32, f32) {
+        match line_rows(line_idx) {
+            Some((first, last)) if last > first && last <= rows.len() => (
+                origin.y + rows[first].rect.top(),
+                origin.y + rows[last - 1].rect.bottom(),
+            ),
+            _ => (
+                origin.y + line_idx as f32 * fallback_row_h,
+                origin.y + (line_idx + 1) as f32 * fallback_row_h,
+            ),
+        }
+    };
+
+    let clip = ui.clip_rect();
+    let mut visible_from = 1usize;
+    let mut visible_to = total_lines;
+    if clipped_viewport {
+        let mut first_found = None;
+        let mut last_found = 0usize;
+        for j in 0..total_lines {
+            let (top, bottom) = line_y(j);
+            if bottom < clip.top() - 1.0 {
+                continue;
+            }
+            if top > clip.bottom() + 1.0 {
+                break;
+            }
+            if first_found.is_none() {
+                first_found = Some(j + 1);
+            }
+            last_found = j + 1;
+        }
+        visible_from = first_found.unwrap_or(1);
+        visible_to = last_found.max(visible_from);
+    }
+
+    let content_left = origin.x - LIST_GUTTER_TEXT_X;
+    let content_w = LIST_GUTTER_TEXT_X + text_w;
+    let sep_x = content_left + LIST_GUTTER_SEP_X;
+    let num_right = content_left + LIST_GUTTER_NUM_RIGHT;
+
+    let cursor_line = out.cursor_range.map(|cr| {
+        let idx = cr.primary.ccursor.index;
+        value.chars().take(idx).filter(|&c| c == '\n').count() + 1
+    });
+
+    let painter = ui.painter();
+    let sep_top = if clipped_viewport {
+        clip.top()
+    } else {
+        text_rect.top().max(clip.top())
+    };
+    let sep_bottom = if clipped_viewport {
+        clip.bottom()
+    } else {
+        text_rect.bottom().min(clip.bottom())
+    };
+    if sep_bottom > sep_top {
+        painter.line_segment(
+            [egui::pos2(sep_x, sep_top), egui::pos2(sep_x, sep_bottom)],
+            Stroke::new(1.0_f32, p.border),
+        );
+    }
+
+    let tint = Color32::from_rgba_unmultiplied(p.error.r(), p.error.g(), p.error.b(), 24);
+    let num_font = font_mono(12.0);
+    for j in 0..total_lines {
+        let (top, bottom) = line_y(j);
+        if bottom < clip.top() - 1.0 || top > clip.bottom() + 1.0 {
+            continue;
+        }
+        let line_no = j + 1;
+        let is_err = error_lines.contains(&line_no);
+        let is_warn = warn_lines.contains(&line_no);
+        if (is_err || is_warn) && !rows.is_empty() {
+            if let Some((first, last)) = line_rows(j) {
+                let col = if is_err { p.error } else { p.warning };
+                for r in first..last.min(rows.len()) {
+                    let rr = &rows[r].rect;
+                    let r_top = origin.y + rr.top();
+                    let r_bottom = origin.y + rr.bottom();
+                    if r_bottom < clip.top() || r_top > clip.bottom() {
+                        continue;
+                    }
+                    if is_err {
+                        painter.rect_filled(
+                            egui::Rect::from_min_max(
+                                egui::pos2(content_left + 2.0, r_top - 0.5),
+                                egui::pos2(content_left + content_w - 2.0, r_bottom + 0.5),
+                            ),
+                            Rounding::same(3.0),
+                            tint,
+                        );
+                    }
+                    if rr.width() > 1.0 {
+                        let y = r_bottom - 1.0;
+                        painter.line_segment(
+                            [
+                                egui::pos2(origin.x + rr.left(), y),
+                                egui::pos2(origin.x + rr.right(), y),
+                            ],
+                            Stroke::new(1.2_f32, col),
+                        );
+                    }
+                }
+            }
+        }
+        let num_col = if is_err {
+            p.error
+        } else if is_warn {
+            p.warning
+        } else if cursor_line == Some(line_no) {
+            p.text
+        } else {
+            p.text_secondary
+        };
+        painter.text(
+            egui::pos2(num_right, top - 0.5),
+            egui::Align2::RIGHT_TOP,
+            line_no.to_string(),
+            num_font.clone(),
+            num_col,
+        );
+    }
+
+    if let Some(line_no) = jump {
+        let idx = line_no.clamp(1, total_lines) - 1;
+        let (top, bottom) = line_y(idx);
+        let target = egui::Rect::from_min_max(
+            egui::pos2(origin.x, top - 4.0),
+            egui::pos2(origin.x + 12.0, bottom + 4.0),
+        );
+        // Scrolls the collapsed inner scroll area or the page scroll area
+        // (expanded mode) to the requested line.
+        ui.scroll_to_rect(target, Some(egui::Align::Center));
+        out.response.request_focus();
+    }
+
+    EditorBody {
+        out,
+        total_lines,
+        visible_from,
+        visible_to,
+    }
+}
+
+/// Monospace multiline editor for a user list with a line-number gutter and
+/// its own scroll area (collapsed) or full text height (expanded).
+///
+/// The content is narrowed by `SCROLL_CONTENT_GUTTER` on the right so the
+/// floating scrollbar lives in its own column and never covers text. The mouse
+/// wheel over the editor scrolls the list; the page scroll is not intercepted.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_list_editor(
     ui: &mut egui::Ui,
     p: &Palette,
@@ -1320,88 +1604,92 @@ pub(super) fn draw_list_editor(
     hint: &str,
     expanded: bool,
     drag_scroll: bool,
-) -> egui::Response {
+    view_h: f32,
+    error_lines: &[usize],
+    warn_lines: &[usize],
+    jump_line: &mut Option<usize>,
+) -> ListEditorOutput {
+    let jump = jump_line.take();
+    let text_id = ui.make_persistent_id(("list_editor_text", id_key));
+    if let Some(line_no) = jump {
+        // Put the caret at the start of the requested line; the TextEdit picks
+        // the stored cursor state up on this frame.
+        let char_idx = line_start_char_index(value, line_no);
+        let mut state =
+            egui::text_edit::TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+            egui::text::CCursor::new(char_idx),
+        )));
+        state.store(ui.ctx(), text_id);
+    }
+    let view_h = view_h.max(120.0);
     let frame_resp = egui::Frame::none()
         .fill(p.surface_alt)
         .stroke(Stroke::new(1.0_f32, p.border))
         .rounding(Rounding::same(6.0))
         .inner_margin(Margin::same(8.0))
         .show(ui, |ui| {
-            // `ui.available_width()` here already excludes the frame's 16 px
-            // horizontal padding, so the editor stays inside the card column.
+            let inner_w = ui.available_width();
+            let content_w = (inner_w - SCROLL_CONTENT_GUTTER).max(120.0);
+            let text_w = (content_w - LIST_GUTTER_TEXT_X).max(60.0);
             if expanded {
-                // Expanded: no inner scroll. TextEdit grows with the actual
-                // wrapped text height (minimum about the collapsed height),
+                // Expanded: no inner scroll; the TextEdit grows with the text
                 // and the page scrolls.
-                ui.add(
-                    egui::TextEdit::multiline(value)
-                        .id_salt(("list_editor_text", id_key))
-                        .frame(false)
-                        .hint_text(hint)
-                        .text_color(p.text)
-                        .desired_width(ui.available_width())
-                        .desired_rows(17)
-                        .cursor_at_end(false)
-                        .font(font_mono(TEXT_MONO)),
+                ui.set_width(content_w);
+                draw_editor_body(
+                    ui,
+                    p,
+                    id_key,
+                    value,
+                    hint,
+                    text_w,
+                    false,
+                    error_lines,
+                    warn_lines,
+                    jump,
                 )
             } else {
-                // Collapsed: fixed-height viewport with the app-wide floating
-                // scrollbar. The wheel scrolls the field only while the pointer
-                // is over the right-hand strip; elsewhere it scrolls the page.
-                let inner_w = ui.available_width();
-                let origin = ui.cursor().min;
-                let zone_rect = egui::Rect::from_min_size(
-                    egui::pos2(origin.x + inner_w - RESULTS_SCROLL_ZONE_W, origin.y),
-                    egui::vec2(RESULTS_SCROLL_ZONE_W, LIST_VIEW_H),
-                );
-                let pointer_in_zone = ui.ctx().pointer_latest_pos().map_or(false, |pos| {
-                    zone_rect.contains(pos) && ui.clip_rect().contains(pos)
-                });
-                let held_scroll = if pointer_in_zone {
-                    None
-                } else {
-                    Some(ui.ctx().input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta)))
-                };
-                let base_style = ui.style().clone();
-                let text_w = (inner_w - RESULTS_SCROLL_COL_W).max(80.0);
-                let resp = ui
-                    .scope(|ui| {
-                        style_floating_scroll(ui, p);
-                        egui::ScrollArea::vertical()
-                            .drag_to_scroll(drag_scroll)
-                            .id_salt(("list_editor_scroll", id_key))
-                            .max_height(LIST_VIEW_H)
-                            .min_scrolled_height(LIST_VIEW_H)
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                ui.set_style(base_style.clone());
-                                ui.set_width(text_w);
-                                ui.add(
-                                    egui::TextEdit::multiline(value)
-                                        .id_salt(("list_editor_text", id_key))
-                                        .frame(false)
-                                        .hint_text(hint)
-                                        .text_color(p.text)
-                                        .desired_width(text_w)
-                                        .desired_rows(17)
-                                        .cursor_at_end(false)
-                                        .font(font_mono(TEXT_MONO)),
-                                )
-                            })
-                            .inner
-                    })
-                    .inner;
-                if let Some(delta) = held_scroll {
-                    ui.ctx().input_mut(|i| i.smooth_scroll_delta = delta);
-                }
-                resp
+                // Collapsed: fixed-height viewport; the wheel over the editor
+                // scrolls the list. The page scroll is not intercepted.
+                let scroll = egui::ScrollArea::vertical()
+                    .drag_to_scroll(drag_scroll)
+                    .id_salt(("list_editor_scroll", id_key))
+                    .max_height(view_h)
+                    .min_scrolled_height(view_h)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(content_w);
+                        draw_editor_body(
+                            ui,
+                            p,
+                            id_key,
+                            value,
+                            hint,
+                            text_w,
+                            true,
+                            error_lines,
+                            warn_lines,
+                            jump,
+                        )
+                    });
+                scroll.inner
             }
         });
-    let resp = frame_resp.inner;
-    if resp.has_focus() {
+    let EditorBody {
+        out,
+        total_lines,
+        visible_from,
+        visible_to,
+    } = frame_resp.inner;
+    if out.response.has_focus() {
         paint_focus_ring(ui, p, frame_resp.response.rect, 6.0);
     }
-    resp
+    ListEditorOutput {
+        response: out.response,
+        total_lines,
+        visible_from,
+        visible_to,
+    }
 }
 
 fn help_is_edge_punct(c: char) -> bool {
@@ -1719,6 +2007,23 @@ pub(super) fn list_issue_text(ru: bool, kind: lists::ListKind, issue: &lists::Is
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_start_char_index;
+
+    #[test]
+    fn line_start_char_index_matches_validator_lines() {
+        // Comments and empty lines count too, exactly like lists::validate.
+        let text = "a\nbb\n\nccc";
+        assert_eq!(line_start_char_index(text, 1), 0);
+        assert_eq!(line_start_char_index(text, 2), 2);
+        assert_eq!(line_start_char_index(text, 3), 5);
+        assert_eq!(line_start_char_index(text, 4), 6);
+        assert_eq!(line_start_char_index(text, 99), 9);
+        assert_eq!(line_start_char_index("", 3), 0);
     }
 }
 

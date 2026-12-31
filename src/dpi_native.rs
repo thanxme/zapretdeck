@@ -2011,34 +2011,74 @@ fn run_net_info(
 }
 
 fn detect_system_dns() -> Vec<String> {
-    let script = "Get-DnsClientServerAddress -AddressFamily IPv4 | Select-Object -ExpandProperty ServerAddresses -Unique";
-    let (code, out) = core::capture(
-        "powershell.exe",
-        &["-NoProfile", "-NonInteractive", "-Command", script],
-        std::path::Path::new("."),
-    );
-    if code != 0 {
+    // iphlpapi FIXED_INFO layout (GetNetworkParams) instead of spawning
+    // PowerShell `Get-DnsClientServerAddress`.
+    #[repr(C)]
+    struct IpAddrString {
+        next: *mut IpAddrString,
+        ip: [u8; 16],
+        mask: [u8; 16],
+        context: u32,
+    }
+    #[repr(C)]
+    struct FixedInfo {
+        host_name: [u8; 132],
+        domain_name: [u8; 132],
+        current_dns: *mut IpAddrString,
+        dns_list: IpAddrString,
+        node_type: u32,
+        scope_id: [u8; 260],
+        enable_routing: u32,
+        enable_proxy: u32,
+        enable_dns: u32,
+    }
+    #[link(name = "iphlpapi")]
+    extern "system" {
+        fn GetNetworkParams(info: *mut u8, size: *mut u32) -> u32;
+    }
+    const ERROR_BUFFER_OVERFLOW: u32 = 111;
+    let mut size: u32 = 0;
+    let mut rc = unsafe { GetNetworkParams(std::ptr::null_mut(), &mut size) };
+    if rc != ERROR_BUFFER_OVERFLOW || size == 0 {
         return Vec::new();
     }
-    let mut out_v: Vec<String> = Vec::new();
-    for line in out.lines() {
-        let s = line.trim();
-        if s.parse::<Ipv4Addr>().is_ok() && !out_v.contains(&s.to_string()) {
-            out_v.push(s.to_string());
+    let mut buf: Vec<u8> = Vec::new();
+    for _ in 0..4 {
+        buf.resize(size as usize, 0);
+        rc = unsafe { GetNetworkParams(buf.as_mut_ptr(), &mut size) };
+        if rc == 0 {
+            break;
         }
+        if rc != ERROR_BUFFER_OVERFLOW {
+            return Vec::new();
+        }
+    }
+    if rc != 0 || buf.len() < std::mem::size_of::<FixedInfo>() {
+        return Vec::new();
+    }
+    let info = unsafe { std::ptr::read_unaligned(buf.as_ptr() as *const FixedInfo) };
+    let mut out_v: Vec<String> = Vec::new();
+    let mut push = |addr: &IpAddrString| {
+        let ip = Ipv4Addr::new(addr.ip[0], addr.ip[1], addr.ip[2], addr.ip[3]);
+        let s = ip.to_string();
+        if !out_v.contains(&s) {
+            out_v.push(s);
+        }
+    };
+    push(&info.dns_list);
+    let mut cur = info.current_dns;
+    let mut guard = 0;
+    while !cur.is_null() && guard < 64 {
+        unsafe {
+            push(&*cur);
+            cur = (*cur).next;
+        }
+        guard += 1;
     }
     out_v
 }
 
 fn detect_bypass_tools() -> Vec<String> {
-    let (code, out) = core::capture(
-        "tasklist.exe",
-        &["/FO", "CSV", "/NH"],
-        std::path::Path::new("."),
-    );
-    if code != 0 {
-        return Vec::new();
-    }
     let tools: &[(&str, &[&str])] = &[
         ("zapret", &["nfqws", "tpws", "zapret", "dvtws", "dbproxy", "winws"]),
         ("GoodbyeDPI", &["goodbyedpi", "goodbye-dpi", "windivert"]),
@@ -2066,8 +2106,8 @@ fn detect_bypass_tools() -> Vec<String> {
         ("NordVPN", &["nordvpn"]),
     ];
     let mut names: Vec<String> = Vec::new();
-    for line in out.lines() {
-        let first = line.split('"').nth(1).unwrap_or("").trim().to_lowercase();
+    for p in core::list_processes() {
+        let first = p.name.trim().to_lowercase();
         if first.is_empty() {
             continue;
         }

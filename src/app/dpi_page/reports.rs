@@ -14,7 +14,6 @@ impl App {
             || self.shared.dpi_op_busy.load(Ordering::SeqCst)
             || self.dpi_auto_ui_busy;
         let present = self.dpi_present;
-        let b_download = self.lv("Скачать и установить", "Download and install");
         let ru = self.settings.lang == "ru";
         let mut reports_autoclean = self.settings.dpi_reports_autoclean;
         let mut reports_keep_count = self.settings.dpi_reports_keep_count;
@@ -286,7 +285,21 @@ impl App {
                 }
             }
             let official_visible = self.settings.dpi_engine != "native" || self.dpi_official_open;
-            if official_visible {
+            if official_visible && !present {
+                // Compact placeholder, same as the official Telegram client
+                // card: the install button lives in the "Engine" card above.
+                draw_card(ui, &p, |ui| {
+                    draw_muted(
+                        ui,
+                        &p,
+                        self.lv(
+                            "Официальный модуль DPI-детектор не установлен. Скачайте его в карточке «Движок» выше, чтобы использовать этот вариант; нативный движок работает без него.",
+                            "The official DPI detector module is not installed. Download it in the “Engine” card above to use this option; the native engine works without it.",
+                        ),
+                    );
+                });
+            }
+            if official_visible && present {
         let module_hint = self.lv(
             "Официальный консольный модуль Runnin4ik/dpi-detector распространяется по лицензии MIT. ZapretDeck скачивает его с GitHub, проверяет SHA-256 и хранит отдельно в %APPDATA%\\ZapretDeck\\dpidetector. Права администратора и установка драйверов не требуются. Для запуска нужна Windows 10 1809 или новее.",
             "The official Runnin4ik/dpi-detector console module is distributed under the MIT license. ZapretDeck downloads it from GitHub, verifies SHA-256 and stores it separately in %APPDATA%\\ZapretDeck\\dpidetector. No administrator rights or drivers are needed. Windows 10 1809 or newer is required to run it.",
@@ -445,42 +458,7 @@ impl App {
             ui.add_space(10.0);
             let w = ((ui.available_width() - 8.0) / 2.0).max(110.0);
             let disabled = busy || running;
-            if !present {
-                let w_full = (ui.available_width() - 2.0).max(120.0);
-                if self.settings.dpi_engine == "native" {
-                    if draw_btn_w(
-                        ui,
-                        &p,
-                        &b_download,
-                        BtnKind::Primary,
-                        w_full,
-                        !disabled,
-                    ) {
-                        *action = Some(Action::DpiInstallLatest);
-                    }
-                    ui.add_space(8.0);
-                } else {
-                    draw_muted(
-                        ui,
-                        &p,
-                        self.lv(
-                            "Кнопка «Скачать и установить» находится в карточке «Движок» выше.",
-                            "The “Download and install” button is in the “Engine” card above.",
-                        ),
-                    );
-                    ui.add_space(8.0);
-                }
-                if draw_btn_w(
-                    ui,
-                    &p,
-                    &self.lv("Открыть GitHub", "Open GitHub"),
-                    BtnKind::Normal,
-                    w_full,
-                    true,
-                ) {
-                    *action = Some(Action::DpiOpenRepo);
-                }
-            } else {
+            {
                 let remote_newer = self
                     .dpi_remote
                     .as_ref()
@@ -552,7 +530,7 @@ impl App {
                     }
                 });
             }
-            if present && !self.dpi_backups.is_empty() {
+            if !self.dpi_backups.is_empty() {
                 ui.add_space(10.0);
                 draw_separator(ui, &p, 0.0, 10.0);
                 ui.label(
@@ -614,29 +592,27 @@ impl App {
                     }
                 }
             }
-            if present {
-                ui.add_space(12.0);
-                draw_separator(ui, &p, 0.0, 10.0);
-                if draw_btn_w(
-                    ui,
-                    &p,
-                    &self.lv("Удалить официальный модуль", "Remove official module"),
-                    BtnKind::Danger,
-                    (ui.available_width() - 2.0).max(120.0),
-                    !disabled,
-                ) {
-                    *action = Some(Action::DpiRemove);
-                }
-                ui.add_space(6.0);
-                draw_muted(
-                    ui,
-                    &p,
-                    self.lv(
-                        "Удаляются только файлы модуля в %APPDATA%\\ZapretDeck\\dpidetector. Файлы zapret и настройки Telegram-прокси не затрагиваются.",
-                        "Only module files in %APPDATA%\\ZapretDeck\\dpidetector are removed. zapret files and Telegram proxy settings are not touched.",
-                    ),
-                );
+            ui.add_space(12.0);
+            draw_separator(ui, &p, 0.0, 10.0);
+            if draw_btn_w(
+                ui,
+                &p,
+                &self.lv("Удалить официальный модуль", "Remove official module"),
+                BtnKind::Danger,
+                (ui.available_width() - 2.0).max(120.0),
+                !disabled,
+            ) {
+                *action = Some(Action::DpiRemove);
             }
+            ui.add_space(6.0);
+            draw_muted(
+                ui,
+                &p,
+                self.lv(
+                    "Удаляются только файлы модуля в %APPDATA%\\ZapretDeck\\dpidetector. Файлы zapret и настройки Telegram-прокси не затрагиваются.",
+                    "Only module files in %APPDATA%\\ZapretDeck\\dpidetector are removed. zapret files and Telegram proxy settings are not touched.",
+                ),
+            );
             ui.add_space(8.0);
             draw_muted(
                 ui,

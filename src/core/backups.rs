@@ -67,10 +67,8 @@ pub fn restore_backup(
     }
     on_line("[INFO] Stopping zapret service and processes...");
     kill_winws(env);
-    capture("net.exe", &["stop", "zapret"], &env.base);
-    capture("sc.exe", &["delete", "zapret"], &env.base);
-    capture("net.exe", &["stop", "WinDivert"], &env.base);
-    capture("sc.exe", &["delete", "WinDivert"], &env.base);
+    let _ = scm_stop_and_delete("zapret", 5000);
+    unload_driver(env);
     on_line(&format!("[INFO] Restoring from: {}", backup.display()));
     if copy_dir(backup, &env.base, true).is_err() {
         on_line("[ERROR] restore failed");

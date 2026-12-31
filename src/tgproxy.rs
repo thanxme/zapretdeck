@@ -1258,25 +1258,13 @@ fn parse_release_json(text: &str) -> Result<ReleaseInfo, String> {
 }
 
 pub fn fetch_latest() -> Result<ReleaseInfo, String> {
-    let (code, out) = core::capture(
-        "curl.exe",
-        &[
-            "-s",
-            "-L",
-            "--fail",
-            "--max-time",
-            "20",
-            "-H",
-            "User-Agent: ZapretDeck",
-            "-H",
-            "Accept: application/vnd.github+json",
-            RELEASES_LATEST_API,
-        ],
-        Path::new("."),
-    );
-    if code != 0 {
-        return Err("github_unreachable".into());
-    }
+    let out = core::http_get_text(
+        RELEASES_LATEST_API,
+        &[("Accept", "application/vnd.github+json")],
+        Some("ZapretDeck"),
+        20,
+    )
+    .map_err(|_| "github_unreachable".to_string())?;
     parse_release_json(&out)
 }
 
@@ -1577,30 +1565,7 @@ pub fn external_processes() -> Vec<(u32, String)> {
 /// Finds the process listening on a local TCP port (used to explain port
 /// conflicts when starting either engine).
 pub fn port_owner(port: u16) -> Option<(u32, String)> {
-    let (code, out) = core::capture("netstat.exe", &["-ano", "-p", "tcp"], Path::new("."));
-    if code != 0 {
-        return None;
-    }
-    let suffix = format!(":{port}");
-    for line in out.lines() {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        if cols.len() < 5 || !cols[0].eq_ignore_ascii_case("TCP") {
-            continue;
-        }
-        if !cols[1].ends_with(&suffix) {
-            continue;
-        }
-        let state = cols[3].to_uppercase();
-        let foreign_zero = cols[2].ends_with(":0");
-        if !(state.contains("LISTEN") || foreign_zero) {
-            continue;
-        }
-        if let Ok(pid) = cols[cols.len() - 1].parse::<u32>() {
-            let path = process_image(pid).unwrap_or_default();
-            return Some((pid, path));
-        }
-    }
-    None
+    core::port_owner(port)
 }
 
 fn port_busy(host: &str, port: u16) -> bool {

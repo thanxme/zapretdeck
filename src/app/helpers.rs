@@ -8,6 +8,39 @@ use crate::core;
 use eframe::egui;
 use egui::Color32;
 
+/// Russian counted noun: `ru_plural(3, "строка", "строки", "строк")` →
+/// "3 строки".
+pub(super) fn ru_plural(n: usize, one: &str, few: &str, many: &str) -> String {
+    let m10 = n % 10;
+    let m100 = n % 100;
+    let word = if m10 == 1 && m100 != 11 {
+        one
+    } else if (2..=5).contains(&m10) && !(12..=15).contains(&m100) {
+        few
+    } else {
+        many
+    };
+    format!("{n} {word}")
+}
+
+/// English counted noun: `en_plural(1, "line", "lines")` → "1 line".
+pub(super) fn en_plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Compact byte size for the backup list (`3.1 КБ` / `3.1 KB`).
+pub(super) fn human_size(bytes: u64, ru: bool) -> String {
+    if bytes >= 1024 {
+        format!(
+            "{:.1} {}",
+            bytes as f64 / 1024.0,
+            if ru { "КБ" } else { "KB" }
+        )
+    } else {
+        format!("{bytes} {}", if ru { "Б" } else { "B" })
+    }
+}
+
 pub(super) fn file_sig(path: &std::path::Path) -> u64 {
     let meta = std::fs::metadata(path).ok();
     let mtime = meta

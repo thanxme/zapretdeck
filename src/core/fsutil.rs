@@ -23,6 +23,7 @@ const OWN_TEMP_PREFIXES: &[&str] = &[
     "zapret-list-download-",
     "zapret-hosts-",
     "windivert-hide-",
+    "zapret-task-",
 ];
 
 /// Creates (if needed) and returns `%TEMP%\ZapretDeck`, the only place where
@@ -46,21 +47,50 @@ pub(crate) fn unique_temp(prefix: &str) -> PathBuf {
     temp_root().join(format!("{prefix}-{id}"))
 }
 
-/// Removes stale temporary files/directories owned by ZapretDeck from
-/// `%TEMP%\ZapretDeck`. Returns the number of removed entries.
+/// Only entries older than this are removed by the startup/exit cleanup, so
+/// files of a parallel helper process or of the current run are never touched.
+const STALE_TEMP_AGE: Duration = Duration::from_secs(24 * 3600);
+
+/// Removes stale (older than 24 hours) temporary files/directories owned by
+/// ZapretDeck from `%TEMP%\ZapretDeck`. Returns the number of removed entries.
 pub(crate) fn clear_own_temp_files() -> usize {
+    clear_own_temp_older_than(&temp_root(), STALE_TEMP_AGE)
+}
+
+/// Removes all temporary entries owned by ZapretDeck regardless of age. Used
+/// only by the explicit "reset / delete app data" cleanup.
+pub(crate) fn clear_all_own_temp_files() -> usize {
     clear_own_temp_in(&temp_root())
 }
 
+/// Immediate cleanup used by tests and when the user explicitly resets data.
+#[cfg_attr(not(test), allow(dead_code))]
 fn clear_own_temp_in(dir: &Path) -> usize {
+    clear_own_temp_older_than(dir, Duration::ZERO)
+}
+
+fn clear_own_temp_older_than(dir: &Path, min_age: Duration) -> usize {
     let mut n = 0;
     let Ok(rd) = fs::read_dir(dir) else {
         return 0;
     };
+    let now = std::time::SystemTime::now();
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_lowercase();
         if !OWN_TEMP_PREFIXES.iter().any(|p| name.starts_with(p)) {
             continue;
+        }
+        if !min_age.is_zero() {
+            let fresh = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| now.duration_since(t).ok())
+                .map(|age| age < min_age)
+                .unwrap_or(true);
+            if fresh {
+                continue;
+            }
         }
         let p = e.path();
         let ok = if p.is_dir() {
@@ -211,6 +241,20 @@ mod tests {
         assert!(root.join("notifications-rust.txt").is_file());
         // A missing folder is not an error.
         assert_eq!(clear_own_temp_in(&root.join("missing")), 0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn cleanup_skips_fresh_owned_entries() {
+        let root = test_dir("cleanup-fresh");
+        fs::write(root.join("zapret-update-1-2"), b"x").unwrap();
+        fs::write(root.join("zapret-task-1-2.xml"), b"x").unwrap();
+        // Fresh entries survive the 24-hour cleanup but are removed when the
+        // age threshold is zero (explicit reset / test helper).
+        assert_eq!(clear_own_temp_older_than(&root, Duration::from_secs(3600)), 0);
+        assert!(root.join("zapret-update-1-2").is_file());
+        assert_eq!(clear_own_temp_in(&root), 2);
+        assert!(!root.join("zapret-update-1-2").exists());
         let _ = fs::remove_dir_all(root);
     }
 

@@ -151,7 +151,7 @@ impl App {
         };
         let icon = self.icon_tex.clone();
         let lang_label = if lang == "ru" { "EN" } else { "RU" };
-        let theme_label = if theme == "Dark" { "☀" } else { "🌙" };
+        let theme_label = if is_dark_theme(&theme) { "☀" } else { "🌙" };
         let lang_tip = self
             .l("Сменить язык (RU/EN)", "Switch language (RU/EN)")
             .to_string();
@@ -407,11 +407,9 @@ impl App {
             tray::set_lang(self.settings.lang == "ru");
         }
         if toggle_theme {
-            self.settings.theme = if self.settings.theme == "Dark" {
-                "Light".into()
-            } else {
-                "Dark".into()
-            };
+            // Light/dark toggle inside the current family: standard
+            // Light <-> Dark, themed Moon <-> Ink.
+            self.settings.theme = next_theme_in_family(&self.settings.theme).to_string();
             self.save_settings();
             apply_theme(&ctx, &self.settings.theme);
         }
@@ -594,6 +592,10 @@ impl App {
                 (
                     "app_settings_update",
                     self.lv("Обновление ZapretDeck", "ZapretDeck update"),
+                ),
+                (
+                    "app_settings_wizard",
+                    self.lv("Мастер настройки", "Setup wizard"),
                 ),
                 (
                     "app_settings_reset",
@@ -1170,7 +1172,7 @@ impl App {
         let rect = ui.max_rect();
         let painter = ui.painter().clone();
 
-        painter.rect_filled(rect, Rounding::ZERO, p.bg);
+        painter.rect_filled(rect, Rounding::ZERO, p.sidebar);
 
         let progress_age = self
             .busy_started

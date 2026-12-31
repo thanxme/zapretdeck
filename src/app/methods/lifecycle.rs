@@ -56,17 +56,11 @@ impl App {
             self.dpi_cancel.store(true, Ordering::SeqCst);
             let pid = self.dpi_child_pid.load(Ordering::SeqCst);
             if pid != 0 {
-                let mut kill = std::process::Command::new("taskkill.exe");
-                kill.args(["/PID", &pid.to_string(), "/T", "/F"])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null());
-                let _ = kill.creation_flags(0x0800_0000);
-                let _ = kill.status();
+                core::kill_tree(pid);
             }
         }
         self.no_save_on_exit = true;
-        core::set_start_with_windows(false);
+        core::set_start_with_windows(false, false);
         clear_temp_files();
         update::clear_all_stages(&self.env);
         self.log.clear();
@@ -111,8 +105,11 @@ impl App {
         tray::shutdown();
         if delete_extras {
             // Remove leftover empty folders after this process exits. When
-            // backups are kept, the folder must stay for them.
-            update::schedule_dir_removal(&update::appdata_dir());
+            // backups are kept, the folder must stay for them. The installed
+            // exe (outside AppData) runs the `--cleanup-dir` helper mode.
+            if let Ok(exe) = std::env::current_exe() {
+                update::schedule_dir_removal(&update::appdata_dir(), &exe);
+            }
         }
     }
 }

@@ -4,7 +4,7 @@
 // when the window is hidden on Windows).
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 type HWND = *mut c_void;
@@ -15,6 +15,7 @@ type WNDPROC = extern "system" fn(HWND, u32, usize, isize) -> isize;
 
 const WM_DESTROY: u32 = 0x0002;
 const WM_CLOSE: u32 = 0x0010;
+const WM_TIMER: u32 = 0x0113;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_LBUTTONDBLCLK: u32 = 0x0203;
 const WM_RBUTTONUP: u32 = 0x0205;
@@ -49,8 +50,19 @@ const SW_RESTORE: i32 = 9;
 
 const IDI_APPLICATION: usize = 32512;
 
+/// Retry cadence for `Shell_NotifyIconW(NIM_ADD)`: at Windows logon the logon
+/// task may start before the taskbar exists, so the first add can fail.
+const TRAY_RETRY_TIMER: usize = 1;
+const TRAY_RETRY_MS: u32 = 700;
+const TRAY_LOG_MAX_BYTES: u64 = 64 * 1024;
+
 static TRAY_RU: AtomicBool = AtomicBool::new(false);
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+/// True only while the icon is registered with the shell (NIM_ADD succeeded).
+static TRAY_READY: AtomicBool = AtomicBool::new(false);
+/// Registered "TaskbarCreated" message; Explorer broadcasts it after a restart.
+static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
+static TRAY_ADD_FAILURES: AtomicU32 = AtomicU32::new(0);
 static TRAY_TIP: Mutex<String> = Mutex::new(String::new());
 static PENDING_UPDATE: AtomicBool = AtomicBool::new(false);
 static FORCE_APPLY: AtomicBool = AtomicBool::new(false);
@@ -169,6 +181,9 @@ extern "system" {
     fn IsIconic(hwnd: HWND) -> i32;
     fn ShowWindow(hwnd: HWND, cmd: i32) -> i32;
     fn PostMessageW(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> i32;
+    fn RegisterWindowMessageW(name: *const u16) -> u32;
+    fn SetTimer(hwnd: HWND, id: usize, elapse: u32, func: *mut c_void) -> usize;
+    fn KillTimer(hwnd: HWND, id: usize) -> i32;
     fn ChangeWindowMessageFilterEx(
         hwnd: HWND,
         message: u32,
@@ -228,22 +243,31 @@ pub fn show_main_window() {
 }
 
 /// Asks the tray thread (inside the running instance) to restore the window.
-/// Works from a second process, including an elevated helper.
-pub fn request_show() {
+/// Works from a second process, including an elevated helper. Returns false
+/// when no tray window was found or the message could not be posted (for
+/// example blocked by UIPI), so the caller can fall back to showing the main
+/// window directly.
+pub fn request_show() -> bool {
     let h = TRAY_HWND.load(Ordering::SeqCst);
     if h != 0 {
-        unsafe {
-            PostMessageW(h as HWND, WM_TRAY_SHOW, 0, 0);
-        }
-        return;
+        return unsafe { PostMessageW(h as HWND, WM_TRAY_SHOW, 0, 0) != 0 };
     }
     let class = wide("ZapretDeckRustTray");
     unsafe {
         let h = FindWindowW(class.as_ptr(), std::ptr::null());
         if !h.is_null() {
-            PostMessageW(h, WM_TRAY_SHOW, 0, 0);
+            return PostMessageW(h, WM_TRAY_SHOW, 0, 0) != 0;
         }
     }
+    false
+}
+
+/// True when the tray icon is registered with the shell. The background
+/// (`--background`) startup hides the main window only after this becomes
+/// true, so a failed/early icon creation can never leave the app without any
+/// UI (the tray thread keeps retrying in parallel).
+pub fn is_ready() -> bool {
+    TRAY_READY.load(Ordering::SeqCst)
 }
 
 /// Asks the app to exit gracefully. Unlike a direct process exit this lets the
@@ -281,6 +305,7 @@ pub fn take_force_apply() -> bool {
 
 /// Removes the tray icon before the process exits from a worker thread.
 pub fn shutdown() {
+    TRAY_READY.store(false, Ordering::SeqCst);
     let h = TRAY_HWND.load(Ordering::SeqCst);
     if h != 0 {
         remove_icon(h as HWND, tray_uid());
@@ -400,6 +425,85 @@ fn tray_uid() -> u32 {
     1
 }
 
+/// Appends a line to `%APPDATA%\ZapretDeck\logs\tray.log` (only tray
+/// add/restore transitions are logged, so the file stays small).
+fn log_tray(msg: &str) {
+    use std::io::Write;
+    let dir = std::env::var("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("ZapretDeck")
+        .join("logs");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = dir.join("tray.log");
+    if std::fs::metadata(&path)
+        .map(|m| m.len() > TRAY_LOG_MAX_BYTES)
+        .unwrap_or(false)
+    {
+        let _ = std::fs::remove_file(&path);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(f, "[{}] {}", crate::core::now_string(), msg);
+    }
+}
+
+/// Registers the tray icon with the current shell taskbar.
+fn add_icon(hwnd: HWND) -> bool {
+    let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+    let mut data: NotifyIconDataW = unsafe { std::mem::zeroed() };
+    data.cb_size = std::mem::size_of::<NotifyIconDataW>() as u32;
+    data.h_wnd = hwnd;
+    data.u_id = tray_uid();
+    data.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    data.u_callback_message = WM_TRAY;
+    data.h_icon = tray_icon_handle(instance);
+    let tip = TRAY_TIP
+        .lock()
+        .map(|t| t.clone())
+        .unwrap_or_default();
+    let tip = if tip.is_empty() {
+        "ZapretDeck".to_string()
+    } else {
+        tip
+    };
+    copy_wide(&mut data.sz_tip, &tip);
+    let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &mut data) != 0 };
+    if ok {
+        TRAY_READY.store(true, Ordering::SeqCst);
+    }
+    ok
+}
+
+/// One attempt to add the tray icon; on failure (taskbar not ready yet, for
+/// example right at logon) keeps the tray window alive and retries on a timer.
+fn try_add_icon(hwnd: HWND) {
+    if add_icon(hwnd) {
+        let fails = TRAY_ADD_FAILURES.swap(0, Ordering::SeqCst);
+        if fails > 0 {
+            log_tray(&format!(
+                "tray icon added after {fails} failed attempt(s)"
+            ));
+        }
+        unsafe {
+            KillTimer(hwnd, TRAY_RETRY_TIMER);
+        }
+    } else {
+        let fails = TRAY_ADD_FAILURES.fetch_add(1, Ordering::SeqCst) + 1;
+        if fails == 1 {
+            log_tray("tray icon not added yet (taskbar not ready?); retrying");
+        }
+        unsafe {
+            SetTimer(hwnd, TRAY_RETRY_TIMER, TRAY_RETRY_MS, std::ptr::null_mut());
+        }
+    }
+}
+
 fn show_menu(hwnd: HWND) {
     let ru = TRAY_RU.load(Ordering::Relaxed);
     unsafe {
@@ -454,7 +558,28 @@ fn show_menu(hwnd: HWND) {
 }
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
+    // Explorer (re)started and re-created the taskbar: the old icon is gone,
+    // so register it again. Without this the app became unreachable after an
+    // Explorer restart (hidden window, no tray icon).
+    let taskbar_created = TASKBAR_CREATED_MSG.load(Ordering::SeqCst);
+    if taskbar_created != 0 && msg == taskbar_created {
+        TRAY_READY.store(false, Ordering::SeqCst);
+        remove_icon(hwnd, tray_uid());
+        log_tray("taskbar recreated; re-adding tray icon");
+        try_add_icon(hwnd);
+        return 0;
+    }
     match msg {
+        WM_TIMER if wparam == TRAY_RETRY_TIMER => {
+            if TRAY_READY.load(Ordering::SeqCst) {
+                unsafe {
+                    KillTimer(hwnd, TRAY_RETRY_TIMER);
+                }
+            } else {
+                try_add_icon(hwnd);
+            }
+            0
+        }
         WM_TRAY => {
             let event = (lparam as usize) & 0xFFFF;
             if event == WM_LBUTTONUP as usize || event == WM_LBUTTONDBLCLK as usize {
@@ -479,6 +604,11 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) 
             0
         }
         WM_DESTROY => {
+            TRAY_READY.store(false, Ordering::SeqCst);
+            TASKBAR_CREATED_MSG.store(0, Ordering::SeqCst);
+            unsafe {
+                KillTimer(hwnd, TRAY_RETRY_TIMER);
+            }
             remove_icon(hwnd, tray_uid());
             TRAY_HWND.store(0, Ordering::SeqCst);
             unsafe { PostQuitMessage(0) };
@@ -525,6 +655,7 @@ pub fn start(lang_ru: bool) {
                 std::ptr::null_mut(),
             );
             if hwnd.is_null() {
+                log_tray("tray window not created");
                 return;
             }
             TRAY_HWND.store(hwnd as isize, Ordering::SeqCst);
@@ -536,28 +667,15 @@ pub fn start(lang_ru: bool) {
                 MSGFLT_ALLOW,
                 std::ptr::null_mut(),
             );
+            // Explorer broadcasts TaskbarCreated after a (re)start of the
+            // taskbar; the tray window must survive until then and re-add the
+            // icon, so it is never destroyed because of one failed NIM_ADD.
+            let taskbar_name = wide("TaskbarCreated");
+            let taskbar_msg = RegisterWindowMessageW(taskbar_name.as_ptr());
+            TASKBAR_CREATED_MSG.store(taskbar_msg, Ordering::SeqCst);
 
-            let mut data: NotifyIconDataW = std::mem::zeroed();
-            data.cb_size = std::mem::size_of::<NotifyIconDataW>() as u32;
-            data.h_wnd = hwnd;
-            data.u_id = tray_uid();
-            data.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-            data.u_callback_message = WM_TRAY;
-            data.h_icon = tray_icon_handle(instance);
-            let tip = TRAY_TIP
-                .lock()
-                .map(|t| t.clone())
-                .unwrap_or_default();
-            let tip = if tip.is_empty() {
-                "ZapretDeck".to_string()
-            } else {
-                tip
-            };
-            copy_wide(&mut data.sz_tip, &tip);
-            if Shell_NotifyIconW(NIM_ADD, &mut data) == 0 {
-                DestroyWindow(hwnd);
-                return;
-            }
+            TRAY_ADD_FAILURES.store(0, Ordering::SeqCst);
+            try_add_icon(hwnd);
 
             let mut msg: Msg = std::mem::zeroed();
             loop {

@@ -116,19 +116,25 @@ fn main() {
     }
 
     // Helper mode: another launch asked us (elevated) to bring the existing
-    // window back from the tray. Signal its tray thread and exit.
+    // window back from the tray. Signal its tray thread and exit; if there is
+    // no tray window to receive the message, show the main window directly.
     if restore {
-        tray::request_show();
-        core::bring_to_front();
+        if !tray::request_show() {
+            core::bring_to_front();
+        }
         return;
     }
 
     // If another copy is already running, just ask its tray thread to restore
     // the window and exit. This runs before any elevation, so a second launch
     // never triggers UAC: WM_TRAY_SHOW is explicitly allowed through UIPI by
-    // the running instance.
+    // the running instance. If the message cannot be delivered (no tray window
+    // yet, or UIPI blocked it), fall back to showing the main window directly
+    // so the app can never stay hidden with no way to open it.
     if core::probe_existing_instance() {
-        tray::request_show();
+        if !tray::request_show() {
+            core::bring_to_front();
+        }
         return;
     }
 
@@ -145,8 +151,9 @@ fn main() {
     let instance = match core::acquire_instance() {
         Some(h) => h,
         None => {
-            tray::request_show();
-            core::bring_to_front();
+            if !tray::request_show() {
+                core::bring_to_front();
+            }
             return;
         }
     };

@@ -506,8 +506,18 @@ impl App {
         if let Some(at) = self.hide_at {
             let now = Instant::now();
             if now >= at {
-                self.hide_at = None;
-                tray::hide_main_window();
+                if tray::is_ready() {
+                    self.hide_at = None;
+                    tray::hide_main_window();
+                } else {
+                    // The tray icon has not been registered yet (for example
+                    // the logon task started before the taskbar existed). Keep
+                    // the main window visible and check again shortly; the
+                    // tray thread keeps retrying the icon in parallel. This
+                    // guarantees the app always has a reachable UI.
+                    self.hide_at = Some(now + Duration::from_millis(400));
+                    ctx.request_repaint_after(Duration::from_millis(400));
+                }
             } else if tray::main_window_visible() {
                 ctx.request_repaint_after(at - now);
             }

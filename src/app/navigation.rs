@@ -472,6 +472,22 @@ impl App {
             ],
             // Strategies is a single compact panel with no page scroll, so it
             // has no submenu sections.
+            // The watchdog page is one scrollable page with three sections:
+            // settings, check targets and monitoring.
+            Tab::Watchdog => vec![
+                (
+                    "watchdog_monitoring",
+                    self.lv("Мониторинг", "Monitoring"),
+                ),
+                (
+                    "watchdog_targets",
+                    self.lv("Цели проверки", "Check targets"),
+                ),
+                (
+                    "watchdog_settings",
+                    self.lv("Настройки", "Settings"),
+                ),
+            ],
             Tab::Strategies => Vec::new(),
             Tab::Finder => {
                 if self.profile.has_tests {
@@ -532,49 +548,59 @@ impl App {
                 ),
             ],
             Tab::TgProxy => {
-                let mut sections = vec![
-                    (
-                        "tgproxy_connection",
-                        self.lv("Подключение", "Connection"),
-                    ),
-                    (
-                        "tgproxy_settings",
-                        self.lv("Настройки прокси", "Proxy settings"),
-                    ),
-                    (
-                        "tgproxy_log",
-                        self.lv("Журнал Telegram-прокси", "Telegram proxy log"),
-                    ),
-                ];
-                // The official-client section only manages the official
-                // client; hide it completely for native-only setups.
-                if self.settings.tgproxy_engine != "native" || self.tg_present {
-                    sections.push((
-                        "tgproxy_integrity",
-                        self.lv("Официальный клиент", "Official client"),
-                    ));
+                // The official client is a separate application: only the
+                // download / open / remove block is shown, without sections.
+                if self.settings.tgproxy_engine != "native" {
+                    Vec::new()
+                } else {
+                    let mut sections = vec![
+                        (
+                            "tgproxy_connection",
+                            self.lv("Подключение", "Connection"),
+                        ),
+                        (
+                            "tgproxy_settings",
+                            self.lv("Настройки прокси", "Proxy settings"),
+                        ),
+                        (
+                            "tgproxy_log",
+                            self.lv("Журнал Telegram-прокси", "Telegram proxy log"),
+                        ),
+                    ];
+                    if self.tg_present {
+                        sections.push((
+                            "tgproxy_integrity",
+                            self.lv("Официальный клиент", "Official client"),
+                        ));
+                    }
+                    sections
                 }
-                sections
             }
             Tab::Dpi => {
-                let mut sections = vec![
-                    ("dpi_run", self.lv("Проверка", "Checks")),
-                    (
-                        "dpi_settings",
-                        self.lv("Настройки DPI-детектора", "DPI detector settings"),
-                    ),
-                    (
-                        "dpi_log",
-                        self.lv("Журнал DPI-детектора", "DPI detector log"),
-                    ),
-                ];
-                if self.settings.dpi_engine != "native" || self.dpi_present {
-                    sections.push((
-                        "dpi_module",
-                        self.lv("Официальный модуль", "Official module"),
-                    ));
+                // The official module is a separate program: only the
+                // download / open / remove block is shown, without sections.
+                if self.settings.dpi_engine != "native" {
+                    Vec::new()
+                } else {
+                    let mut sections = vec![
+                        ("dpi_run", self.lv("Проверка", "Checks")),
+                        (
+                            "dpi_settings",
+                            self.lv("Настройки DPI-детектора", "DPI detector settings"),
+                        ),
+                        (
+                            "dpi_log",
+                            self.lv("Журнал DPI-детектора", "DPI detector log"),
+                        ),
+                    ];
+                    if self.dpi_present {
+                        sections.push((
+                            "dpi_module",
+                            self.lv("Официальный модуль", "Official module"),
+                        ));
+                    }
+                    sections
                 }
-                sections
             }
             Tab::AppSettings => vec![
                 (
@@ -595,7 +621,7 @@ impl App {
                 ),
                 (
                     "app_settings_wizard",
-                    self.lv("Мастер настройки", "Setup wizard"),
+                    self.lv("Настройка и обслуживание", "Setup and maintenance"),
                 ),
                 (
                     "app_settings_reset",
@@ -749,6 +775,10 @@ impl App {
                 ui.add_space(2.0);
                 let mut tabs = vec![
                     (Tab::Overview, self.lv("Главное", "Overview")),
+                    (
+                        Tab::Watchdog,
+                        self.lv("Сторож соединения", "Connection watchdog"),
+                    ),
                     (Tab::Strategies, self.lv("Стратегии", "Strategies")),
                 ];
                 if self.profile.has_tests {
@@ -897,6 +927,10 @@ impl App {
 
                 let mut tabs = vec![
                     (Tab::Overview, self.lv("Главное", "Overview")),
+                    (
+                        Tab::Watchdog,
+                        self.lv("Сторож соединения", "Connection watchdog"),
+                    ),
                     (Tab::Strategies, self.lv("Стратегии", "Strategies")),
                 ];
                 if self.profile.has_tests {

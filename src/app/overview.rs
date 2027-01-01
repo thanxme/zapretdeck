@@ -715,12 +715,17 @@ impl App {
         let l_service = self.lv("Служба «zapret»", "Service «zapret»");
         let l_driver = self.lv("Драйвер «WinDivert»", "Driver «WinDivert»");
         let l_integrity = self.lv("Целостность", "Integrity");
+        let l_watchdog = self.lv("Сторож соединения", "Connection watchdog");
+        self.sync_watchdog_history();
+        let (wd_txt, wd_dot) = self.watchdog_status_short(core::unix_now(), &p);
         let l_game = self.lv("Игровой фильтр", "Game Filter");
         let l_ipset = self.lv("Фильтр IPSet", "IPSet Filter");
         let l_youtube = self.lv("YouTube WS", "YouTube WS");
         let l_update_check = self.lv("Проверка обновлений", "Update check");
         let l_auto_update = self.lv("Автообновление", "Auto-update");
         let l_auto_select = self.lv("Автоподбор стратегий", "Strategy auto-selection");
+        let l_network = self.lv("Сеть", "Network");
+        let net_summary = self.net_overview_text();
         let b_view = self.lv("Просмотр стратегий", "View strategies");
         let b_stop_bypass = self.lv("Остановить обход", "Stop bypass");
         let b_diag = self.lv("Диагностика", "Diagnostics");
@@ -840,6 +845,7 @@ impl App {
                 (l_service.as_str(), None),
                 (l_driver.as_str(), Some(driver_hint.as_str())),
                 (l_integrity.as_str(), None),
+                (l_watchdog.as_str(), None),
             ],
         );
         let has_youtube_ws = self.profile.has_youtube_ws;
@@ -932,12 +938,36 @@ impl App {
                 ) {
                     action = Some(Action::FileCheck);
                 }
+                ui.add_space(6.0);
+                let _ = draw_kv_col(
+                    ui,
+                    &p,
+                    &l_watchdog,
+                    &wd_txt,
+                    status_label_col,
+                    true,
+                    Some(wd_dot),
+                    None,
+                    None,
+                );
             });
             status_h
         };
         let draw_settings = |ui: &mut egui::Ui, height: f32| {
             draw_card_tall(ui, &p, height, |ui| {
                 draw_card_title(ui, &p, &t_settings);
+                draw_kv_col(
+                    ui,
+                    &p,
+                    &l_network,
+                    &net_summary,
+                    settings_label_col,
+                    false,
+                    None,
+                    None,
+                    None,
+                );
+                ui.add_space(6.0);
                 draw_kv_col(
                     ui,
                     &p,

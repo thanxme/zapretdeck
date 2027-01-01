@@ -32,12 +32,9 @@ impl App {
         self.tg_present = tgproxy::is_installed();
         self.tg_installed = tgproxy::installed_info();
         self.tg_status = tgproxy::status();
-        self.tg_integrity = tgproxy::IntegrityReport::load();
-        self.tg_backups = tgproxy::list_backups();
         self.tg_config_error = false;
         self.tg_import_candidate =
             tgproxy::discover_external_config(&self.settings.lang).map(|(p, _)| p);
-        self.tg_failed_version = tgproxy::failed_update_version();
         self.tgproxy_load_config_form();
         self.tg_last_poll = Some(Instant::now());
     }
@@ -539,11 +536,8 @@ impl App {
         self.tg_present = tgproxy::is_installed();
         self.tg_installed = tgproxy::installed_info();
         self.tg_status = tgproxy::status();
-        self.tg_integrity = tgproxy::IntegrityReport::load();
-        self.tg_backups = tgproxy::list_backups();
         self.tg_import_candidate =
             tgproxy::discover_external_config(&self.settings.lang).map(|(p, _)| p);
-        self.tg_failed_version = tgproxy::failed_update_version();
         self.tg_last_poll = Some(Instant::now());
     }
 
@@ -758,17 +752,11 @@ impl App {
         });
     }
 
-    pub(in crate::app) fn tgproxy_spawn_install_latest(&mut self, auto: bool, reinstall: bool) {
+    pub(in crate::app) fn tgproxy_spawn_install_latest(&mut self) {
         if self.tgproxy_wait_if_busy() {
             return;
         }
-        let label = if auto {
-            self.lv("Обновление tg-ws-proxy…", "Updating tg-ws-proxy…")
-        } else if reinstall {
-            self.lv("Переустановка tg-ws-proxy…", "Reinstalling tg-ws-proxy…")
-        } else {
-            self.lv("Скачивание tg-ws-proxy…", "Downloading tg-ws-proxy…")
-        };
+        let label = self.lv("Скачивание tg-ws-proxy…", "Downloading tg-ws-proxy…");
         if !self.tgproxy_begin_module_op(
             &label,
             ProgressStage::TgClient(ModulePhase::CheckUpdate),
@@ -785,37 +773,7 @@ impl App {
             };
             let result =
                 tgproxy::install_latest_with_progress(&lang, &mut progress, &cancel);
-            let _ = tx.send(Msg::TgProxyInstallDone { result, auto });
-        });
-    }
-
-    pub(in crate::app) fn tgproxy_spawn_install_release(&mut self, release: tgproxy::ReleaseInfo, auto: bool) {
-        if self.tgproxy_wait_if_busy() {
-            return;
-        }
-        let _ = auto;
-        let label = self.lv("Обновление tg-ws-proxy…", "Updating tg-ws-proxy…");
-        if !self.tgproxy_begin_module_op(
-            &label,
-            ProgressStage::TgClient(ModulePhase::Download),
-        ) {
-            return;
-        }
-        let lang = self.settings.lang.clone();
-        let tx = self.tx.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.progress_cancel = Some(cancel.clone());
-        std::thread::spawn(move || {
-            let mut progress = |token: &'static str, frac: Option<f32>| {
-                send_tg_progress(&tx, token, frac);
-            };
-            let result = tgproxy::install_release_with_progress(
-                &release,
-                &lang,
-                &mut progress,
-                &cancel,
-            );
-            let _ = tx.send(Msg::TgProxyInstallDone { result, auto });
+            let _ = tx.send(Msg::TgProxyInstallDone { result });
         });
     }
 
@@ -823,54 +781,6 @@ impl App {
         // Must match the "Link" row: use saved settings, not unsaved form edits.
         let values = tgproxy::load_config_values(&self.settings.lang).0;
         tgproxy::proxy_link(&values)
-    }
-
-    pub(in crate::app) fn tgproxy_integrity_issue_text(&self, r: &tgproxy::IntegrityReport) -> String {
-        let ru = self.settings.lang == "ru";
-        let what = match r.status.as_str() {
-            "modified" => {
-                if ru {
-                    "файл изменён (SHA-256 не совпадает)"
-                } else {
-                    "file modified (SHA-256 mismatch)"
-                }
-            }
-            "missing_exe" | "missing" => {
-                if ru {
-                    "исполняемый файл отсутствует"
-                } else {
-                    "executable file is missing"
-                }
-            }
-            "missing_meta" => {
-                if ru {
-                    "файл метаданных отсутствует"
-                } else {
-                    "metadata file is missing"
-                }
-            }
-            "unreadable" => {
-                if ru {
-                    "не удалось прочитать файл"
-                } else {
-                    "could not read the file"
-                }
-            }
-            _ => {
-                if ru {
-                    "есть отличия"
-                } else {
-                    "differences found"
-                }
-            }
-        };
-        if r.version.is_empty() {
-            what.to_string()
-        } else if ru {
-            format!("tg-ws-proxy {}: {what}", r.version)
-        } else {
-            format!("tg-ws-proxy {}: {what}", r.version)
-        }
     }
 
     pub(in crate::app) fn tgproxy_native_error_text(&self, e: &str) -> String {

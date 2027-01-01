@@ -18,7 +18,12 @@ pub(crate) fn validated_test_script(env: &Env) -> Result<PathBuf, &'static str> 
     if !resolved.starts_with(&utils) {
         return Err("outside_utils");
     }
-    Ok(resolved)
+    // Return the normal path, not Rust's canonicalize() verbatim path
+    // (\\\\?\\C:\\...): Windows PowerShell 5 cannot derive $PSScriptRoot from a
+    // verbatim path, which breaks the official test script (it fails at startup
+    // with a null $ipsetFlagFile). The canonical path above is used only for
+    // the containment check.
+    Ok(ps1)
 }
 
 pub fn run_test_script(

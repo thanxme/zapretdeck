@@ -123,6 +123,12 @@ impl App {
                         self.dpi_official_code = None;
                         self.dpi_result_gen = self.dpi_result_gen.wrapping_add(1);
                         self.dpi_store_history(entry);
+                        if !cancelled {
+                            let fix_verdict = dpi_report::native_verdict(
+                                self.dpi_report.as_ref().unwrap(),
+                            );
+                            self.dpi_fix_on_new_report(&fix_verdict);
+                        }
                         if cancelled {
                             self.dpi_log_push(format!(
                                 "── {} · {} ({:.1} {}) ──",
@@ -324,145 +330,29 @@ impl App {
                     self.dpi_autoclean_storage();
                 }
             }
-            Msg::DpiAutoUpdate(active) => {
-                if active {
-                    if !self.busy && !self.dpi_running && !self.dpi_busy {
-                        self.busy = true;
-                        self.busy_kind = BusyKind::Op;
-                        self.busy_label = self.lv(
-                            "Автообновление официального модуля DPI-детектора…",
-                            "Auto-updating the official DPI detector module…",
-                        );
-                        self.progress = None;
-                        self.progress_view = 0.0;
-                        self.progress_stage = None;
-                        self.dpi_auto_ui_busy = true;
-                    }
-                } else if self.dpi_auto_ui_busy {
-                    self.dpi_auto_ui_busy = false;
-                    if !self.dpi_running
-                        && !self.dpi_busy
-                        && self.busy_kind == BusyKind::Op
-                        && self.progress_stage.is_none()
-                    {
-                        self.busy = false;
-                        self.busy_kind = BusyKind::Idle;
-                        self.busy_label.clear();
-                        self.progress = None;
-                        self.progress_view = 0.0;
-                        self.progress_stage = None;
-                    }
-                }
-            }
-            Msg::DpiCheckDone { result, manual } => {
-                if manual {
-                    self.dpi_finish_busy();
-                }
-                match result {
-                    Ok(rel) => {
-                        self.note_github_ok();
-                        let has_update = self
-                            .dpi_installed
-                            .as_ref()
-                            .map(|i| dpi::is_newer(&i.version, &rel.version))
-                            .unwrap_or(false);
-                        self.push_dpi_log(&format!(
-                            "[INFO] DPI Detector update check: latest={}, installed={}, update={}, manual={manual}",
-                            rel.version,
-                            self.dpi_installed
-                                .as_ref()
-                                .map(|i| i.version.as_str())
-                                .unwrap_or("-"),
-                            has_update
-                        ));
-                        self.dpi_remote = Some(rel.clone());
-                        self.dpi_remote_error = None;
-                        if manual {
-                            let text = if has_update {
-                                self.lv(
-                                    &format!("Доступна новая версия DPI Detector: {}.", rel.version),
-                                    &format!("New DPI Detector version available: {}.", rel.version),
-                                )
-                            } else {
-                                self.lv(
-                                    &format!("Установлена актуальная версия DPI Detector: {}.", rel.version),
-                                    &format!("DPI Detector is up to date: {}.", rel.version),
-                                )
-                            };
-                            self.notify(NoticeKind::Info, text);
-                        } else if has_update
-                            && self.settings.dpi_update_mode != "auto"
-                            && self.dpi_notified_version.as_deref()
-                                != Some(rel.version.as_str())
-                        {
-                            self.dpi_notified_version = Some(rel.version.clone());
-                            let text = self.lv(
-                                &format!("Доступно обновление DPI Detector: {}.", rel.version),
-                                &format!("DPI Detector update available: {}.", rel.version),
-                            );
-                            self.notify(NoticeKind::Info, text);
-                        }
-                    }
-                    Err(e) => {
-                        if e == "github_unreachable" {
-                            self.note_github_unavailable();
-                        } else if manual {
-                            self.note_github_ok();
-                        }
-                        self.dpi_remote_error = Some(e.clone());
-                        self.push_dpi_log(&format!(
-                            "[ERROR] DPI Detector update check failed: {e} (manual={manual})"
-                        ));
-                        if manual {
-                            let msg = self.dpi_error_text(&e);
-                            self.notify(NoticeKind::Error, msg);
-                        }
-                    }
-                }
-            }
-            Msg::DpiInstallDone { result, auto } => {
-                if !auto {
-                    self.dpi_finish_busy();
-                }
+            Msg::DpiInstallDone { result } => {
+                self.dpi_finish_busy();
                 match result {
                     Ok((version, backup)) => {
                         self.dpi_present = true;
-                        self.dpi_remote_error = None;
-                        self.dpi_integrity = None;
-                        self.dpi_notified_version = None;
                         self.dpi_reload_all();
                         self.push_dpi_log(&format!(
-                            "[INFO] DPI Detector official module installed: version={version}, backup={}, auto={auto}",
+                            "[INFO] DPI Detector official module installed: version={version}, backup={}",
                             backup
                                 .as_ref()
                                 .map(|p| p.to_string_lossy().to_string())
                                 .unwrap_or_else(|| "-".into())
                         ));
-                        let text = if auto {
-                            self.lv(
-                                &format!(
-                                    "Официальный модуль DPI Detector обновлён автоматически: {version}."
-                                ),
-                                &format!(
-                                    "Official DPI Detector module updated automatically: {version}."
-                                ),
-                            )
-                        } else {
-                            self.lv(
-                                &format!("Официальный модуль DPI Detector установлен: {version}."),
-                                &format!("Official DPI Detector module installed: {version}."),
-                            )
-                        };
-                        if auto {
-                            self.notify_background(NoticeKind::Success, text);
-                        } else {
-                            self.notify(NoticeKind::Success, text);
-                        }
+                        let text = self.lv(
+                            &format!("Официальный модуль DPI Detector установлен: {version}."),
+                            &format!("Official DPI Detector module installed: {version}."),
+                        );
+                        self.notify(NoticeKind::Success, text);
                     }
                     Err(e) => {
                         let cancelled = e == "cancelled";
                         self.push_dpi_log(&format!(
-                            "[{}] DPI Detector install {}: {e} (auto={auto})",
+                            "[{}] DPI Detector install {}: {e}",
                             if cancelled { "INFO" } else { "ERROR" },
                             if cancelled { "cancelled" } else { "failed" }
                         ));
@@ -478,40 +368,12 @@ impl App {
                     }
                 }
             }
-            Msg::DpiRollbackDone(result) => {
-                self.dpi_finish_busy();
-                match result {
-                    Ok(version) => {
-                        self.dpi_integrity = None;
-                        self.dpi_reload_all();
-                        self.push_dpi_log(&format!(
-                            "[INFO] DPI Detector module rolled back to {version}."
-                        ));
-                        let text = self.lv(
-                            &format!("Версия официального модуля DPI Detector восстановлена: {version}."),
-                            &format!("Official DPI Detector module restored: {version}."),
-                        );
-                        self.notify(NoticeKind::Success, text);
-                    }
-                    Err(e) => {
-                        self.push_dpi_log(&format!(
-                            "[ERROR] DPI Detector rollback failed: {e}"
-                        ));
-                        let msg = self.dpi_error_text(&e);
-                        self.notify(NoticeKind::Error, msg);
-                    }
-                }
-            }
             Msg::DpiRemoveDone(result) => {
                 self.dpi_finish_busy();
                 match result {
                     Ok(()) => {
                         self.dpi_present = false;
                         self.dpi_installed = None;
-                        self.dpi_backups.clear();
-                        self.dpi_integrity = None;
-                        self.dpi_remote = None;
-                        self.dpi_remote_error = None;
                         self.dpi_present = dpi::is_installed();
                         self.push_dpi_log("[INFO] Official DPI Detector module removed.");
                         self.notify(
@@ -530,47 +392,122 @@ impl App {
                         self.notify(NoticeKind::Error, msg);
                     }
                 }
+            }            Msg::DpiResolverProbed {
+                id,
+                probe,
+                custom_sig,
+            } => {
+                if id == core::RESOLVER_CUSTOM {
+                    if let Some(sig) = custom_sig {
+                        self.dpi_fix.custom_probing = false;
+                        self.dpi_fix.custom_probe_sig = Some(sig);
+                        self.dpi_fix.probes.insert(id, probe);
+                    }
+                } else {
+                    self.dpi_fix.probes.insert(id, probe);
+                    if self.dpi_fix.presets_probes_done() {
+                        self.dpi_fix.probing_presets = false;
+                    }
+                }
             }
-            Msg::DpiIntegrityDone(result) => {
-                self.dpi_finish_busy();
+            Msg::DpiDnsApplied { outcome } => {
+                let line = self.dpi_fix.finish_dns_apply(&outcome);
+                self.push_dpi_log(&line);
+                match &outcome {
+                    core::DnsApplyOutcome::Applied { record_id } => {
+                        let rec = self
+                            .dpi_fix
+                            .record_by_id(record_id)
+                            .cloned();
+                        let detail = rec
+                            .map(|r| {
+                                format!(
+                                    "{} → {} ({})",
+                                    r.adapter_name,
+                                    r.display_servers(),
+                                    r.resolver_name
+                                )
+                            })
+                            .unwrap_or_default();
+                        let text = self.lv(
+                            &format!(
+                                "DNS изменён и проверен: {detail}. Если что-то пойдёт не так, верните DNS одной кнопкой в «Журнале действий»."
+                            ),
+                            &format!(
+                                "DNS changed and verified: {detail}. If something goes wrong, restore DNS with one button in the Action log."
+                            ),
+                        );
+                        self.notify(NoticeKind::Success, text);
+                    }
+                    core::DnsApplyOutcome::AutoReverted { .. } => {
+                        let text = self.lv(
+                            "Новый DNS не прошёл проверку связи — прежние настройки возвращены автоматически.",
+                            "The new DNS failed the connectivity check — previous settings were restored automatically.",
+                        );
+                        self.notify(NoticeKind::Warning, text);
+                    }
+                    core::DnsApplyOutcome::Failed { error } => {
+                        let msg = self.dpi_fix_error_text(error);
+                        let text = self.lv(
+                            &format!("DNS не изменён: {msg}"),
+                            &format!("DNS was not changed: {msg}"),
+                        );
+                        self.notify(NoticeKind::Error, text);
+                    }
+                }
+            }
+            Msg::DpiDnsReverted { record_id, result } => {
+                self.dpi_fix.reload_records();
+                self.dpi_fix.busy = None;
+                self.dpi_fix.ctx_dirty = true;
                 match result {
-                    Ok((ok, expected, actual)) => {
-                        self.dpi_integrity = dpi::load_integrity().or(Some(
-                            dpi::IntegrityInfo {
-                                ok,
-                                expected: expected.clone(),
-                                actual: actual.clone(),
-                                checked_at: core::now_string(),
-                            },
-                        ));
-                        if ok {
-                            self.push_dpi_log("[INFO] DPI Detector module integrity check: OK.");
-                            self.notify(
-                                NoticeKind::Success,
-                                self.lv(
-                                    "Проверка целостности официального модуля DPI Detector: без отличий.",
-                                    "Official DPI Detector module integrity check: no differences.",
-                                ),
-                            );
-                        } else {
-                            self.push_dpi_log(&format!(
-                                "[ERROR] DPI Detector module integrity mismatch: expected={expected}, actual={actual}"
-                            ));
-                            self.notify(
-                                NoticeKind::Warning,
-                                self.lv(
-                                    "Целостность официального модуля DPI Detector нарушена. Установите его заново.",
-                                    "Official DPI Detector module integrity mismatch. Reinstall it.",
-                                ),
-                            );
-                        }
+                    Ok(()) => {
+                        self.push_dpi_log(&format!("[FIX] DNS restored: {record_id}"));
+                        let text = self.lv(
+                            "Прежние настройки DNS восстановлены.",
+                            "Previous DNS settings restored.",
+                        );
+                        self.notify(NoticeKind::Success, text);
                     }
                     Err(e) => {
                         self.push_dpi_log(&format!(
-                            "[ERROR] DPI Detector integrity check failed: {e}"
+                            "[FIX] DNS restore failed ({record_id}): {e}"
                         ));
-                        let msg = self.dpi_error_text(&e);
-                        self.notify(NoticeKind::Error, msg);
+                        let msg = self.dpi_fix_error_text(&e);
+                        let text = self.lv(
+                            &format!("Не удалось восстановить DNS: {msg}"),
+                            &format!("Could not restore DNS: {msg}"),
+                        );
+                        self.notify(NoticeKind::Error, text);
+                    }
+                }
+            }
+            Msg::DpiDnsReset { result } => {
+                self.dpi_fix.reload_records();
+                self.dpi_fix.busy = None;
+                self.dpi_fix.log_reset_confirm = false;
+                self.dpi_fix.ctx_dirty = true;
+                match result {
+                    Ok(adapter) => {
+                        self.push_dpi_log(&format!("[FIX] DNS reset to DHCP: {adapter}"));
+                        let text = self.lv(
+                            &format!(
+                                "DNS адаптера «{adapter}» сброшен к автоматическим (DHCP)."
+                            ),
+                            &format!(
+                                "DNS for adapter “{adapter}” was reset to automatic (DHCP)."
+                            ),
+                        );
+                        self.notify(NoticeKind::Success, text);
+                    }
+                    Err(e) => {
+                        self.push_dpi_log(&format!("[FIX] DNS reset to DHCP failed: {e}"));
+                        let msg = self.dpi_fix_error_text(&e);
+                        let text = self.lv(
+                            &format!("Не удалось сбросить DNS: {msg}"),
+                            &format!("Could not reset DNS: {msg}"),
+                        );
+                        self.notify(NoticeKind::Error, text);
                     }
                 }
             }

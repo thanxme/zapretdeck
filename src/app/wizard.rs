@@ -55,6 +55,32 @@ impl WizardStep {
     }
 }
 
+/// State of the automatic zapret update check on the first wizard screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum WizardUpdate {
+    Idle,
+    Checking,
+    UpToDate(String),
+    Available { local: String, remote: String },
+    Failed,
+}
+
+/// Interprets the result of `core::remote_version()` for the wizard's first
+/// screen (kept free-standing so the logic is unit-testable).
+pub(super) fn wizard_update_state(
+    local: &str,
+    remote: Result<String, core::NetError>,
+) -> WizardUpdate {
+    match remote {
+        Ok(r) if core::version_newer(local, &r) => WizardUpdate::Available {
+            local: local.to_string(),
+            remote: r,
+        },
+        Ok(_) => WizardUpdate::UpToDate(local.to_string()),
+        Err(_) => WizardUpdate::Failed,
+    }
+}
+
 pub(super) struct WizardState {
     pub(super) step: WizardStep,
     pub(super) strategy: Option<String>,
@@ -64,6 +90,8 @@ pub(super) struct WizardState {
     pub(super) test_done: bool,
     pub(super) test_cancelled: bool,
     pub(super) proxy_result: Option<Result<(), String>>,
+    /// Automatic zapret update check shown on the first screen.
+    pub(super) update_check: WizardUpdate,
 }
 
 impl WizardState {
@@ -83,6 +111,7 @@ impl WizardState {
             test_done: false,
             test_cancelled: false,
             proxy_result: None,
+            update_check: WizardUpdate::Idle,
         }
     }
 }
@@ -107,6 +136,12 @@ enum WizardCmd {
     OpenBinFolder,
     GoFolder,
     CreateShortcut,
+    /// Opens the "Setup and maintenance" wizard (profile / support report).
+    OpenTransfer,
+    /// Re-checks the zapret update on the first screen.
+    CheckZapretUpdate,
+    /// Runs the regular interactive zapret update check (shown in a modal).
+    OpenUpdateCheck,
 }
 
 /// Environment check result that allows leaving the "Check" step: admin
@@ -192,6 +227,16 @@ impl App {
         }
     }
 
+    /// Checks the latest zapret version in the background for the first
+    /// wizard screen (the result arrives as `Msg::WizardUpdateCheck`).
+    fn start_wizard_update_check(&self, local: String) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let remote = core::remote_version();
+            let _ = tx.send(Msg::WizardUpdateCheck { local, remote });
+        });
+    }
+
     fn start_github_check(&self) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -231,6 +276,17 @@ impl App {
         let env_ready = wizard_env_ready(core::is_admin(), env_valid, env_hide);
         let mut cmd: Option<WizardCmd> = None;
         let mut lang_pick: Option<&'static str> = None;
+
+        // The first screen checks for a newer zapret release once zapret is
+        // present (fresh installs start the check after the download finishes).
+        if wiz.step == WizardStep::Folder
+            && env_valid
+            && !busy
+            && matches!(wiz.update_check, WizardUpdate::Idle)
+        {
+            wiz.update_check = WizardUpdate::Checking;
+            self.start_wizard_update_check(core::local_version(&self.env));
+        }
 
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Middle,
@@ -541,6 +597,13 @@ impl App {
                     );
                 }
             }
+            WizardCmd::OpenTransfer => self.open_transfer_wizard(),
+            WizardCmd::CheckZapretUpdate => {
+                if let Some(w) = self.wizard.as_mut() {
+                    w.update_check = WizardUpdate::Idle;
+                }
+            }
+            WizardCmd::OpenUpdateCheck => self.apply_action(Action::CheckUpdates),
         }
     }
 
@@ -551,7 +614,7 @@ impl App {
         ui: &mut egui::Ui,
         p: &Palette,
         ru: bool,
-        _wiz: &mut WizardState,
+        wiz: &mut WizardState,
         cmd: &mut Option<WizardCmd>,
     ) {
         ui.label(
@@ -600,6 +663,79 @@ impl App {
                 format!("{} {}", self.lv("Версия zapret:", "zapret version:"), ver)
             };
             draw_muted(ui, p, detail);
+            ui.add_space(10.0);
+            match &wiz.update_check {
+                WizardUpdate::Idle | WizardUpdate::Checking => {
+                    ui.label(
+                        RichText::new(self.lv(
+                            "Проверка обновлений zapret…",
+                            "Checking zapret updates…",
+                        ))
+                        .font(font_reg(TEXT_BODY))
+                        .color(p.text_secondary),
+                    );
+                }
+                WizardUpdate::UpToDate(v) => {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        wizard_check_badge(ui, p);
+                        ui.label(
+                            RichText::new(self.lv(
+                                &format!("Установлена последняя версия zapret ({v})."),
+                                &format!("The latest zapret version is installed ({v})."),
+                            ))
+                            .font(font_semi(TEXT_BODY))
+                            .color(p.success),
+                        );
+                    });
+                    if draw_link_label(ui, p, &self.lv("Проверить снова", "Check again")) {
+                        *cmd = Some(WizardCmd::CheckZapretUpdate);
+                    }
+                }
+                WizardUpdate::Available { local, remote } => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        wizard_warn_badge(ui, p);
+                        ui.label(
+                            RichText::new(self.lv(
+                                &format!(
+                                    "Доступно обновление zapret {remote} (установлена {local})."
+                                ),
+                                &format!(
+                                    "zapret update available: {remote} (installed {local})."
+                                ),
+                            ))
+                            .font(font_semi(TEXT_BODY))
+                            .color(p.warning),
+                        );
+                        if draw_btn(
+                            ui,
+                            p,
+                            &self.lv("Обновить…", "Update…"),
+                            BtnKind::Normal,
+                            !self.busy,
+                        ) {
+                            *cmd = Some(WizardCmd::OpenUpdateCheck);
+                        }
+                    });
+                }
+                WizardUpdate::Failed => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.label(
+                            RichText::new(self.lv(
+                                "Не удалось проверить обновление zapret: GitHub недоступен.",
+                                "Could not check for a zapret update: GitHub is unreachable.",
+                            ))
+                            .font(font_reg(TEXT_BODY))
+                            .color(p.warning),
+                        );
+                        if draw_link_label(ui, p, &self.lv("Повторить", "Retry")) {
+                            *cmd = Some(WizardCmd::CheckZapretUpdate);
+                        }
+                    });
+                }
+            }
         } else {
             ui.horizontal(|ui| {
                 wizard_warn_badge(ui, p);
@@ -653,6 +789,28 @@ impl App {
                 });
             }
         }
+        ui.add_space(12.0);
+        draw_separator(ui, p, 0.0, 8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if draw_btn(
+                ui,
+                p,
+                &self.lv("Профиль и отчёт для поддержки…", "Profile and support report…"),
+                BtnKind::Normal,
+                !self.busy,
+            ) {
+                *cmd = Some(WizardCmd::OpenTransfer);
+            }
+            ui.label(
+                RichText::new(self.lv(
+                    "перенос настроек и отчёт — локально, без отправки",
+                    "transfer settings and a report — local, nothing is sent",
+                ))
+                .font(font_reg(TEXT_MUTED))
+                .color(p.text_secondary),
+            );
+        });
         let _ = ru;
     }
 
@@ -1557,8 +1715,8 @@ impl App {
             ui,
             p,
             self.lv(
-                "Нажмите «Готово», чтобы перейти на «Главное». Мастер можно запустить заново в «Настройки приложения → Мастер настройки».",
-                "Press Done to go to Overview. You can re-run the wizard from Application settings → Setup wizard.",
+                "Нажмите «Готово», чтобы перейти на «Главное». Мастер можно запустить заново в «Настройки приложения → Настройка и обслуживание → Мастер настройки».",
+                "Press Done to go to Overview. You can re-run the wizard from Application settings → Setup and maintenance → Setup wizard.",
             ),
         );
     }
@@ -1885,7 +2043,7 @@ fn draw_env_row(
 /// Starts a detached copy of the app that waits for this process to exit and
 /// then asks UAC to relaunch ZapretDeck elevated (`--elevate-wait <pid>`).
 /// Waiting for the exit avoids clashing with the single-instance mutex.
-fn spawn_elevate_helper() -> Result<(), String> {
+pub(super) fn spawn_elevate_helper() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(&exe);
     cmd.arg("--elevate-wait")
@@ -1974,5 +2132,34 @@ mod tests {
         assert!(wiz.github.is_none());
         assert!(!wiz.test_pending);
         assert_eq!(WizardState::new().step, WizardStep::Folder);
+        assert_eq!(WizardState::new().update_check, WizardUpdate::Idle);
+    }
+
+    #[test]
+    fn wizard_update_state_maps_remote_version() {
+        assert_eq!(
+            wizard_update_state("2.0.0", Ok("2.0.0".into())),
+            WizardUpdate::UpToDate("2.0.0".into())
+        );
+        assert_eq!(
+            wizard_update_state("1.9.9", Ok("2.0.0".into())),
+            WizardUpdate::Available {
+                local: "1.9.9".into(),
+                remote: "2.0.0".into()
+            }
+        );
+        // A local build newer than the remote one is not an available update.
+        assert_eq!(
+            wizard_update_state("2.1.0", Ok("2.0.0".into())),
+            WizardUpdate::UpToDate("2.1.0".into())
+        );
+        assert_eq!(
+            wizard_update_state("2.0.0", Err(core::NetError::GithubUnavailable)),
+            WizardUpdate::Failed
+        );
+        assert_eq!(
+            wizard_update_state("2.0.0", Err(core::NetError::Failed)),
+            WizardUpdate::Failed
+        );
     }
 }

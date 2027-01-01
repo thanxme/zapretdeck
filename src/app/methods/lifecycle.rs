@@ -18,6 +18,16 @@ impl App {
         if self.cleanup_blocked() {
             return false;
         }
+        if !core::active_dns_actions().is_empty() {
+            self.notify(
+                NoticeKind::Warning,
+                self.lv(
+                    "Сначала верните DNS для активного изменения (DPI‑детектор → «Журнал действий» → «Вернуть»), затем повторите сброс или удаление данных.",
+                    "First restore DNS for the active change (DPI detector → “Action log” → “Restore”), then repeat the reset or data removal.",
+                ),
+            );
+            return false;
+        }
         if self.settings.hide_windivert
             || (self.env.valid() && core::hide_state(&self.env) != core::HideState::Normal)
         {
@@ -40,7 +50,6 @@ impl App {
         self.shared.update_check.store(false, Ordering::SeqCst);
         self.shared.auto_enabled.store(false, Ordering::SeqCst);
         self.shared.integrity_auto.store(false, Ordering::SeqCst);
-        self.shared.tgproxy_check_running.store(false, Ordering::SeqCst);
         self.tgproxy_stop_native();
         tgproxy::stop_managed_process();
         tray::set_pending_update(false);

@@ -1,5 +1,6 @@
 //! Strategies page: searchable strategy list and run/install/stop controls.
 use super::*;
+use crate::core;
 use eframe::egui;
 use egui::{RichText, Rounding, Stroke};
 
@@ -79,7 +80,18 @@ impl App {
             )
             .wrap(),
         );
-        ui.add_space(12.0);
+        ui.add_space(10.0);
+        // Per-network strategy memory: current network, pinned strategy and
+        // the auto-switch toggle (app/net_ui.rs).
+        self.net_card(ui, &p);
+        ui.add_space(10.0);
+        let pinned_for_net: Option<(String, String)> =
+            self.net_current.as_ref().and_then(|n| {
+                self.net_entries
+                    .iter()
+                    .find(|(id, _)| id == &n.id)
+                    .map(|(_, e)| (n.name.clone(), core::strategy_key(&e.strategy)))
+            });
 
         let filter = self.search.to_lowercase();
         let list: Vec<String> = self
@@ -205,14 +217,27 @@ impl App {
                         font_reg(TEXT_BODY),
                         p.text,
                     );
+                    let mut right = rect.right() - 12.0;
                     if is_running {
-                        ui.painter().text(
-                            egui::pos2(rect.right() - 12.0, rect.center().y),
-                            egui::Align2::RIGHT_CENTER,
-                            running_label.as_str(),
-                            font_semi(TEXT_MUTED),
+                        let gal = ui.fonts(|f| {
+                            f.layout_no_wrap(
+                                running_label.clone(),
+                                font_semi(TEXT_MUTED),
+                                p.success,
+                            )
+                        });
+                        let w = gal.size().x;
+                        ui.painter().galley(
+                            egui::pos2(right - w, rect.center().y - gal.size().y * 0.5),
+                            gal,
                             p.success,
                         );
+                        right -= w + 10.0;
+                    }
+                    if let Some((net_name, key)) = pinned_for_net.as_ref() {
+                        if *key == core::strategy_key(name) {
+                            paint_net_pin_badge(ui, &p, right, rect.center().y, net_name);
+                        }
                     }
                     if resp.has_focus() {
                         paint_focus_ring(ui, &p, rect, 8.0);

@@ -50,34 +50,3 @@ pub fn list_backups(env: &Env) -> Vec<PathBuf> {
     out.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Restores files from a backup folder into the zapret directory.
-/// Legacy in-place restore kept for reference and for callers that cannot
-/// restart the app; the UI now goes through `update::prepare_from_dir`, which
-/// also restores the bypass and records the result.
-#[allow(dead_code)]
-pub fn restore_backup(
-    env: &Env,
-    backup: &Path,
-    on_line: &mut dyn FnMut(&str),
-    cancel: &AtomicBool,
-) -> i32 {
-    if !backup.is_dir() {
-        on_line("[ERROR] backup folder not found");
-        return -1;
-    }
-    on_line("[INFO] Stopping zapret service and processes...");
-    kill_winws(env);
-    let _ = scm_stop_and_delete("zapret", 5000);
-    unload_driver(env);
-    on_line(&format!("[INFO] Restoring from: {}", backup.display()));
-    if copy_dir(backup, &env.base, true).is_err() {
-        on_line("[ERROR] restore failed");
-        return -1;
-    }
-    on_line("[INFO] Restore complete.");
-    if cancel.load(Ordering::Relaxed) {
-        return -1;
-    }
-    0
-}
-

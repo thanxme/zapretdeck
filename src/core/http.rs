@@ -344,6 +344,14 @@ fn pump(
     Ok(got)
 }
 
+/// Availability probe: connects, sends the request and waits for the response
+/// headers, then closes the connection without reading the body. Any HTTP
+/// status below 400 counts as success (3xx redirects included); network/DNS/
+/// TLS errors and 4xx/5xx fail with an error.
+pub fn http_probe(url: &str, timeout_secs: u32) -> Result<(), HttpError> {
+    open_request(url, &[], Some("ZapretDeck"), timeout_secs).map(|_| ())
+}
+
 /// GET request returning the response body (bounded by `max_bytes` when it is
 /// greater than zero).
 pub fn http_get_bytes(

@@ -77,48 +77,127 @@ impl App {
                 });
             });
             ui.add_space(6.0);
+            if engine_new == "official" {
+                draw_muted(
+                    ui,
+                    &p,
+                    self.lv(
+                        "Официальный модуль Runnin4ik/dpi-detector (MIT) — отдельная программа: ZapretDeck скачивает её в %APPDATA%\\ZapretDeck\\dpidetector, открывает и удаляет; запуск проверок и настройки — в самом модуле.",
+                        "The official Runnin4ik/dpi-detector module (MIT) is a separate program: ZapretDeck downloads it into %APPDATA%\\ZapretDeck\\dpidetector, opens and removes it; running checks and settings are handled by the module itself.",
+                    ),
+                );
+                draw_separator(ui, &p, 10.0, 10.0);
+                if present {
+                    ui.horizontal(|ui| {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
+                        ui.painter().circle_filled(r.center(), 4.0, p.success);
+                        ui.label(
+                            RichText::new(self.lv(
+                                "Официальный модуль установлен",
+                                "Official module installed",
+                            ))
+                            .font(font_reg(TEXT_BODY))
+                            .color(p.text),
+                        );
+                        if let Some(info) = self.dpi_installed.as_ref() {
+                            ui.add_space(4.0);
+                            egui::Frame::none()
+                                .fill(p.accent_soft)
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    egui::Color32::from_rgba_unmultiplied(
+                                        p.accent.r(),
+                                        p.accent.g(),
+                                        p.accent.b(),
+                                        90,
+                                    ),
+                                ))
+                                .rounding(Rounding::same(5.0))
+                                .inner_margin(Margin::symmetric(7.0, 1.5))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(format!("v{}", info.version))
+                                            .font(font_semi(TEXT_CAPTION))
+                                            .color(p.accent),
+                                    );
+                                });
+                        }
+                    });
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if draw_btn(
+                            ui,
+                            &p,
+                            &self.lv("Открыть официальный модуль", "Open official module"),
+                            BtnKind::Primary,
+                            true,
+                        ) {
+                            *action = Some(Action::DpiOpenModule);
+                        }
+                        ui.add_space(10.0);
+                        if draw_btn(
+                            ui,
+                            &p,
+                            &self.lv("Удалить официальный модуль", "Remove official module"),
+                            BtnKind::Danger,
+                            !busy && !running,
+                        ) {
+                            *action = Some(Action::DpiRemove);
+                        }
+                    });
+                    ui.add_space(8.0);
+                    draw_muted(
+                        ui,
+                        &p,
+                        self.lv(
+                            "Удаляются только файлы модуля в %APPDATA%\\ZapretDeck\\dpidetector. Файлы zapret и настройки ZapretDeck не затрагиваются.",
+                            "Only module files in %APPDATA%\\ZapretDeck\\dpidetector are removed. zapret files and ZapretDeck settings are not touched.",
+                        ),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new(self.lv(
+                            "Официальный модуль ещё не установлен.",
+                            "The official module is not installed yet.",
+                        ))
+                        .size(TEXT_MUTED)
+                        .color(p.warning),
+                    );
+                    ui.add_space(8.0);
+                    if draw_btn(ui, &p, &b_download, BtnKind::Primary, !busy && !running) {
+                        *action = Some(Action::DpiInstallLatest);
+                    }
+                    ui.add_space(8.0);
+                    draw_muted(
+                        ui,
+                        &p,
+                        self.lv(
+                            "Загрузка с GitHub (Runnin4ik/dpi-detector) · проверка SHA-256 · папка %APPDATA%\\ZapretDeck\\dpidetector.",
+                            "Download from GitHub (Runnin4ik/dpi-detector) · SHA-256 check · folder %APPDATA%\\ZapretDeck\\dpidetector.",
+                        ),
+                    );
+                }
+                if running || busy {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(self.lv(
+                            "Смена движка недоступна, пока выполняется проверка или операция.",
+                            "Engine switching is unavailable while a check or operation is running.",
+                        ))
+                        .size(TEXT_MUTED)
+                        .color(p.warning),
+                    );
+                }
+            } else {
             draw_muted(
                 ui,
                 &p,
-                if engine_new == "native" {
-                    self.lv(
-                        "Встроенные проверки на Rust: без загрузки и внешних файлов. Таймауты, IPv6, прокси и подробный вывод настраиваются ниже.",
-                        "Built-in Rust checks: no downloads or external files. Timeouts, IPv6, proxy and verbose output are configured below.",
-                    )
-                } else {
-                    self.lv(
-                        "Официальный модуль Runnin4ik/dpi-detector — отдельный exe, скачивается в %APPDATA%\\ZapretDeck\\dpidetector. Его подробный вывод показывается в разделе «Журнал DPI-детектора».",
-                        "The official Runnin4ik/dpi-detector module is a separate exe downloaded into %APPDATA%\\ZapretDeck\\dpidetector. Its detailed output is shown in “DPI detector log”.",
-                    )
-                },
+                self.lv(
+                    "Встроенные проверки на Rust: без загрузки и внешних файлов. Таймауты, IPv6, прокси и подробный вывод настраиваются ниже.",
+                    "Built-in Rust checks: no downloads or external files. Timeouts, IPv6, proxy and verbose output are configured below.",
+                ),
             );
-            if engine_new == "official" && !present {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(self.lv(
-                        "Официальный модуль ещё не установлен. Скачайте и установите его, чтобы запускать проверки официальным модулем.",
-                        "The official module is not installed yet. Download and install it to run checks with the official module.",
-                    ))
-                    .size(TEXT_MUTED)
-                    .color(p.warning),
-                );
-                ui.add_space(8.0);
-                if draw_btn(ui, &p, &b_download, BtnKind::Normal, !busy && !running) {
-                    *action = Some(Action::DpiInstallLatest);
-                }
-            }
-            if present {
-                ui.add_space(8.0);
-                if draw_btn(
-                    ui,
-                    &p,
-                    &self.lv("Открыть официальный модуль", "Open official module"),
-                    BtnKind::Normal,
-                    true,
-                ) {
-                    *action = Some(Action::DpiOpenModule);
-                }
-            }
             if running || busy {
                 ui.add_space(6.0);
                 ui.label(
@@ -130,10 +209,6 @@ impl App {
                     .color(p.warning),
                 );
             }
-            // Like the official Telegram client, the official DPI module's
-            // controls and settings are unavailable until it is installed.
-            let controls_available = dpi_controls_available(&engine_new, present);
-            if controls_available {
             ui.add_space(10.0);
             draw_separator(ui, &p, 0.0, 10.0);
             let checks_hint = self.lv(
@@ -262,20 +337,6 @@ impl App {
                 );
             }
             ui.add_space(10.0);
-            if self.settings.dpi_engine == "official" && !present {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(self.lv(
-                            "Официальный модуль не установлен — нажмите «Скачать и установить» в карточке «Движок» выше или выберите нативный движок.",
-                            "The official module is not installed — press “Download and install” in the “Engine” card above or choose the native engine.",
-                        ))
-                        .size(TEXT_BODY)
-                        .color(p.warning),
-                    )
-                    .wrap(),
-                );
-                ui.add_space(8.0);
-            }
             let has_tests = self
                 .settings
                 .dpi_tests
@@ -419,6 +480,7 @@ impl App {
         let selected_id = self.dpi_selected_history.clone();
         let verdict = self.dpi_current_verdict();
 
+        let mut expanded = self.dpi_results_expanded;
         ui.add_space(12.0);
         draw_card(ui, &p, |ui| {
             let clear_label = self.lv("Очистить результаты", "Clear results");
@@ -683,7 +745,6 @@ impl App {
             draw_separator(ui, &p, 0.0, 10.0);
 
             // ---- Toolbar ------------------------------------------------------
-            let mut expanded = self.dpi_results_expanded;
             let mut legend_open = self.dpi_legend_open;
             let toggle_label = if expanded {
                 self.lv("Свернуть", "Collapse")
@@ -761,8 +822,17 @@ impl App {
                 ui.add_space(6.0);
                 dpi_legend_ui(ui, &p, ru);
             }
-            ui.add_space(10.0);
-            draw_separator(ui, &p, 0.0, 10.0);
+        });
+
+        // 2.4: recommendations with safe actions (native engine only).
+        if !engine_is_official && has_current {
+            self.dpi_fixes_ui(ui, action);
+        }
+
+        // Results blocks are a separate card below the recommendations so the
+        // answer to "what to do" sits right under the verdict.
+        ui.add_space(12.0);
+        draw_card(ui, &p, |ui| {
             if has_current {
                 let drag = self.settings.drag_scroll_by_mouse;
                 dpi_results_panel(ui, &p, expanded, drag, |ui| {

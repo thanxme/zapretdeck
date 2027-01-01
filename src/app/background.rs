@@ -5,7 +5,7 @@
 //! discovery and log layout jobs. Keeps the UI thread responsive and lets
 //! scheduled work continue while the window is hidden in the tray.
 use super::*;
-use crate::{core, dpi, tgproxy, tray, update};
+use crate::{core, tray, update};
 use eframe::egui;
 use egui::Color32;
 use std::collections::HashMap;
@@ -130,6 +130,25 @@ pub(super) fn restore_prior_bypass(env: &core::Env, tx: &UiSender, prior: &Prior
                 true
             }
         }
+    }
+}
+
+/// Applies the strategy pinned for the current network using the launch
+/// method that is already active: a Windows service is reinstalled/restarted
+/// with the new strategy, a standalone bypass is relaunched with the .bat.
+fn apply_network_strategy(env: &core::Env, tx: &UiSender, as_service: bool, name: &str) -> bool {
+    let file = strategy_file_name(name);
+    let cancel = AtomicBool::new(false);
+    let mut log = |s: &str| {
+        let _ = tx.send(Msg::Log(s.to_string()));
+    };
+    let _ = tx.send(Msg::Log(format!(
+        "[NET] Switching the bypass to the strategy pinned for this network: {file}"
+    )));
+    if as_service {
+        core::install_service(env, &file, &mut log, &cancel) == 0
+    } else {
+        core::run_strategy(env, &file, &mut log, &cancel) == 0
     }
 }
 
@@ -715,7 +734,6 @@ pub(super) fn manager_update_cycle(tx: UiSender, shared: Shared) {
             || shared.lists_running.load(Ordering::SeqCst)
             || shared.tgproxy_busy.load(Ordering::SeqCst)
             || shared.dpi_op_busy.load(Ordering::SeqCst)
-            || shared.dpi_update_running.load(Ordering::SeqCst)
             || shared.unsaved_lists.load(Ordering::SeqCst)
             || shared.apply_claimed.load(Ordering::SeqCst);
         let hidden = !tray::main_window_visible();
@@ -769,92 +787,43 @@ pub(super) fn manager_update_cycle(tx: UiSender, shared: Shared) {
         std::thread::sleep(Duration::from_secs(2));
     }
 }
-pub(super) fn tgproxy_update_cycle(tx: UiSender, shared: Shared) {
-    let result = tgproxy::fetch_latest();
-    match result {
-        Ok(release) => {
-            let _ = tx.send(Msg::TgProxyChecked {
-                result: Ok(release.clone()),
-                manual: false,
-            });
-            let settings = core::Settings::load();
-            if settings.tgproxy_update_mode == "auto" && tgproxy::is_installed() {
-                if let Some(installed) = tgproxy::installed_info() {
-                    if tgproxy::is_newer(&installed.version, &release.version)
-                        && tgproxy::failed_update_version().as_deref()
-                            != Some(release.version.as_str())
-                    {
-                        if shared.tgproxy_busy.swap(true, Ordering::SeqCst) {
-                            *core::lock(&shared.next_tgproxy_check) =
-                                Instant::now() + Duration::from_secs(300);
-                        } else {
-                            let lang = settings.lang.clone();
-                            let install_res = tgproxy::install_release(&release, &lang);
-                            shared.tgproxy_busy.store(false, Ordering::SeqCst);
-                            let _ = tx.send(Msg::TgProxyInstallDone {
-                                result: install_res,
-                                auto: true,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        Err(e) => {
-            let _ = tx.send(Msg::TgProxyChecked {
-                result: Err(e),
-                manual: false,
-            });
-        }
-    }
-    shared.tgproxy_check_running.store(false, Ordering::SeqCst);
-}
 
-pub(super) fn dpi_update_cycle(tx: UiSender, shared: Shared) {
-    let result = dpi::fetch_latest();
-    match result {
-        Ok(release) => {
-            let _ = tx.send(Msg::DpiCheckDone {
-                result: Ok(release.clone()),
-                manual: false,
-            });
-            let settings = core::Settings::load();
-            if settings.dpi_update_mode == "auto" && dpi::is_installed() {
-                if let Some(installed) = dpi::installed_info() {
-                    if dpi::is_newer(&installed.version, &release.version) {
-                        if shared.dpi_op_busy.swap(true, Ordering::SeqCst) {
-                            *core::lock(&shared.next_dpi_check) =
-                                Instant::now() + Duration::from_secs(300);
-                        } else {
-                            let keep = settings.dpi_keep_backups;
-                            let _ = tx.send(Msg::DpiAutoUpdate(true));
-                            let install_res = dpi::install_release(&release, keep)
-                                .map(|(info, backup)| (info.version, backup));
-                            shared.dpi_op_busy.store(false, Ordering::SeqCst);
-                            let _ = tx.send(Msg::DpiAutoUpdate(false));
-                            let _ = tx.send(Msg::DpiInstallDone {
-                                result: install_res,
-                                auto: true,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        Err(e) => {
-            let _ = tx.send(Msg::DpiCheckDone {
-                result: Err(e),
-                manual: false,
-            });
-        }
+/// Monitoring trigger for auto-selection: the watchdog must be watching the
+/// connection normally (bypass running, not paused/restarting/disabled), the
+/// monitoring history must be on and contain enough fresh data, and the last
+/// 24 hours must be degraded (availability < 99% or 3+ failed checks). The
+/// cooldown (12 h since the last automatic full test) is checked last.
+fn auto_trigger_due(shared: &Shared, now_wall: u64) -> bool {
+    if !shared.watchdog_monitor.load(Ordering::Relaxed) {
+        return false;
     }
-    shared.dpi_update_running.store(false, Ordering::SeqCst);
+    let last = shared.auto_last_ts.load(Ordering::Relaxed);
+    if last > 0 && now_wall.saturating_sub(last) < core::AUTO_TRIGGER_COOLDOWN_SECS {
+        return false;
+    }
+    // Monitoring = the watchdog is enabled, the bypass is running and no
+    // incident/pause is in progress, i.e. the history is being updated.
+    if core::lock(&shared.watchdog_snapshot).phase != core::WatchdogPhase::Monitoring {
+        return false;
+    }
+    let hist = core::lock(&shared.watchdog_history);
+    core::auto_trigger_status(&hist, now_wall, last).due
 }
 
 pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
+    // Connection watchdog (2.2) has its own light thread so probes/repairs
+    // keep working independently of this scheduler and of the UI loop.
+    super::watchdog_worker::start(env.clone(), tx.clone(), shared.clone());
     std::thread::spawn(move || {
         let mut last_strategies = env.strategies();
         let mut last_polled_status: Option<core::Status> = None;
+        // Per-network strategy memory (2.3): poll the current network every
+        // 5 s, push state changes to the UI and switch a running bypass when
+        // the network changes to one with a pinned strategy.
+        let mut last_net_poll: Option<Instant> = None;
+        let mut last_net_id: Option<String> = None;
+        let mut last_net_sig = String::new();
+        let mut pending_net_switch: Option<String> = None;
         loop {
             std::thread::sleep(Duration::from_secs(2));
             let now = Instant::now();
@@ -866,6 +835,118 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
                 if list != last_strategies {
                     last_strategies = list.clone();
                     let _ = tx.send(Msg::Strategies(list));
+                }
+            }
+
+            // Network poll + automatic switch to the pinned strategy.
+            if last_net_poll.map_or(true, |t| t.elapsed() >= Duration::from_secs(5)) {
+                last_net_poll = Some(now);
+                let current = core::current_network();
+                let store = core::load_net_strategies();
+                let entries = store.entries_sorted();
+                let mut sig = format!("{}|{}", store.enabled, entries.len());
+                if let Some(c) = current.as_ref() {
+                    sig.push_str(&format!("|cur:{}:{}:{}:{}", c.id, c.name, c.kind, c.detail));
+                }
+                for (id, e) in &entries {
+                    sig.push_str(&format!(
+                        "|{id}:{}:{}:{}:{}",
+                        e.name, e.kind, e.strategy, e.updated_at
+                    ));
+                }
+                if sig != last_net_sig {
+                    last_net_sig = sig;
+                    let _ = tx.send(Msg::NetStatus {
+                        current: current.clone(),
+                        enabled: store.enabled,
+                        entries,
+                    });
+                }
+                let current_id = current.as_ref().map(|c| c.id.clone());
+                let changed = current_id != last_net_id;
+                if changed {
+                    last_net_id = current_id.clone();
+                    pending_net_switch = None;
+                }
+                if env.valid() && (changed || pending_net_switch.is_some()) {
+                    let st = core::read_status(&env);
+                    let active = st.service == "running" || st.winws;
+                    let running = if active { st.strategy.clone() } else { None };
+                    let busy = shared.testing.load(Ordering::Relaxed)
+                        || shared.op_busy.load(Ordering::Relaxed)
+                        || shared.update_running.load(Ordering::Relaxed)
+                        || shared.lists_running.load(Ordering::Relaxed)
+                        || shared.tgproxy_busy.load(Ordering::Relaxed)
+                        || shared.dpi_op_busy.load(Ordering::Relaxed)
+                        || shared.unsaved_lists.load(Ordering::Relaxed)
+                        || shared.apply_claimed.load(Ordering::Relaxed)
+                        || shared.modal_open.load(Ordering::Relaxed);
+                    let entry = current.as_ref().and_then(|c| store.entry(&c.id));
+                    // A pending retry is evaluated like a fresh change for the
+                    // same network (until it switches or the network changes).
+                    match core::plan_network_switch(
+                        store.enabled,
+                        true,
+                        entry,
+                        &last_strategies,
+                        running.as_deref(),
+                        busy,
+                    ) {
+                        core::SwitchPlan::Switch(strategy) => {
+                            pending_net_switch = None;
+                            if shared
+                                .op_busy
+                                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                                .is_ok()
+                            {
+                                let net_name = current
+                                    .as_ref()
+                                    .map(|c| c.name.clone())
+                                    .unwrap_or_default();
+                                // Keep the launch method: a manual standalone bypass
+                                // is relaunched, a service (running or installed)
+                                // is reinstalled/restarted with the new strategy.
+                                let as_service = !st.winws || st.service == "running";
+                                let env2 = env.clone();
+                                let tx2 = tx.clone();
+                                let shared2 = shared.clone();
+                                let strategy2 = strategy.clone();
+                                std::thread::spawn(move || {
+                                    let ok = apply_network_strategy(
+                                        &env2, &tx2, as_service, &strategy2,
+                                    );
+                                    shared2.op_busy.store(false, Ordering::SeqCst);
+                                    let _ = tx2.send(Msg::NetSwitchDone {
+                                        network: net_name,
+                                        strategy: strategy2,
+                                        ok,
+                                        as_service,
+                                    });
+                                });
+                            }
+                        }
+                        core::SwitchPlan::Defer => {
+                            if let Some(e) = entry {
+                                pending_net_switch = Some(e.strategy.clone());
+                            }
+                        }
+                        core::SwitchPlan::Missing(strategy) => {
+                            pending_net_switch = None;
+                            if changed {
+                                let net_name = current
+                                    .as_ref()
+                                    .map(|c| c.name.clone())
+                                    .unwrap_or_default();
+                                let _ = tx.send(Msg::NetSwitchMissing {
+                                    network: net_name,
+                                    strategy,
+                                });
+                            }
+                        }
+                        core::SwitchPlan::None => {
+                            pending_net_switch = None;
+                        }
+                    }
                 }
             }
 
@@ -891,11 +972,18 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
             && !shared.testing.load(Ordering::Relaxed)
             && !shared.op_busy.load(Ordering::Relaxed)
         {
-            let due = { *core::lock(&shared.next_run) <= now };
+            // Two ways to start the automatic full test: by schedule (every
+            // auto_select_hours) or by the watchdog monitoring trigger.
+            let trigger_mode = shared.auto_trigger.load(Ordering::Relaxed);
+            let due = if trigger_mode {
+                auto_trigger_due(&shared, core::unix_now())
+            } else {
+                *core::lock(&shared.next_run) <= now
+            };
             if due {
                 let secs = shared.auto_secs.load(Ordering::Relaxed).max(60);
                 *core::lock(&shared.next_run) = now + Duration::from_secs(secs);
-                let _ = spawn_test_job(
+                let spawned = spawn_test_job(
                     env.clone(),
                     tx.clone(),
                     Arc::new(AtomicBool::new(false)),
@@ -903,6 +991,13 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
                     TestMode::All,
                     true,
                 );
+                if spawned && trigger_mode {
+                    // Start the 12-hour cooldown right away; the exact start
+                    // time is also persisted to settings on Msg::TestBegin.
+                    shared
+                        .auto_last_ts
+                        .store(core::unix_now(), Ordering::SeqCst);
+                }
             }
         }
 
@@ -936,47 +1031,13 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
                 });
             }
         }
-        // tg-ws-proxy update check has its own mode/schedule (separate from
-        // zapret). In auto mode the new version is installed with backup,
-        // SHA-256 verification and automatic restart if it was running.
-        if shared.tgproxy_update_check.load(Ordering::Relaxed) && tgproxy::is_installed() {
-            let due = { *core::lock(&shared.next_tgproxy_check) <= now };
-            if due && !shared.tgproxy_check_running.swap(true, Ordering::SeqCst) {
-                let secs = shared.tgproxy_update_secs.load(Ordering::Relaxed).max(3600);
-                *core::lock(&shared.next_tgproxy_check) =
-                    now + Duration::from_secs(secs);
-                let tx2 = tx.clone();
-                let shared2 = shared.clone();
-                std::thread::spawn(move || {
-                    tgproxy_update_cycle(tx2, shared2);
-                });
-            }
-        }
-
-        // DPI Detector official module update check has its own mode/schedule.
-        // In auto mode new versions are installed with SHA-256 verification
-        // and backup while the module is installed.
-        if shared.dpi_update_check.load(Ordering::Relaxed)
-            && dpi::is_installed()
-            && !shared.dpi_op_busy.load(Ordering::SeqCst)
-        {
-            let due = { *core::lock(&shared.next_dpi_check) <= now };
-            if due && !shared.dpi_update_running.swap(true, Ordering::SeqCst) {
-                let secs = shared.dpi_update_secs.load(Ordering::Relaxed).max(3600);
-                *core::lock(&shared.next_dpi_check) = now + Duration::from_secs(secs);
-                let tx2 = tx.clone();
-                let shared2 = shared.clone();
-                std::thread::spawn(move || {
-                    dpi_update_cycle(tx2, shared2);
-                });
-            }
-        }
-
         // Background file-integrity check: after actions that change zapret
         // files (timer reset to now) and once every 24 hours while the app is
-        // running. It never interrupts the UI; success is silent.
+        // running. It never interrupts the UI; success is silent. Official
+        // modules (tg-ws-proxy / DPI detector) are checked internally during
+        // their install and are not part of the background check.
         if shared.integrity_auto.load(Ordering::Relaxed)
-            && (env.base.is_dir() || tgproxy::is_installed())
+            && env.base.is_dir()
             && !shared.op_busy.load(Ordering::SeqCst)
             && !shared.testing.load(Ordering::SeqCst)
             && !shared.update_running.load(Ordering::SeqCst)
@@ -1001,11 +1062,6 @@ pub(super) fn start_scheduler(env: core::Env, tx: UiSender, shared: Shared) {
                         let cancel = AtomicBool::new(false);
                         let res = core::check_files(&env2, &mut log, &cancel);
                         let _ = tx2.send(Msg::AutoFileCheck(res));
-                    }
-                    if tgproxy::is_installed() {
-                        if let Ok(r) = tgproxy::check_integrity() {
-                            let _ = tx2.send(Msg::TgProxyAutoIntegrity(r));
-                        }
                     }
                     running_flag.store(false, Ordering::SeqCst);
                 });

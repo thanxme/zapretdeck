@@ -2078,33 +2078,36 @@ fn detect_system_dns() -> Vec<String> {
     out_v
 }
 
+/// Processes of VPN / proxy / other bypass tools recognised by the DPI
+/// detector. Shared with the diagnostics page to list matching processes.
+pub(crate) const BYPASS_TOOLS: &[(&str, &[&str])] = &[
+    ("zapret", &["nfqws", "tpws", "zapret", "dvtws", "dbproxy", "winws"]),
+    ("GoodbyeDPI", &["goodbyedpi", "goodbye-dpi", "windivert"]),
+    ("ByeDPI", &["byedpi"]),
+    ("SpoofDPI", &["spoofdpi"]),
+    ("DPI-Blocker", &["dpi-blocker", "dpiblocker"]),
+    ("Green Tunnel", &["greentunnel", "green-tunnel"]),
+    ("PowerTunnel", &["powertunnel"]),
+    ("Hysteria2", &["hysteria"]),
+    ("TROJAN", &["trojan", "trojan-go"]),
+    ("NaiveProxy", &["naive"]),
+    ("Wstunnel", &["wstunnel"]),
+    ("UDP2RAW", &["udp2raw"]),
+    ("dnscrypt-proxy", &["dnscrypt-proxy"]),
+    ("xray", &["xray"]),
+    ("FlClashX", &["flclashx", "flclashcore"]),
+    ("AmneziaWG", &["amneziawg"]),
+    ("Clash", &["mihomo", "clash-meta", "clash-verge", "clash_verge", "verge-mihomo"]),
+    ("sing-box", &["sing-box"]),
+    ("Hiddify", &["hiddify"]),
+    ("Tailscale", &["tailscale"]),
+    ("ZeroTier", &["zerotier"]),
+    ("Mullvad", &["mullvad"]),
+    ("WARP", &["warp-svc", "cloudflarewarp"]),
+    ("NordVPN", &["nordvpn"]),
+];
+
 fn detect_bypass_tools() -> Vec<String> {
-    let tools: &[(&str, &[&str])] = &[
-        ("zapret", &["nfqws", "tpws", "zapret", "dvtws", "dbproxy", "winws"]),
-        ("GoodbyeDPI", &["goodbyedpi", "goodbye-dpi", "windivert"]),
-        ("ByeDPI", &["byedpi"]),
-        ("SpoofDPI", &["spoofdpi"]),
-        ("DPI-Blocker", &["dpi-blocker", "dpiblocker"]),
-        ("Green Tunnel", &["greentunnel", "green-tunnel"]),
-        ("PowerTunnel", &["powertunnel"]),
-        ("Hysteria2", &["hysteria"]),
-        ("TROJAN", &["trojan", "trojan-go"]),
-        ("NaiveProxy", &["naive"]),
-        ("Wstunnel", &["wstunnel"]),
-        ("UDP2RAW", &["udp2raw"]),
-        ("dnscrypt-proxy", &["dnscrypt-proxy"]),
-        ("xray", &["xray"]),
-        ("FlClashX", &["flclashx", "flclashcore"]),
-        ("AmneziaWG", &["amneziawg"]),
-        ("Clash", &["mihomo", "clash-meta", "clash-verge", "clash_verge", "verge-mihomo"]),
-        ("sing-box", &["sing-box"]),
-        ("Hiddify", &["hiddify"]),
-        ("Tailscale", &["tailscale"]),
-        ("ZeroTier", &["zerotier"]),
-        ("Mullvad", &["mullvad"]),
-        ("WARP", &["warp-svc", "cloudflarewarp"]),
-        ("NordVPN", &["nordvpn"]),
-    ];
     let mut names: Vec<String> = Vec::new();
     for p in core::list_processes() {
         let first = p.name.trim().to_lowercase();
@@ -2115,7 +2118,7 @@ fn detect_bypass_tools() -> Vec<String> {
         names.push(base);
     }
     let mut found = Vec::new();
-    for (tool, patterns) in tools {
+    for (tool, patterns) in BYPASS_TOOLS {
         if patterns.iter().any(|p| names.iter().any(|n| n == p)) {
             found.push((*tool).to_string());
         }
@@ -2885,6 +2888,78 @@ fn run_tcp16_test(
 
 // ===================== test 4: whitelist SNI =====================
 
+/// One SNI candidate: a full 10-chunk TCP 16–20 KB probe with an overall
+/// per-candidate time budget. Any error or timeout rejects the candidate;
+/// only a complete run without DPI detection counts as working.
+fn probe_sni_candidate(
+    ip: &str,
+    sni: &str,
+    cfg: &NativeConfig,
+    proxy: Option<&ProxyCfg>,
+) -> bool {
+    const BUDGET: Duration = Duration::from_millis(2000);
+    let budget = cfg
+        .connect_timeout
+        .min(BUDGET)
+        .max(Duration::from_millis(900));
+    let started = Instant::now();
+    let remaining = || {
+        budget
+            .saturating_sub(started.elapsed())
+            .max(Duration::from_millis(120))
+    };
+    if started.elapsed() >= budget {
+        return false;
+    }
+    let stream = match dial(ip, 443, remaining(), false, proxy) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    if started.elapsed() >= budget {
+        return false;
+    }
+    let _ = stream.set_read_timeout(Some(remaining()));
+    let _ = stream.set_write_timeout(Some(remaining()));
+    let sni_use = if sni.is_empty() { "example.com" } else { sni };
+    let tls = match TlsStream::connect(stream, sni_use, true, remaining()) {
+        Ok(t) => t,
+        Err(_) => return false,
+    };
+    let chunks = 10usize;
+    let chunk_size = 4000usize;
+    for i in 0..chunks {
+        if started.elapsed() >= budget {
+            return false;
+        }
+        let left = remaining();
+        tls.set_timeouts(left, left);
+        let mut req = format!(
+            "HEAD / HTTP/1.1\r\nHost: {sni_use}\r\nUser-Agent: {USER_AGENT}\r\nConnection: keep-alive\r\n"
+        );
+        if i > 0 {
+            req.push_str("X-Pad: ");
+            req.push_str(&rand_pad(chunk_size));
+            req.push_str("\r\n");
+        }
+        req.push_str("\r\n");
+        if tls.write_all_encrypted(req.as_bytes()).is_err() {
+            return false;
+        }
+        let mut resp = Vec::new();
+        if read_http_response_head_tls(&tls, &mut resp).is_err() {
+            return false;
+        }
+        if i + 1 < chunks {
+            let left = budget.saturating_sub(started.elapsed());
+            if left < Duration::from_millis(40) {
+                return false;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(20)));
+        }
+    }
+    started.elapsed() <= budget + Duration::from_millis(250)
+}
+
 fn run_sni_test(
     cfg: &NativeConfig,
     cancel: &AtomicBool,
@@ -2923,11 +2998,24 @@ fn run_sni_test(
         .map(|l| l.trim().to_string())
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect();
+    if whitelist.is_empty() {
+        return summary;
+    }
     let proxy = cfg.proxy.as_deref().and_then(parse_proxy);
     let proxy_ref = proxy.as_ref();
     let mut groups: Vec<(String, (String, String))> = asn_targets.into_iter().collect();
     groups.sort_by(|a, b| a.0.cmp(&b.0));
-    for (asn, (ip, _id)) in groups {
+    let group_count = groups.len();
+    let whitelist_len = whitelist.len();
+    let total_work = group_count.saturating_mul(whitelist_len).max(1);
+    // Use the user's concurrency setting, but keep SNI screening at least at
+    // 32 parallel probes (default 20 would make 188 candidates × blocked ASNs
+    // needlessly slow); cap it to avoid excessive load.
+    let batch_size = cfg.concurrency.clamp(1, 64).max(32);
+    // SNI values that already worked for one blocked ASN are tried first for
+    // the next ones; often this finds three working values in the first batch.
+    let mut known_good: Vec<String> = Vec::new();
+    for (gi, (asn, (ip, _id))) in groups.into_iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -2936,28 +3024,36 @@ fn run_sni_test(
             ip: ip.clone(),
         }));
         let mut found: Vec<String> = Vec::new();
-        let batch_size = 5usize;
-        for chunk in whitelist.chunks(batch_size) {
+        let mut ordered: Vec<String> = Vec::with_capacity(whitelist_len);
+        for k in &known_good {
+            if !ordered.contains(k) {
+                ordered.push(k.clone());
+            }
+        }
+        for w in &whitelist {
+            if !ordered.contains(w) {
+                ordered.push(w.clone());
+            }
+        }
+        let base = gi.saturating_mul(whitelist_len);
+        let mut checked_in_group = 0usize;
+        for chunk in ordered.chunks(batch_size) {
             if cancel.load(Ordering::Relaxed) || found.len() >= 3 {
                 break;
             }
             upd(NativeUpdate::Progress {
                 test: 4,
-                done: summary.checked.min(whitelist.len()),
-                total: whitelist.len(),
+                done: (base + checked_in_group).min(total_work),
+                total: total_work,
                 label: format!("SNI {asn}"),
             });
-            let need = 3usize.saturating_sub(found.len());
-            let candidates: Vec<String> = chunk.iter().cloned().collect();
-            // Reuse TCP16 probe but stop on the first successful full run for
-            // candidates in parallel.
+            let candidates: Vec<String> = chunk.to_vec();
             let results = parallel_map(
                 &candidates,
                 batch_size,
                 cancel,
                 |sni, _| {
-                    let (alive, detail) = probe_tcp16(&ip, 443, sni, cfg, proxy_ref);
-                    if alive == "YES" && !detail.contains("DETECTED") && !detail.contains("short") {
+                    if probe_sni_candidate(&ip, sni, cfg, proxy_ref) {
                         Some(sni.clone())
                     } else {
                         None
@@ -2965,15 +3061,27 @@ fn run_sni_test(
                 },
                 &|_d, _t| {},
             );
-            for r in results.into_iter().flatten() {
-                if let Some(s) = r {
-                    if !found.contains(&s) {
-                        found.push(s);
+            for sni in results.into_iter().flatten().flatten() {
+                if !found.contains(&sni) {
+                    found.push(sni);
+                    if found.len() >= 3 {
+                        break;
                     }
                 }
             }
+            checked_in_group += candidates.len();
             summary.checked += candidates.len();
-            let _ = need;
+            upd(NativeUpdate::Progress {
+                test: 4,
+                done: (base + checked_in_group).min(total_work),
+                total: total_work,
+                label: format!("SNI {asn}"),
+            });
+        }
+        for good in &found {
+            if !known_good.contains(good) {
+                known_good.push(good.clone());
+            }
         }
         if !found.is_empty() {
             summary.groups.push(SniGroup {
@@ -2985,7 +3093,6 @@ fn run_sni_test(
     }
     summary
 }
-
 // ===================== test 5: Telegram =====================
 
 const TELEGRAM_DCS: &[(&str, &str)] = &[

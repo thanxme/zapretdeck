@@ -30,9 +30,7 @@ fn modal_button_kind(cmd: &ModalCmd, label: &str) -> BtnKind {
             | ModalCmd::ExitDiscardLists
             | ModalCmd::DpiRemoveConfirm
             | ModalCmd::DpiClearReportsConfirm
-            | ModalCmd::DpiDeleteBackupConfirm(_)
             | ModalCmd::TgProxyRemoveConfirm
-            | ModalCmd::TgProxyDeleteBackupConfirm(_)
             | ModalCmd::TgProxyStopExternalConfirm
             | ModalCmd::HideConfirmNew
     ) {
@@ -47,6 +45,7 @@ fn modal_button_kind(cmd: &ModalCmd, label: &str) -> BtnKind {
             | ModalCmd::TgProxyShowModuleFile
             | ModalCmd::TgProxyLaunchModule
             | ModalCmd::CancelHideEnable
+            | ModalCmd::RememberNetwork(_)
     ) {
         BtnKind::Normal
     } else if matches!(

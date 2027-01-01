@@ -19,6 +19,43 @@ pub struct SystemTime {
     pub milliseconds: u16,
 }
 
+#[repr(C)]
+struct FileTime {
+    low: u32,
+    high: u32,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn FileTimeToLocalFileTime(ft: *const FileTime, local: *mut FileTime) -> i32;
+    fn FileTimeToSystemTime(ft: *const FileTime, st: *mut SystemTime) -> i32;
+}
+
+/// Local time of a Unix timestamp (seconds). Used by the watchdog history UI.
+pub(crate) fn local_time_from_unix(ts: u64) -> (u16, u16, u16, u16, u16, u16) {
+    let ft_100ns = ts.saturating_add(11_644_473_600).saturating_mul(10_000_000);
+    let filetime = FileTime {
+        low: ft_100ns as u32,
+        high: (ft_100ns >> 32) as u32,
+    };
+    let mut local = FileTime { low: 0, high: 0 };
+    let mut st = SystemTime {
+        year: 0,
+        month: 0,
+        day_of_week: 0,
+        day: 0,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        milliseconds: 0,
+    };
+    unsafe {
+        FileTimeToLocalFileTime(&filetime, &mut local);
+        FileTimeToSystemTime(&local, &mut st);
+    }
+    (st.year, st.month, st.day, st.hour, st.minute, st.second)
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateMutexW(attr: *const core::ffi::c_void, initial_owner: i32, name: *const u16) -> Handle;
@@ -727,6 +764,193 @@ pub fn remove_desktop_shortcut() -> bool {
     };
     let path = desk.join("ZapretDeck.lnk");
     path.is_file() && fs::remove_file(path).is_ok()
+}
+
+/// Human-readable Windows version from `RtlGetVersion` (the manifest-safe
+/// source): `Windows 11 (10.0.26300)`.
+pub fn windows_version_label() -> String {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform_id: u32,
+        csd: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
+    }
+    let mut info = OsVersionInfoW {
+        size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform_id: 0,
+        csd: [0; 128],
+    };
+    unsafe { RtlGetVersion(&mut info) };
+    let name = match (info.major, info.minor) {
+        (10, 0) if info.build >= 22000 => "Windows 11",
+        (10, 0) => "Windows 10",
+        (6, 3) => "Windows 8.1",
+        (6, 2) => "Windows 8",
+        (6, 1) => "Windows 7",
+        _ => "Windows",
+    };
+    format!("{name} ({}.{}.{})", info.major, info.minor, info.build)
+}
+
+/// Computer name of this machine (for the support-report sanitizer).
+pub fn computer_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            let mut buf = [0u16; 256];
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetComputerNameW(buf: *mut u16, size: *mut u32) -> i32;
+            }
+            let mut size = buf.len() as u32;
+            if unsafe { GetComputerNameW(buf.as_mut_ptr(), &mut size) } != 0 {
+                String::from_utf16_lossy(&buf[..size as usize])
+            } else {
+                String::new()
+            }
+        })
+}
+
+// ===================== Native file dialogs =====================
+
+#[repr(C)]
+struct OpenFileNameW {
+    l_struct_size: u32,
+    hwnd_owner: Handle,
+    h_instance: Handle,
+    lpstr_filter: *const u16,
+    lpstr_custom_filter: *mut u16,
+    n_max_cust_filter: u32,
+    n_filter_index: u32,
+    lpstr_file: *mut u16,
+    n_max_file: u32,
+    lpstr_file_title: *mut u16,
+    n_max_file_title: u32,
+    lpstr_initial_dir: *const u16,
+    lpstr_title: *const u16,
+    flags: u32,
+    n_file_offset: u16,
+    n_file_extension: u16,
+    lpstr_def_ext: *const u16,
+    l_cust_data: isize,
+    lpfn_hook: *mut core::ffi::c_void,
+    lp_template_name: *const u16,
+    pv_reserved: *mut core::ffi::c_void,
+    dw_reserved: u32,
+    flags_ex: u32,
+}
+
+#[link(name = "comdlg32")]
+extern "system" {
+    fn GetOpenFileNameW(ofn: *mut OpenFileNameW) -> i32;
+    fn GetSaveFileNameW(ofn: *mut OpenFileNameW) -> i32;
+}
+
+fn dialog_filter_wide(filter: &[(&str, &str)]) -> Vec<u16> {
+    let mut out = Vec::new();
+    for (label, pattern) in filter {
+        out.extend(label.encode_utf16());
+        out.push(0);
+        out.extend(pattern.encode_utf16());
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
+/// Native Windows open/save dialog (`comdlg32`, no shell or PowerShell).
+/// `filter` is a list of `(label, pattern)` pairs such as
+/// `[("ZapretDeck profile", "*.json"), ("All files", "*.*")]`.
+/// Returns `None` when the user cancels.
+pub fn file_dialog(
+    save: bool,
+    title: &str,
+    filter: &[(&str, &str)],
+    def_ext: &str,
+    default_name: &str,
+    initial_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    const OFN_OVERWRITEPROMPT: u32 = 0x0000_0002;
+    const OFN_HIDEREADONLY: u32 = 0x0000_0004;
+    const OFN_NOCHANGEDIR: u32 = 0x0000_0008;
+    const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
+    const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
+    const OFN_EXPLORER: u32 = 0x0008_0000;
+
+    let mut file_buf = vec![0u16; 32768];
+    for (i, ch) in default_name
+        .encode_utf16()
+        .take(file_buf.len().saturating_sub(1))
+        .enumerate()
+    {
+        file_buf[i] = ch;
+    }
+    let filter_w = dialog_filter_wide(filter);
+    let title_w = wide(title);
+    let dir_w = initial_dir.filter(|p| p.is_dir()).map(wide);
+    let ext_w = if def_ext.is_empty() {
+        None
+    } else {
+        Some(wide(def_ext))
+    };
+    let mut flags =
+        OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if save {
+        flags |= OFN_OVERWRITEPROMPT;
+    } else {
+        flags |= OFN_FILEMUSTEXIST;
+    }
+    let mut ofn = OpenFileNameW {
+        l_struct_size: std::mem::size_of::<OpenFileNameW>() as u32,
+        hwnd_owner: std::ptr::null_mut(),
+        h_instance: std::ptr::null_mut(),
+        lpstr_filter: filter_w.as_ptr(),
+        lpstr_custom_filter: std::ptr::null_mut(),
+        n_max_cust_filter: 0,
+        n_filter_index: 1,
+        lpstr_file: file_buf.as_mut_ptr(),
+        n_max_file: file_buf.len() as u32,
+        lpstr_file_title: std::ptr::null_mut(),
+        n_max_file_title: 0,
+        lpstr_initial_dir: dir_w.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+        lpstr_title: title_w.as_ptr(),
+        flags,
+        n_file_offset: 0,
+        n_file_extension: 0,
+        lpstr_def_ext: ext_w.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+        l_cust_data: 0,
+        lpfn_hook: std::ptr::null_mut(),
+        lp_template_name: std::ptr::null(),
+        pv_reserved: std::ptr::null_mut(),
+        dw_reserved: 0,
+        flags_ex: 0,
+    };
+    let ok = unsafe {
+        if save {
+            GetSaveFileNameW(&mut ofn)
+        } else {
+            GetOpenFileNameW(&mut ofn)
+        }
+    };
+    if ok == 0 {
+        return None;
+    }
+    let len = file_buf.iter().position(|&c| c == 0).unwrap_or(0);
+    if len == 0 {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(&file_buf[..len])))
 }
 
 /// Deletes a staging folder after the helper process that ran from it has

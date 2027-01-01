@@ -323,13 +323,14 @@ impl App {
 
         let mut auto = self.settings.auto_select;
         let mut hours = self.settings.auto_select_hours;
+        let mut auto_mode = self.settings.auto_select_mode.clone();
 
         let t_tests = self.lv("Тесты стратегий", "Strategy tests");
         let t_auto = self.lv("Автоподбор стратегий", "Strategy auto-selection");
         let t_auto_cat = self.lv("Автоподбор стратегий", "Strategy auto-selection");
         let auto_hint = self.lv(
-            "Запускает тест стратегий по расписанию и автоматически переключает на рекомендованную стратегию.",
-            "Runs the strategy test on schedule and automatically switches to the recommended strategy.",
+            "Запускает тест стратегий по расписанию или по триггеру мониторинга сторожа и автоматически переключает на рекомендованную стратегию.",
+            "Runs the strategy test on a schedule or by the watchdog monitoring trigger and automatically switches to the recommended strategy.",
         );
         let auto_tray_note = self.lv(
             "Включение автоподбора стратегий также включает «Сворачивать в трей при закрытии», чтобы подбор работал в фоне.",
@@ -342,6 +343,26 @@ impl App {
         let auto_hint_full = format!("{}\n\n{}", auto_tray_note, auto_offline_warn);
         let t_schedule = self.lv("Расписание подбора", "Auto-selection schedule");
         let l_next = self.lv("Следующий автоподбор стратегий", "Next strategy auto-selection");
+        let t_mode = self.lv("Когда запускать", "When to run");
+        let t_mode_schedule = self.lv("По расписанию", "On a schedule");
+        let t_mode_trigger = self.lv("По триггеру мониторинга", "By the monitoring trigger");
+        let trigger_hint = self
+            .lv(
+                "Подбор запускается по истории мониторинга сторожа за 24 часа: доступность ниже 99 % (не менее 30 проверок) или 3 сбоя. «Следить за соединением» и «Вести историю мониторинга» включаются автоматически; нужны запущенный обход и обычный режим наблюдения; не чаще раза в 12 часов. Выключение сторожа или истории выключает триггер.",
+                "Selection starts from the watchdog monitoring history for 24 hours: availability below 99% (at least 30 checks) or 3 failed checks. “Watch the connection” and “Keep monitoring history” are turned on automatically; the bypass must be running and the watchdog in its normal monitoring phase; at most once per 12 hours. Turning the watchdog or its history off turns the trigger off.",
+            )
+            .to_string();
+        let l_avail24 = self.lv("Доступность за 24 ч", "Availability 24h").to_string();
+        let l_condition = self.lv("Условие триггера", "Trigger condition").to_string();
+        let l_last_auto = self
+            .lv("Последний автоподбор", "Last auto-selection")
+            .to_string();
+        let l_next_possible = self
+            .lv(
+                "Ближайший возможный автоподбор",
+                "Earliest possible auto-selection",
+            )
+            .to_string();
         let t_run = self.lv("Запуск теста", "Run test");
         let run_hint = self.lv(
             "Запускает оба теста (HTTP и DPI) и показывает наиболее подходящие стратегии. Можно запустить тесты по отдельности: HTTP-тест (HTTP/ping) или DPI-тест (проверка TCP 16–20 KB).",
@@ -384,21 +405,168 @@ impl App {
         );
         let hours_short = self.lv("ч", "h");
 
+        let hms_text = |secs: u64| -> String {
+            format!(
+                "{:02}:{:02}:{:02}",
+                secs / 3600,
+                (secs % 3600) / 60,
+                secs % 60
+            )
+        };
         let next_run = if self.settings.auto_select {
             let t = *core::lock(&self.shared.next_run);
             let left = t.saturating_duration_since(Instant::now());
-            format!(
-                "{:02}:{:02}:{:02}",
-                left.as_secs() / 3600,
-                (left.as_secs() % 3600) / 60,
-                left.as_secs() % 60
-            )
+            hms_text(left.as_secs())
         } else {
             if ru {
                 "не запланировано".to_string()
             } else {
                 "not scheduled".to_string()
             }
+        };
+
+        // Monitoring trigger state for the auto-selection card. The scheduler
+        // uses the same function; here it also feeds the UI summary.
+        let now_ts = core::unix_now();
+        let last_auto_ts = self.shared.auto_last_ts.load(Ordering::Relaxed);
+        let trig = {
+            let hist = core::lock(&self.shared.watchdog_history);
+            core::auto_trigger_status(&hist, now_ts, last_auto_ts)
+        };
+        let trig_avail_text = if trig.checks == 0 {
+            if ru {
+                "нет данных".to_string()
+            } else {
+                "no data".to_string()
+            }
+        } else {
+            let pct = format!("{:.1}", trig.availability);
+            let pct = if ru { pct.replace('.', ",") } else { pct };
+            if ru {
+                format!(
+                    "{pct} % · проверок {} · сбоев {}",
+                    trig.checks, trig.failed
+                )
+            } else {
+                format!(
+                    "{pct}% · checks {} · failed {}",
+                    trig.checks, trig.failed
+                )
+            }
+        };
+        let trig_avail_color = if trig.checks == 0 {
+            p.text_secondary
+        } else if trig.unhealthy {
+            p.warning
+        } else {
+            p.success
+        };
+        let (trig_state_text, trig_state_color) = if !auto {
+            (
+                if ru {
+                    "автоподбор выключен".to_string()
+                } else {
+                    "auto-selection is off".to_string()
+                },
+                p.text_secondary,
+            )
+        } else if trig.checks == 0 {
+            (
+                if ru {
+                    "нет данных мониторинга — включите сторож и историю"
+                } else {
+                    "no monitoring data — turn on the watchdog and its history"
+                }
+                .to_string(),
+                p.text_secondary,
+            )
+        } else if !trig.enough_data {
+            (
+                if ru {
+                    format!(
+                        "мало данных: {} из {} проверок",
+                        trig.checks,
+                        core::AUTO_TRIGGER_MIN_CHECKS
+                    )
+                } else {
+                    format!(
+                        "not enough data: {} of {} checks",
+                        trig.checks,
+                        core::AUTO_TRIGGER_MIN_CHECKS
+                    )
+                },
+                p.text_secondary,
+            )
+        } else if !trig.unhealthy {
+            (
+                if ru {
+                    "в норме — подбор не нужен".to_string()
+                } else {
+                    "healthy — no selection needed".to_string()
+                },
+                p.success,
+            )
+        } else if !trig.fresh {
+            (
+                if ru {
+                    "условие выполнено, но данные сторожа устарели".to_string()
+                } else {
+                    "condition met, but watchdog data is stale".to_string()
+                },
+                p.warning,
+            )
+        } else if trig.cooldown_left > 0 {
+            (
+                if ru {
+                    format!(
+                        "условие выполнено · пауза {}",
+                        hms_text(trig.cooldown_left)
+                    )
+                } else {
+                    format!(
+                        "condition met · cooldown {}",
+                        hms_text(trig.cooldown_left)
+                    )
+                },
+                p.warning,
+            )
+        } else {
+            (
+                if ru {
+                    "условие выполнено — сработает при работающем обходе и стороже".to_string()
+                } else {
+                    "condition met — fires while the bypass and watchdog are running"
+                        .to_string()
+                },
+                p.warning,
+            )
+        };
+        let trig_last_text = if last_auto_ts == 0 {
+            if ru {
+                "ещё не было".to_string()
+            } else {
+                "none yet".to_string()
+            }
+        } else {
+            let (_, mo, d, h, m, _) = core::local_time_from_unix(last_auto_ts);
+            format!("{d:02}.{mo:02} {h:02}:{m:02}")
+        };
+        let trig_next_text = if !auto {
+            if ru {
+                "не запланирован".to_string()
+            } else {
+                "not scheduled".to_string()
+            }
+        } else if trig.cooldown_left > 0 {
+            if ru {
+                format!("через {}", hms_text(trig.cooldown_left))
+            } else {
+                format!("in {}", hms_text(trig.cooldown_left))
+            }
+        } else if ru {
+            "когда сработает условие".to_string()
+        } else {
+            "when the condition fires".to_string()
         };
 
         // A line that is not text but a full-width divider. NUL never appears
@@ -518,21 +686,69 @@ impl App {
             ui.add_space(6.0);
             draw_muted(ui, &p, &auto_hint);
             ui.add_space(14.0);
-            draw_card_title(ui, &p, &t_schedule);
-            egui::ComboBox::from_id_salt("auto_select_hours").app_style(&p)
-                .width(220.0)
-                .selected_text(format!("{hours} {hours_short}"))
+            let trigger_mode = auto_mode == "trigger";
+            draw_card_title(ui, &p, &t_mode);
+            egui::ComboBox::from_id_salt("auto_select_mode").app_style(&p)
+                .width(320.0)
+                .selected_text(if trigger_mode {
+                    t_mode_trigger.as_str()
+                } else {
+                    t_mode_schedule.as_str()
+                })
                 .show_ui(ui, |ui| {
-                    for h in [1u32, 3, 6, 12, 24] {
-                        ui.selectable_value(
-                            &mut hours,
-                            h,
-                            format!("{h} {hours_short}"),
-                        );
-                    }
+                    ui.selectable_value(
+                        &mut auto_mode,
+                        "schedule".to_string(),
+                        t_mode_schedule.as_str(),
+                    );
+                    ui.selectable_value(
+                        &mut auto_mode,
+                        "trigger".to_string(),
+                        t_mode_trigger.as_str(),
+                    );
                 });
-            ui.add_space(8.0);
-            draw_kv(ui, &p, &l_next, &next_run, None, None, None);
+            ui.add_space(6.0);
+            if trigger_mode {
+                draw_muted(ui, &p, &trigger_hint);
+                ui.add_space(8.0);
+                draw_kv(
+                    ui,
+                    &p,
+                    &l_avail24,
+                    &trig_avail_text,
+                    None,
+                    Some(trig_avail_color),
+                    None,
+                );
+                draw_kv(
+                    ui,
+                    &p,
+                    &l_condition,
+                    &trig_state_text,
+                    None,
+                    Some(trig_state_color),
+                    None,
+                );
+                draw_kv(ui, &p, &l_last_auto, &trig_last_text, None, None, None);
+                draw_kv(ui, &p, &l_next_possible, &trig_next_text, None, None, None);
+            } else {
+                ui.add_space(8.0);
+                draw_card_title(ui, &p, &t_schedule);
+                egui::ComboBox::from_id_salt("auto_select_hours").app_style(&p)
+                    .width(220.0)
+                    .selected_text(format!("{hours} {hours_short}"))
+                    .show_ui(ui, |ui| {
+                        for h in [1u32, 3, 6, 12, 24] {
+                            ui.selectable_value(
+                                &mut hours,
+                                h,
+                                format!("{h} {hours_short}"),
+                            );
+                        }
+                    });
+                ui.add_space(8.0);
+                draw_kv(ui, &p, &l_next, &next_run, None, None, None);
+            }
         });
 
         self.nav_anchor(ui, "finder_tests");
@@ -815,6 +1031,54 @@ impl App {
                     Instant::now() + Duration::from_secs(secs);
             }
             self.save_settings();
+        }
+        if auto_mode != self.settings.auto_select_mode {
+            let trigger = auto_mode == "trigger";
+            self.settings.auto_select_mode = if trigger {
+                "trigger".into()
+            } else {
+                "schedule".into()
+            };
+            self.shared.auto_trigger.store(trigger, Ordering::SeqCst);
+            // Switching back to the schedule starts a fresh countdown; the
+            // trigger mode is evaluated by the scheduler on its next tick.
+            let secs = self.settings.auto_select_hours.max(1) as u64 * 3600;
+            *core::lock(&self.shared.next_run) = Instant::now() + Duration::from_secs(secs);
+            self.save_settings();
+            self.push_zapret_log(if trigger {
+                "[AUTO] Strategy auto-selection mode: watchdog monitoring trigger."
+            } else {
+                "[AUTO] Strategy auto-selection mode: schedule."
+            });
+        }
+        // Auto-selection by the monitoring trigger needs the watchdog and its
+        // history: enabling the trigger mode in auto-selection turns both on.
+        if self.settings.auto_select && self.settings.auto_select_mode == "trigger" {
+            let mut linked = false;
+            if !self.settings.watchdog_enabled {
+                self.settings.watchdog_enabled = true;
+                self.shared.watchdog_enabled.store(true, Ordering::SeqCst);
+                let label = self
+                    .lv("Следить за соединением", "Watch connection")
+                    .to_string();
+                self.notify_toggle(&label, true);
+                linked = true;
+            }
+            if !self.settings.watchdog_monitor {
+                self.settings.watchdog_monitor = true;
+                self.shared.watchdog_monitor.store(true, Ordering::SeqCst);
+                let label = self
+                    .lv("Вести историю мониторинга", "Keep monitoring history")
+                    .to_string();
+                self.notify_toggle(&label, true);
+                linked = true;
+            }
+            if linked {
+                self.save_settings();
+                self.push_zapret_log(
+                    "[AUTO] Watchdog and monitoring history enabled for the auto-selection trigger.",
+                );
+            }
         }
         if let Some(body) = hint_popup.take() {
             self.modal = Some(Modal {

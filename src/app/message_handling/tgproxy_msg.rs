@@ -63,22 +63,13 @@ impl App {
                         self.tgproxy_refresh_state();
                     }
                 }
-            }            Msg::TgProxyActionDone { action, result } => {
+            }
+            Msg::TgProxyActionDone { action, result } => {
                 self.tgproxy_finish_busy();
                 self.tgproxy_refresh_state();
                 match result {
                     Ok(()) => {
                         let (ru_txt, en_txt) = match action {
-                            TgProxyAction::Start => {
-                                ("tg-ws-proxy запущен.", "tg-ws-proxy started.")
-                            }
-                            TgProxyAction::Stop => {
-                                ("tg-ws-proxy остановлен.", "tg-ws-proxy stopped.")
-                            }
-                            TgProxyAction::Restart => (
-                                "tg-ws-proxy перезапущен.",
-                                "tg-ws-proxy restarted.",
-                            ),
                             TgProxyAction::StopExternal => (
                                 "Другой экземпляр TgWsProxy остановлен.",
                                 "The other TgWsProxy instance was stopped.",
@@ -134,66 +125,6 @@ impl App {
                 }
                 if bad_handshake {
                     self.note_tg_bad_handshake();
-                }
-            }
-            Msg::TgProxySwitchDone {
-                target,
-                was_running,
-                result,
-            } => {
-                self.tgproxy_finish_busy();
-                self.tgproxy_refresh_state();
-                match result {
-                    Ok(()) => {
-                        if target == "native" && was_running {
-                            match self.tgproxy_native_start() {
-                                Ok(()) => {
-                                    self.push_tg_log(
-                                        "[INFO] Switched to the native Telegram proxy engine and started it.",
-                                    );
-                                    self.notify(
-                                        NoticeKind::Success,
-                                        self.lv(
-                                            "Движок переключён на нативный, прокси запущен.",
-                                            "Switched to the native engine and started the proxy.",
-                                        ),
-                                    );
-                                }
-                                Err(e) => {
-                                    let msg = self.tgproxy_error_text(&e);
-                                    self.notify(NoticeKind::Error, msg);
-                                }
-                            }
-                        } else if target == "official" && was_running {
-                            if self.tg_present {
-                                let lang = self.settings.lang.clone();
-                                let _ = tgproxy::ensure_official_config(&lang);
-                                self.tgproxy_spawn_action(TgProxyAction::Start);
-                            } else {
-                                self.notify(
-                                    NoticeKind::Warning,
-                                    self.lv(
-                                        "Официальный клиент tg-ws-proxy не установлен. Скачайте его, чтобы запустить.",
-                                        "The official tg-ws-proxy client is not installed. Download it to start it.",
-                                    ),
-                                );
-                            }
-                        } else {
-                            let text = if self.settings.lang == "ru" {
-                                format!("Движок Telegram-прокси переключён: {target}.")
-                            } else {
-                                format!("Telegram proxy engine switched: {target}.")
-                            };
-                            self.notify(NoticeKind::Info, text);
-                        }
-                    }
-                    Err(e) => {
-                        let msg = self.tgproxy_error_text(&e);
-                        self.push_tg_log(&format!(
-                            "[ERROR] Telegram proxy engine switch failed: {e}"
-                        ));
-                        self.notify(NoticeKind::Error, msg);
-                    }
                 }
             }
             _ => {}

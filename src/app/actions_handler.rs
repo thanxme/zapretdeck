@@ -276,66 +276,24 @@ impl App {
                 core::clear_zapret_logs();
             }
             Action::OpenTgProxyLogFolder => {
-                if self.settings.tgproxy_engine == "official" {
-                    let dir = tgproxy::official_log_dir();
-                    if dir.is_dir() {
-                        let _ = std::process::Command::new("explorer.exe")
-                            .arg(&dir)
-                            .spawn();
-                    } else {
-                        self.notify(
-                            NoticeKind::Info,
-                            self.lv(
-                                "Журнал официального клиента ещё не создан.",
-                                "The official client log has not been created yet.",
-                            ),
-                        );
-                    }
-                } else {
-                    let dir = core::logs_dir();
-                    let _ = std::fs::create_dir_all(&dir);
-                    let _ = std::process::Command::new("explorer.exe")
-                        .arg(&dir)
-                        .spawn();
-                }
+                let dir = core::logs_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer.exe")
+                    .arg(&dir)
+                    .spawn();
             }
             Action::ClearTgProxyLog => {
-                if self.settings.tgproxy_engine == "official" {
-                    match tgproxy::clear_official_log() {
-                        Ok(()) => {
-                            self.tg_official_log.clear();
-                            self.notify_quiet(
-                                NoticeKind::Success,
-                                self.lv(
-                                    "Журнал официального клиента очищен.",
-                                    "The official client log was cleared.",
-                                ),
-                            );
-                        }
-                        Err(_) => {
-                            self.notify(
-                                NoticeKind::Warning,
-                                self.lv(
-                                    "Не удалось очистить журнал официального клиента. Возможно, он запущен — остановите его и повторите.",
-                                    "Could not clear the official client log. It may be running — stop it and try again.",
-                                ),
-                            );
-                        }
-                    }
-                } else {
-                    self.tg_log.clear();
-                    self.tg_log_gen = self.tg_log_gen.wrapping_add(1);
-                    core::clear_tgproxy_logs();
-                    self.notify_quiet(
-                        NoticeKind::Success,
-                        self.lv(
-                            "Журнал Telegram-прокси очищен.",
-                            "Telegram proxy log cleared.",
-                        ),
-                    );
-                }
-            }
-            Action::ReinstallZapret => self.open_reinstall_confirm(),
+                self.tg_log.clear();
+                self.tg_log_gen = self.tg_log_gen.wrapping_add(1);
+                core::clear_tgproxy_logs();
+                self.notify_quiet(
+                    NoticeKind::Success,
+                    self.lv(
+                        "Журнал Telegram-прокси очищен.",
+                        "Telegram proxy log cleared.",
+                    ),
+                );
+            }            Action::ReinstallZapret => self.open_reinstall_confirm(),
             Action::ResetIntegrityExclusions => {
                 let count = self.settings.integrity_excluded.len();
                 if count > 0 {
@@ -468,8 +426,6 @@ impl App {
             Action::DpiClearLog => {
                 self.dpi_log.clear();
                 self.dpi_log_gen = self.dpi_log_gen.wrapping_add(1);
-                self.dpi_official_log.clear();
-                self.dpi_official_log_gen = self.dpi_official_log_gen.wrapping_add(1);
                 core::clear_dpi_logs();
                 self.dpi_stage.clear();
                 self.dpi_progress = None;
@@ -510,9 +466,6 @@ impl App {
                 self.dpi_fix.confirm_doh = false;
                 self.dpi_fix.wizard = None;
                 self.dpi_fix.pending_wizard_step = None;
-            }
-            Action::DpiOpenLastReport => {
-                self.dpi_open_last_report();
             }
             Action::DpiOpenModule => {
                 self.open_dpi_module_modal();
@@ -568,47 +521,36 @@ impl App {
                     self.request_nav_scroll("tgproxy_settings");
                     return;
                 }
-                if self.settings.tgproxy_engine == "native" {
-                    match self.tgproxy_native_start() {
-                        Ok(()) => {
-                            self.push_tg_log("[INFO] Native Telegram proxy started.");
-                            self.notify(
-                                NoticeKind::Success,
-                                self.lv(
-                                    "Нативный движок Telegram-прокси запущен.",
-                                    "The native Telegram proxy engine is running.",
-                                ),
-                            );
-                        }
-                        Err(e) => {
-                            let msg = self.tgproxy_native_error_text(&e);
-                            self.push_tg_log(&format!("[ERROR] Native Telegram proxy start failed: {e}"));
-                            self.notify(NoticeKind::Error, msg);
-                        }
-                    }
-                } else {
-                    if !self.tg_present {
-                        return;
-                    }
-                    self.tgproxy_spawn_action(TgProxyAction::Start);
-                }
-            }
-            Action::TgProxyStop => {
-                if self.settings.tgproxy_engine == "native" {
-                    let was = self.tgproxy_stop_native();
-                    self.tgproxy_refresh_state();
-                    if was {
-                        self.push_tg_log("[INFO] Native Telegram proxy stopped.");
+                match self.tgproxy_native_start() {
+                    Ok(()) => {
+                        self.push_tg_log("[INFO] Native Telegram proxy started.");
                         self.notify(
                             NoticeKind::Success,
                             self.lv(
-                                "Нативный движок Telegram-прокси остановлен.",
-                                "The native Telegram proxy engine is stopped.",
+                                "Нативный движок Telegram-прокси запущен.",
+                                "The native Telegram proxy engine is running.",
                             ),
                         );
                     }
-                } else {
-                    self.tgproxy_spawn_action(TgProxyAction::Stop);
+                    Err(e) => {
+                        let msg = self.tgproxy_native_error_text(&e);
+                        self.push_tg_log(&format!("[ERROR] Native Telegram proxy start failed: {e}"));
+                        self.notify(NoticeKind::Error, msg);
+                    }
+                }
+            }
+            Action::TgProxyStop => {
+                let was = self.tgproxy_stop_native();
+                self.tgproxy_refresh_state();
+                if was {
+                    self.push_tg_log("[INFO] Native Telegram proxy stopped.");
+                    self.notify(
+                        NoticeKind::Success,
+                        self.lv(
+                            "Нативный движок Telegram-прокси остановлен.",
+                            "The native Telegram proxy engine is stopped.",
+                        ),
+                    );
                 }
             }
             Action::TgProxyRestart => {
@@ -616,35 +558,27 @@ impl App {
                     self.request_nav_scroll("tgproxy_settings");
                     return;
                 }
-                if self.settings.tgproxy_engine == "native" {
-                    self.tgproxy_stop_native();
-                    match self.tgproxy_native_start() {
-                        Ok(()) => {
-                            self.push_tg_log("[INFO] Native Telegram proxy restarted.");
-                            self.notify(
-                                NoticeKind::Success,
-                                self.lv(
-                                    "Нативный движок Telegram-прокси перезапущен.",
-                                    "The native Telegram proxy engine was restarted.",
-                                ),
-                            );
-                        }
-                        Err(e) => {
-                            let msg = self.tgproxy_native_error_text(&e);
-                            self.push_tg_log(&format!(
-                                "[ERROR] Native Telegram proxy restart failed: {e}"
-                            ));
-                            self.notify(NoticeKind::Error, msg);
-                        }
+                self.tgproxy_stop_native();
+                match self.tgproxy_native_start() {
+                    Ok(()) => {
+                        self.push_tg_log("[INFO] Native Telegram proxy restarted.");
+                        self.notify(
+                            NoticeKind::Success,
+                            self.lv(
+                                "Нативный движок Telegram-прокси перезапущен.",
+                                "The native Telegram proxy engine was restarted.",
+                            ),
+                        );
                     }
-                } else {
-                    if !self.tg_present {
-                        return;
+                    Err(e) => {
+                        let msg = self.tgproxy_native_error_text(&e);
+                        self.push_tg_log(&format!(
+                            "[ERROR] Native Telegram proxy restart failed: {e}"
+                        ));
+                        self.notify(NoticeKind::Error, msg);
                     }
-                    self.tgproxy_spawn_action(TgProxyAction::Restart);
                 }
-            }
-            Action::TgProxySave => {
+            }            Action::TgProxySave => {
                 self.tgproxy_apply_basic_form();
             }
             Action::TgProxyApplyAdvanced => {

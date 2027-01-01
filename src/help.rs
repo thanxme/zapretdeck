@@ -87,7 +87,7 @@ ZapretDeck — менеджер для Windows, который объединя�
 
 ## Где хранятся данные
 - Настройки, уведомления, история обновлений, журналы и резервные копии списков: %APPDATA%\ZapretDeck.
-- Журналы: %APPDATA%\ZapretDeck\logs (zapret.log, app.log, tgproxy.log, dpi.log, dpi-official.log).
+- Журналы: %APPDATA%\ZapretDeck\logs (zapret.log, app.log, tgproxy.log, dpi.log).
 - Резервные копии zapret: рядом с папкой zapret, в папках вида «<имя zapret> backup <дата>».
 - Пользовательские списки: в папке lists внутри папки zapret.
 - Результаты тестов стратегий: utils\test results внутри папки zapret.
@@ -120,7 +120,7 @@ ZapretDeck is a Windows manager that brings together control of DPI bypass throu
 
 ## Where data is stored
 - Settings, notifications, update history, logs and list backups: %APPDATA%\ZapretDeck.
-- Logs: %APPDATA%\ZapretDeck\logs (zapret.log, app.log, tgproxy.log, dpi.log, dpi-official.log).
+- Logs: %APPDATA%\ZapretDeck\logs (zapret.log, app.log, tgproxy.log, dpi.log).
 - zapret backups: next to the zapret folder, in folders named “<zapret name> backup <date>”.
 - User lists: in the lists folder inside the zapret folder.
 - Strategy test results: utils\test results inside the zapret folder.
@@ -370,13 +370,13 @@ Telegram-прокси в ZapretDeck — локальный MTProto-прокси 
 - Список DC → IP задаёт, каким IP-адресам Telegram соответствуют дата-центры (DC) при подключении.
 - Telegram-прокси не заменяет VPN и не делает трафик анонимным: Telegram и провайдер по-прежнему видят ваше подключение. Не передавайте ссылку и секрет посторонним.
 
-## Два движка
-- Нативный движок (Rust) встроен в ZapretDeck: работает сразу, не требует установки отдельного клиента, поддерживает основные настройки и журнал.
+## Движок и официальный клиент
+- Встроенный движок (Rust) работает сразу, не требует установки отдельного клиента, поддерживает основные настройки и журнал; переключателя движка нет — раздел «Подключение» всегда относится к встроенному прокси.
 - Официальный клиент tg-ws-proxy от Flowseal (GitHub, лицензия MIT) — отдельное приложение: скачивается по кнопке в %APPDATA%\ZapretDeck\tgws. ZapretDeck только скачивает его, открывает и удаляет; запуск, настройки и обновления — в самом клиенте. При запуске он создаёт собственный значок в трее.
-- Выбор движка находится в разделе «Подключение». Для официального клиента на странице остаётся только этот выбор и кнопки «Скачать и установить», «Открыть официальный модуль» и «Удалить официальный клиент». Если выбран нативный движок и клиент установлен, внизу страницы есть раздел «Официальный клиент» с теми же действиями.
+- Кнопки «Скачать и установить», «Открыть официальный модуль» и «Удалить официальный клиент» находятся в отдельном разделе «Официальный модуль» — он доступен всегда.
 
 ## Как подключить Telegram
-- Для нативного движка выберите его, проверьте хост, порт, секрет и DC → IP. Обычно достаточно оставить значения по умолчанию. Для официального клиента скачайте его, нажмите «Открыть официальный модуль» и настройте прокси в самом клиенте.
+- Проверьте хост, порт, секрет и DC → IP. Обычно достаточно оставить значения по умолчанию. Для официального клиента скачайте его в разделе «Официальный модуль», нажмите «Открыть официальный модуль» и настройте прокси в самом клиенте.
 - Нажмите «Запустить». Статус должен стать «работает».
 - Нажмите «Скопировать ссылку» и вставьте её в Telegram Desktop, либо нажмите «Открыть в Telegram». Ссылка имеет вид tg://proxy?server=...&port=...&secret=....
 - В Telegram Desktop также можно открыть Настройки → Продвинутые настройки → Тип соединения → Прокси и добавить MTProto-прокси вручную с теми же хостом, портом и секретом.
@@ -408,13 +408,13 @@ The Telegram proxy in ZapretDeck is a local MTProto proxy for Telegram Desktop. 
 - The DC → IP list maps Telegram data centers (DCs) to their IP addresses for connections.
 - The Telegram proxy does not replace a VPN and does not make traffic anonymous: Telegram and your provider still see your connection. Do not share the link and secret with strangers.
 
-## Two engines
-- The native Rust engine is built into ZapretDeck: it works immediately, needs no separate client and supports the main settings and logging.
-- The official tg-ws-proxy client by Flowseal (GitHub, MIT license) is a separate application downloaded by button into %APPDATA%\ZapretDeck\tgws. ZapretDeck only downloads, opens and removes it; launching, settings and updates are handled by the client itself. When started, it creates its own tray icon.
-- The engine is selected in the “Connection” section. For the official client the page keeps only this choice and the “Download and install”, “Open official module” and “Remove official client” buttons. When the native engine is selected and the client is installed, the “Official client” section at the bottom of the page offers the same actions.
+## Engine and official client
+- The built-in Rust engine works immediately, needs no separate client and supports the main settings and logging; there is no engine switch — the “Connection” section always controls the built-in proxy.
+- The Official client tg-ws-proxy by Flowseal (GitHub, MIT license) is a separate application downloaded by button into %APPDATA%\ZapretDeck\tgws. ZapretDeck only downloads, opens and removes it; launching, settings and updates are handled by the client itself. When started, it creates its own tray icon.
+- The “Download and install”, “Open official module” and “Remove official client” buttons live in a separate “Official module” section, which is always available.
 
 ## Connecting Telegram
-- For the native engine, select it and check the host, port, secret and DC → IP. Defaults usually work. For the official client, download it, press “Open official module” and configure the proxy in the client itself.
+- Check the host, port, secret and DC → IP. Defaults usually work. For the official client, download it in the “Official module” section, press “Open official module” and configure the proxy in the client itself.
 - Press “Start”. The status should become “running”.
 - Press “Copy link” and paste it into Telegram Desktop, or press “Open in Telegram”. The link looks like tg://proxy?server=...&port=...&secret=....
 - In Telegram Desktop you can also open Settings → Advanced settings → Connection type → Proxy and add an MTProto proxy manually with the same host, port and secret.
@@ -448,38 +448,40 @@ The Telegram proxy in ZapretDeck is a local MTProto proxy for Telegram Desktop. 
 DPI-детектор помогает понять, как провайдер обрабатывает ваш трафик и какие ограничения действуют. Он выполняет набор сетевых проверок и сохраняет отчёт с вердиктом.
 
 ## Основные проверки
-- Сеть и система: IPv4/IPv6, DNS-серверы, активные обходы/VPN.
-- DNS: доступность UDP DNS, DoH и DoT, признаки подмены DNS-ответов (DNS hijack).
-- Домены: доступность по HTTP, TLS 1.2 и TLS 1.3, признаки блокировок.
-- TCP 16–20 KB: проверка прохождения крупных пакетов и признаков DPI-ограничения.
-- Подбор белых SNI: поиск рабочих SNI для провайдеров с обнаруженными обрывами. Перебор идёт не менее чем в 32 параллельных проверки (или больше, если задано больше в «Параллельных запросах»), а уже найденные рабочие SNI проверяются первыми для следующих провайдеров; это обычно занимает секунды–десятки секунд на провайдера.
-- Telegram: доступность дата-центров Telegram, скорость загрузки и отправки тестовых данных.
-Набор проверок зависит от движка и выбранных тестов.
+- 0. Сеть и система: внешние IPv4/IPv6, провайдер, сеть и страна (Team Cymru), системный DNS и его DoH, резолвер роутера, запущенные обходы DPI/VPN.
+- 1. Доступность DNS: UDP/53, DoH, DoT по провайдерам, реальный резолвер (egress), подмена резолвера и ответов, FakeIP.
+- 2. Домены: доступность по HTTP, TLS 1.2 и TLS 1.3, DNS-статус (DNS FAIL, заглушка провайдера, локальный IP, Fake-IP).
+- 3. TCP 16–20 KB: 10 keep-alive-запросов с заголовком X-Pad (до ~40 КБ); обрыв после 14–36 КБ считается DETECTED.
+- 4. Подбор белых SNI: для AS с обнаруженными обрывами перебираются SNI из встроенного списка (батчами по 5, до 3 рабочих SNI на AS); учитываются бан и рейт-лимит.
+- 5. Telegram: TCP-пинг пяти дата-центров, скачивание ~31 МБ и загрузка ~10 МБ.
 
-## Два движка
-- Нативный движок на Rust встроен в приложение: работает без установки, выполняет проверки самостоятельно и показывает результаты в интерфейсе.
-- Официальный модуль DPI-детектор Runnin4ik/dpi-detector — консольная программа с интерактивным меню (нужна Windows 10 1809 или новее). ZapretDeck скачивает её с GitHub по кнопке (с проверкой SHA-256), открывает и удаляет; запуск проверок и настройки — в самом модуле. Для официального модуля на странице остаются только выбор движка и кнопки «Скачать и установить», «Открыть официальный модуль» и «Удалить официальный модуль».
-- Нативный движок работает и без официального модуля; движок выбирается в разделе «Проверка». Если выбран нативный движок и модуль установлен, внизу страницы есть раздел «Официальный модуль» с теми же действиями.
+## Движок и официальный модуль
+- Все проверки выполняет встроенный движок на Rust. Они повторяют проверки официального модуля Runnin4ik/dpi-detector 4.2.4 (MIT, github.com/Runnin4ik/dpi-detector): те же шаги, пороги, статусы и легенда; файлы данных (config.yml, domains.txt, tcp16.json, whitelist_sni.txt) взяты из того же выпуска.
+- Официальный модуль Runnin4ik/dpi-detector — отдельная консольная программа с интерактивным меню (нужна Windows 10 1809 или новее). ZapretDeck скачивает её с GitHub по кнопке (с проверкой SHA-256), открывает в отдельном окне и удаляет; запуск проверок и настройки — в самом модуле. Отчёт модуля приложение не разбирает.
+- Официальный модуль не нужен для проверок. Раздел «Официальный модуль» внизу страницы доступен всегда: там можно скачать модуль, открыть его или удалить.
 
 ## Как запускать
-- Для нативного движка откройте раздел «DPI-детектор», выберите проверки (тесты).
+- Откройте раздел «DPI-детектор» и выберите проверки (тесты 0–5).
 - При необходимости укажите свои домены, прокси, таймауты подключения и чтения, параллельность, IPv6, подробный журнал.
 - Нажмите «Запустить проверку». Во время проверки идёт сетевой трафик: не запускайте её во время игр и созвонов и учитывайте ограничения вашего интернета.
 - Остановить проверку можно кнопкой «Остановить проверку».
 
 ## Как читать результаты
 - Итоговый вердикт показывает, обнаружены ли признаки DPI-ограничений и насколько серьёзна ситуация.
-- DNS hijack означает, что DNS-ответы подменяются; для обхода может понадобиться DoH/DoT или доверенный DNS.
-- Недоступные домены, SNI или TCP-пакеты указывают на ограничения, для которых нужен работающий обход zapret или другая стратегия.
-- Недоступные DC Telegram говорят о проблемах с Telegram; тогда поможет Telegram-прокси или изменение сети.
-- Отчёты и история нативного движка сохраняются в данных приложения; можно открыть последний отчёт и очистить отчёты/историю.
+- В таблице DNS видно доступность DoH, DoT и UDP у каждого провайдера, реальный резолвер (egress) и долю подменённых ответов; подмена резолвера и FakeIP выделены отдельно.
+- В проверке доменов под таблицей показываются заметки DNS-резолвера: Fake-IP, заглушки провайдера, локальные IP и DNS FAIL.
+- Недоступные домены, SNI или обрывы TCP 16–20 KB указывают на ограничения, для которых нужен работающий обход zapret или другая стратегия.
+- Проблемы Telegram (дата-центры, скачивание или загрузка) указывают на фильтрацию медиа-трафика; поможет Telegram-прокси или смена сети.
+- Кнопка «Легенда обозначений» раскрывает расшифровку статусов по группам: TLS / DPI, TCP / Соединение, DNS, HTTP / Блокировки, TCP 16–20 KB, Прочее, Telegram и белые SNI — в том же составе, что и в официальном модуле.
+- Текстовые отчёты и история проверок сохраняются в данных приложения; их можно очистить.
 
-## Что делать: рекомендации и мастер исправлений
-- Под шапкой «Результаты проверки» (нативный движок) появляется карточка «Что делать». В ней — рекомендации по найденным проблемам; у каждой видны важность (действие или предупреждение), строки «Почему» и «Что изменится», источник в отчёте и кнопки исправления.
-- Рекомендации: включить DoH при подмене DNS или недоступности UDP DNS; запустить обход или подобрать стратегию при недоступных доменах, обрывах TCP 16–20 KB или найденных рабочих SNI; открыть Telegram‑прокси при проблемах Telegram; обновить hosts при устаревшем списке или конфликтующих записях youtube.com; посмотреть список процессов при запущенных WARP/VPN/прокси (ZapretDeck не закрывает чужие процессы — только показывает их); перезапустить приложение с правами администратора, если их не хватает.
+## Рекомендации и мастер исправлений
+- Над результатами показывается компактная карточка «Мастер исправлений»: число шагов, описание, кнопка «Провести по шагам…», ссылки «Повторить проверку» и «Журнал действий». Отдельного списка «Что делать» нет: все рекомендации, предупреждения, причины и кнопки исправления показываются по шагам внутри мастера.
+- Рекомендации: включить DoH при подмене резолвера/ответов или недоступности UDP DNS; запустить обход или подобрать стратегию при недоступных доменах, обрывах TCP 16–20 KB или найденных рабочих SNI; открыть Telegram‑прокси при проблемах Telegram; обновить hosts при устаревшем списке или конфликтующих записях youtube.com; посмотреть список процессов при запущенных WARP/VPN/прокси (ZapretDeck не закрывает чужие процессы — только показывает их); перезапустить приложение с правами администратора, если их не хватает.
+- Fake-IP (диапазон 198.18.0.0/15) показывается как предупреждение: в этом режиме проверка DNS видит не настоящие адреса, поэтому DoH не предлагается — для точной диагностики отключите прокси/Fake-IP на время проверки.
 - Системные изменения (DNS, hosts) выполняются только после подтверждения с точным списком «было → станет» и предупреждением о рисках. Для WARP/VPN и ручного DNS автоматического исправления нет.
 - Кнопка «Провести по шагам…» открывает «Мастер исправлений»: слева список шагов (выполнено, текущий, пропущен), справа причина, что изменится, пометка об обратимости и кнопки «Применить» / «Пропустить шаг» / «Назад» / «Далее». Любой шаг можно пропустить; внизу показываются применённые шаги с кнопкой «Отменить».
-- После исправлений нажмите «Повторить проверку»: карточка и журнал сравнят результат «до/после». Запись «Журнал действий» с кнопкой «Вернуть» доступна из карточки, из мастера и из нижней панели.
+- После исправлений нажмите «Повторить проверку»: карточка мастера и журнал сравнят результат «до/после». Запись «Журнал действий» с кнопкой «Вернуть» доступна из карточки мастера, из мастера и из нижней панели.
 
 ## DoH: выбор резолвера и защита от опасных действий
 - Для подмены DNS приложение предлагает включить зашифрованный DNS (DoH). Резолвер выбирается в списке: «Авто (доступный)» (проверяет резолверы и выбирает первый доступный), Cloudflare, Google, Quad9, AdGuard DNS или «Свой сервер…» (IPv4/IPv6 и HTTPS‑адрес DoH, кнопка «Проверить»). Рядом показывается доступность UDP/53 и DoH у выбранного резолвера.
@@ -492,45 +494,48 @@ DPI-детектор помогает понять, как провайдер о
 
 ## Ограничения
 - Детектор оценивает доступность и косвенные признаки, а не даёт гарантированный диагноз. Результат зависит от провайдера, времени суток, выбранных доменов и сети.
-- Нативный движок и официальный модуль могут выполнять разные наборы проверок и давать разные отчёты.
+- Проверки, пороги и статусы соответствуют официальному модулю 4.2.4, но реализации разные (Rust и Schannel вместо Python), поэтому отдельные тексты ошибок TLS могут отличаться.
+- Для проверки 0 и DNS-теста приложение обращается к api.ipify.org, Team Cymru (через DoH) и whoami.akamai.net; DNS-запросы идут напрямую или через указанный SOCKS5-прокси.
 - Если проверка не находит проблем, а сайты не открываются, проверьте VPN, прокси, антивирус, брандмауэр, hosts и настройки DNS.
 "#,
         body_en: r#"# What the DPI detector checks
 The DPI detector helps you understand how your provider handles your traffic and what restrictions apply. It runs a set of network checks and saves a report with a verdict.
 
 ## Main checks
-- Network and system: IPv4/IPv6, DNS servers, active bypasses/VPNs.
-- DNS: UDP DNS, DoH and DoT availability, signs of DNS response substitution (DNS hijack).
-- Domains: availability over HTTP, TLS 1.2 and TLS 1.3, blocking signs.
-- TCP 16–20 KB: large packet passage and DPI restriction signs.
-- Whitelist SNI selection: finds working SNI values for providers with detected drops. The scan runs at least 32 parallel probes (or more if “Concurrent requests” is set higher), and values that already worked are tried first for the next providers; this usually takes seconds to tens of seconds per provider.
-- Telegram: Telegram data center availability, test download and upload speed.
-The exact check set depends on the engine and selected tests.
+- 0. Network and system: external IPv4/IPv6, provider, network and country (Team Cymru), system DNS and its DoH, router resolver, running DPI bypass/VPN tools.
+- 1. DNS availability: UDP/53, DoH, DoT per provider, real resolver (egress), resolver and answer substitution, FakeIP.
+- 2. Domains: availability over HTTP, TLS 1.2 and TLS 1.3, DNS status (DNS FAIL, ISP stub, local IP, Fake-IP).
+- 3. TCP 16–20 KB: 10 keep-alive requests with an X-Pad header (up to ~40 KB); a drop after 14–36 KB is DETECTED.
+- 4. Whitelist SNI: for AS with detected drops, SNI values from the built-in list are probed (batches of 5, up to 3 working SNI per AS); bans and rate limits are tracked.
+- 5. Telegram: TCP ping of five data centers, download of ~31 MB and upload of ~10 MB.
 
-## Two engines
-- The native Rust engine is built in: it works without installation, runs checks itself and shows results in the UI.
-- The official DPI detector module Runnin4ik/dpi-detector is a console program with an interactive menu (Windows 10 1809 or newer is required). ZapretDeck downloads it from GitHub by button (with SHA-256 verification), opens and removes it; running checks and settings are handled by the module itself. For the official module the page keeps only the engine choice and the “Download and install”, “Open official module” and “Remove official module” buttons.
-- The native engine works without the official module; the engine is selected in the “Checks” section. When the native engine is selected and the module is installed, the “Official module” section at the bottom of the page offers the same actions.
+## Engine and official module
+- All checks run in the built-in Rust engine. They match the checks of the official Runnin4ik/dpi-detector 4.2.4 module (MIT, github.com/Runnin4ik/dpi-detector): same steps, thresholds, statuses and legend; data files (config.yml, domains.txt, tcp16.json, whitelist_sni.txt) come from the same release.
+- The official Runnin4ik/dpi-detector module is a separate console program with an interactive menu (Windows 10 1809 or newer is required). ZapretDeck downloads it from GitHub by button (with SHA-256 verification), opens it in a separate window and removes it; running checks and settings stay in the module. ZapretDeck does not parse its report.
+- The official module is not needed for checks. The “Official module” section at the bottom of the page is always available to download, open or remove it.
 
 ## Running checks
-- For the native engine, open the “DPI detector” section and choose checks (tests).
+- Open “DPI detector” and choose checks (tests 0–5).
 - Optionally set custom domains, proxy, connect/read timeouts, concurrency, IPv6, verbose logging.
 - Press “Run check”. Checks generate network traffic: do not run them during games or calls and keep your internet limits in mind.
 - Stop a check with the “Stop check” button.
 
 ## Reading results
 - The final verdict shows whether DPI restriction signs were found and how serious they are.
-- DNS hijack means DNS responses are substituted; DoH/DoT or a trusted DNS may be needed.
-- Unavailable domains, SNI or TCP packets point to restrictions that need a working zapret bypass or another strategy.
-- Unavailable Telegram DCs point to Telegram problems; the Telegram proxy or a network change can help.
-- Reports and history of the native engine are stored in app data; you can open the last report and clear reports/history.
+- The DNS table shows DoH, DoT and UDP availability per provider, the real resolver (egress) and the substituted answer ratio; resolver substitution and FakeIP are highlighted separately.
+- Below the domain table, DNS resolver notes are shown: Fake-IP, ISP stubs, local IPs and DNS FAIL.
+- Unavailable domains, SNI or TCP 16–20 KB drops point to restrictions that need a working zapret bypass or another strategy.
+- Telegram problems (data centers, download or upload) point to media traffic filtering; the Telegram proxy or another network can help.
+- The “Legend of values” button expands status descriptions grouped as TLS / DPI, TCP / Connection, DNS, HTTP / Blocking, TCP 16–20 KB, Misc, Telegram and whitelist SNI — the same set as in the official module.
+- Text reports and check history are stored in app data; you can clear them.
 
-## What to do: recommendations and fix wizard
-- Under the “Check results” header (native engine) a “What to do” card shows recommendations for detected problems. Each one has a severity tag (action or warning), “Why” and “What changes” lines, a source in the report and fix buttons.
-- Recommendations: enable DoH for DNS substitution or unavailable UDP DNS; start the bypass or pick a strategy for unavailable domains, TCP 16–20 KB drops or found working SNI values; open the Telegram proxy for Telegram problems; update hosts when the list is outdated or contains conflicting youtube.com entries; open the process list when WARP/VPN/proxy tools are running (ZapretDeck does not close other processes, it only lists them); restart the app as administrator when rights are missing.
+## Recommendations and fix wizard
+- Above the results a compact “Fix wizard” card shows the number of steps, a short description, the “Walk through the steps…” button and the “Repeat check” / “Action log” links. There is no separate “What to do” list: all recommendations, warnings, reasons and fix buttons are shown step by step inside the wizard.
+- Recommendations: enable DoH for resolver/answer substitution or unavailable UDP DNS; start the bypass or pick a strategy for unavailable domains, TCP 16–20 KB drops or found working SNI values; open the Telegram proxy for Telegram problems; update hosts when the list is outdated or contains conflicting youtube.com entries; open the process list when WARP/VPN/proxy tools are running (ZapretDeck does not close other processes, it only lists them); restart the app as administrator when rights are missing.
+- Fake-IP (198.18.0.0/15) is shown as a warning: in this mode DNS checks do not see real addresses, so DoH is not offered — disable the proxy/Fake-IP during the check for accurate diagnostics.
 - System changes (DNS, hosts) happen only after confirmation with the exact “before → after” values and a risk warning. WARP/VPN and manually configured DNS are never changed automatically.
 - “Walk through the steps…” opens the “Fix wizard”: steps on the left (done, current, skipped), and on the right the reason, what changes, a reversibility note and “Apply” / “Skip this step” / “Back” / “Next” buttons. Any step can be skipped; applied steps are shown at the bottom with “Undo”.
-- After fixing, press “Repeat check”: the card and the action log compare before and after. The “Action log” entry with a “Restore” button is available from the card, the wizard and the bottom bar.
+- After fixing, press “Repeat check”: the wizard card and the action log compare before and after. The “Action log” entry with a “Restore” button is available from the wizard card, the wizard and the bottom bar.
 
 ## DoH: resolver choice and safety
 - For DNS substitution the app offers to enable encrypted DNS (DoH). The resolver is selected from a list: “Auto (available)” (tests resolvers and picks the first working one), Cloudflare, Google, Quad9, AdGuard DNS or “Custom server…” (IPv4/IPv6 and an HTTPS DoH URL, “Test” button). UDP/53 and DoH availability are shown next to it.
@@ -543,7 +548,8 @@ The exact check set depends on the engine and selected tests.
 
 ## Limitations
 - The detector evaluates availability and indirect signs rather than giving a guaranteed diagnosis. Results depend on your provider, time of day, selected domains and network.
-- The native engine and the official module may run different check sets and produce different reports.
+- Checks, thresholds and statuses match the official 4.2.4 module, but the implementations differ (Rust and Schannel instead of Python), so some TLS error texts may differ.
+- For check 0 and the DNS test the app contacts api.ipify.org, Team Cymru (over DoH) and whoami.akamai.net; DNS queries go directly or through the specified SOCKS5 proxy.
 - If checks find no problems but websites do not open, check VPN, proxy, antivirus, firewall, hosts and DNS settings.
 "#,
     },
@@ -683,7 +689,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
         title_en: "App settings",
         body_ru: r#"# Меню и разделы
 - В левом меню расположены разделы: Главное, Сторож соединения, Стратегии, Подбор стратегии, Списки, Настройки zapret, Telegram-прокси и DPI-детектор. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Нажатие на строку или на значок папки открывает папку zapret; полный путь и кнопка также есть в разделе «Настройки zapret → Расположение zapret».
-- Подразделы страниц переключаются чипами в верхней части страницы: у Telegram-прокси это «Подключение», «Настройки прокси» и «Журнал Telegram-прокси», у DPI-детектора — «Проверка», «Настройки DPI-детектора» и «Журнал DPI-детектора». Чип «Официальный клиент» или «Официальный модуль» появляется, когда выбран соответствующий официальный движок или компонент уже установлен.
+- Подразделы страниц переключаются чипами в верхней части страницы: у Telegram-прокси это «Подключение», «Настройки прокси», «Журнал Telegram-прокси» и «Официальный модуль», у DPI-детектора — «Проверка», «Настройки DPI-детектора», «Журнал DPI-детектора» и «Официальный модуль». Раздел «Официальный модуль» доступен всегда.
 - Пункты меню отмечены иконками. Кнопка с тремя полосками слева вверху сворачивает меню в панель иконок и разворачивает обратно; у иконок есть подсказки.
 - В «Настройках приложения» подразделы переключаются компактными чипами вверху страницы: Запуск и окно, Интерфейс, Журнал приложения, Обновление ZapretDeck, Настройка и обслуживание, Сброс и удаление данных.
 
@@ -715,7 +721,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Журнал приложения хранит только события приложения: запуск и закрытие, работу с окном и треем, смену языка, темы и масштаба, настройки приложения, уведомления и действия редактора пользовательских списков.
 - События показываются в структурированном виде, сырой вывод в этот журнал не попадает. Переключатель «Сохранять журнал приложения на диск» пишет logs\app.log с ротацией: до 3 файлов по 2 MB. «Очистить» удаляет записи и файлы logs\app.log.
 - Журнал zapret, журнал Telegram-прокси и журнал DPI-детектора ведутся отдельно и в журнал приложения не попадают.
-- Все журналы лежат в %APPDATA%\ZapretDeck\logs: zapret.log (журнал zapret), app.log (журнал приложения), tgproxy.log (журнал Telegram-прокси), dpi.log и dpi-official.log (журнал DPI-детектора). Каждый журнал включается на диск отдельным переключателем в своей карточке.
+- Все журналы лежат в %APPDATA%\ZapretDeck\logs: zapret.log (журнал zapret), app.log (журнал приложения), tgproxy.log (журнал Telegram-прокси), dpi.log (журнал DPI-детектора). Каждый журнал включается на диск отдельным переключателем в своей карточке.
 
 ## Сброс и удаление данных
 - «Сбросить настройки» удаляет данные приложения в %APPDATA%\ZapretDeck (настройки, уведомления, историю обновлений, журнал тестов, журналы zapret и приложения вместе с файлами логов, результаты проверки целостности, конфигурацию Telegram-прокси, отчёты и историю DPI-детектора, скачанные официальные компоненты, бэкапы списков), временные файлы и папки подготовки обновлений; отключает автозапуск и перезапускает приложение. Файлы zapret, бэкапы zapret, ZapretDeck и компонентов (папка backups) и ярлык не затрагиваются. Сброс и удаление данных недоступны, пока включено «Скрывать WinDivert от античитов», — сначала выключите скрытие.
@@ -723,7 +729,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 "#,
         body_en: r#"# Menu and sections
 - The left menu contains Overview, Connection watchdog, Strategies, Strategy finder, Lists, zapret settings, Telegram proxy and DPI detector. App settings and a compact zapret folder path row are pinned at the bottom of the menu. Clicking the row or the folder icon opens the zapret folder; the full path and button are also available in “zapret settings → zapret location”.
-- Page subsections switch with chips at the top of the page: Telegram proxy has Connection, Proxy settings and Telegram proxy log; DPI detector has Checks, DPI detector settings and DPI detector log. The “Official client” or “Official module” chip appears when the corresponding official engine is selected or the component is already installed.
+- Page subsections switch with chips at the top of the page: Telegram proxy has Connection, Proxy settings, Telegram proxy log and Official module; DPI detector has Checks, DPI detector settings, DPI detector log and Official module. The “Official module” section is always available.
 - Menu entries have icons. The three-line button in the top-left corner collapses the menu into an icon rail and expands it back; icons have tooltips.
 - App settings subsections switch with compact chips at the top of the page: Launch and window, Interface, Application log, ZapretDeck update, Setup and maintenance, Reset and data removal.
 
@@ -755,7 +761,7 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - The application log stores application events only: startup and exit, window and tray actions, language/theme/scale changes, app settings, notifications and user-list editor actions.
 - Events are shown in a structured view; raw external output never goes into this log. The “Save application log to disk” toggle writes logs\app.log with rotation: up to 3 files of 2 MB each. “Clear” removes entries and logs\app.log files.
 - The zapret log, Telegram proxy log and DPI detector log are kept separately and never appear in the application log.
-- All logs live in %APPDATA%\ZapretDeck\logs: zapret.log (zapret log), app.log (application log), tgproxy.log (Telegram proxy log), dpi.log and dpi-official.log (DPI detector log). Each log has its own disk toggle in its card.
+- All logs live in %APPDATA%\ZapretDeck\logs: zapret.log (zapret log), app.log (application log), tgproxy.log (Telegram proxy log), dpi.log (DPI detector log). Each log has its own disk toggle in its card.
 
 ## Reset and data removal
 - “Reset settings” removes app data in %APPDATA%\ZapretDeck (settings, notifications, update history, test journal, the zapret and application logs together with their log files, integrity results, Telegram proxy config, DPI detector reports and history, downloaded official components and list backups), temporary files and update staging folders; disables autostart and restarts the app. zapret files, zapret/ZapretDeck/component backups (the backups folder) and the shortcut are not touched. Reset and data removal are unavailable while “Hide WinDivert from anti-cheats” is on — turn hiding off first.
@@ -889,8 +895,8 @@ The rule is configured in the “Success rule” card on the watchdog page. The 
 
 # DPI-детектор не запускается или показывает ошибки
 - Проверьте интернет и доступность GitHub/серверов проверок.
-- Если официальный модуль DPI-детектор не запускается, откройте его кнопкой «Открыть официальный модуль»; при необходимости удалите и скачайте заново.
-- Нативный движок работает без официального модуля; переключитесь на него, если модуль не установлен.
+- Проверки DPI выполняет встроенный движок и без официального модуля. Если не запускается сам официальный модуль, откройте его кнопкой «Открыть официальный модуль»; при необходимости удалите и скачайте заново.
+- Если проверка зависла, нажмите «Остановить проверку»; подробности хода проверки и ошибки смотрите в «Журнале DPI-детектора».
 - Уменьшите число параллельных проверок или увеличьте таймауты, если сеть медленная.
 - Учтите, что некоторые проверки могут быть недоступны у вашего провайдера или в вашем регионе.
 
@@ -913,7 +919,7 @@ The rule is configured in the “Success rule” card on the watchdog page. The 
 - Если окно не видно, проверьте значок в системном трее.
 
 # Где искать журналы и отчёты
-- Журналы: %APPDATA%\ZapretDeck\logs (zapret.log — журнал zapret, app.log — журнал приложения, tgproxy.log — журнал Telegram-прокси, dpi.log и dpi-official.log — журнал DPI-детектора).
+- Журналы: %APPDATA%\ZapretDeck\logs (zapret.log — журнал zapret, app.log — журнал приложения, tgproxy.log — журнал Telegram-прокси, dpi.log — журнал DPI-детектора).
 - История обновлений: %APPDATA%\ZapretDeck\update-history-rust.txt.
 - Результаты тестов стратегий: utils\test results в папке zapret.
 - Отчёты DPI-детектора: %APPDATA%\ZapretDeck\dpidetector\reports и история проверок в интерфейсе.
@@ -948,8 +954,8 @@ The rule is configured in the “Success rule” card on the watchdog page. The 
 
 # The DPI detector does not start or reports errors
 - Check the internet and GitHub/check server availability.
-- If the official DPI detector module does not start, open it with “Open official module”; if needed, remove and download it again.
-- The native engine works without the official module; switch to it if the module is not installed.
+- DPI checks run in the built-in engine and do not need the official module. If the official module itself does not start, open it with “Open official module”; if needed, remove and download it again.
+- If a check hangs, press “Stop check”; see the “DPI detector log” for check progress and errors.
 - Reduce concurrency or increase timeouts on a slow network.
 - Some checks may be unavailable with your provider or in your region.
 
@@ -972,7 +978,7 @@ The rule is configured in the “Success rule” card on the watchdog page. The 
 - If the window is not visible, check the system tray icon.
 
 # Where to find logs and reports
-- Logs: %APPDATA%\ZapretDeck\logs (zapret.log — zapret log, app.log — application log, tgproxy.log — Telegram proxy log, dpi.log and dpi-official.log — DPI detector log).
+- Logs: %APPDATA%\ZapretDeck\logs (zapret.log — zapret log, app.log — application log, tgproxy.log — Telegram proxy log, dpi.log — DPI detector log).
 - Update history: %APPDATA%\ZapretDeck\update-history-rust.txt.
 - Strategy test results: utils\test results in the zapret folder.
 - DPI detector reports: %APPDATA%\ZapretDeck\dpidetector\reports and check history in the UI.
@@ -1184,7 +1190,7 @@ mod tests {
             "app.log",
             "tgproxy.log",
             "dpi.log",
-            "dpi-official.log",
+            "dpi-detector",
         ] {
             assert!(all_ru.contains(needle), "RU help misses {needle}");
         }
@@ -1199,7 +1205,7 @@ mod tests {
             "app.log",
             "tgproxy.log",
             "dpi.log",
-            "dpi-official.log",
+            "dpi-detector",
         ] {
             assert!(all_en.contains(needle), "EN help misses {needle}");
         }

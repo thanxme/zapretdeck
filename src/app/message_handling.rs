@@ -21,17 +21,14 @@ impl App {
                 | Msg::TgProxyActionDone { .. }
                 | Msg::TgProxyRemoveDone(_)
                 | Msg::TgProxyLogLine(_)
-                | Msg::TgProxySwitchDone { .. }
         ) {
             self.handle_tgproxy_msg(msg);
         } else if matches!(
             &msg,
             Msg::DpiStage(_)
                 | Msg::DpiProgress { .. }
-                | Msg::DpiLine { .. }
                 | Msg::DpiNativeLine(_)
                 | Msg::DpiDone(_)
-                | Msg::DpiOfficialDone { .. }
                 | Msg::DpiInstallDone { .. }
                 | Msg::DpiRemoveDone(_)
                 | Msg::DpiResolverProbed { .. }

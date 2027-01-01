@@ -14,50 +14,6 @@ impl App {
         self.dpi_reports_bytes = bytes;
     }
 
-    pub(in crate::app) fn dpi_latest_official_report_path(&self) -> Option<PathBuf> {
-        if let Some(meta) = &self.dpi_report_header {
-            if meta.engine == "official" {
-                if let Some(path) = &meta.report_path {
-                    if path.is_file() {
-                        return Some(path.clone());
-                    }
-                }
-            }
-        }
-        for entry in &self.dpi_history {
-            if entry.engine == "official" {
-                if let Some(path) = &entry.report_path {
-                    let p = PathBuf::from(path);
-                    if p.is_file() {
-                        return Some(p);
-                    }
-                }
-            }
-        }
-        let mut files: Vec<(PathBuf, u64, String)> = dpi::report_files()
-            .into_iter()
-            .filter(|(_, _, name)| name.starts_with("report-"))
-            .collect();
-        files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)));
-        files.into_iter().next().map(|(path, _, _)| path)
-    }
-
-    pub(in crate::app) fn dpi_open_last_report(&mut self) {
-        if let Some(path) = self.dpi_latest_official_report_path() {
-            let _ = std::process::Command::new("explorer.exe")
-                .arg(&path)
-                .spawn();
-        } else {
-            self.notify(
-                NoticeKind::Info,
-                self.lv(
-                    "Сохранённый отчёт официального модуля не найден.",
-                    "No saved official module report was found.",
-                ),
-            );
-        }
-    }
-
     pub(in crate::app) fn dpi_module_launch_blocked_reason(&self) -> Option<String> {
         if self.dpi_running {
             Some(self.lv(
@@ -175,53 +131,11 @@ impl App {
         }
     }
 
-    pub(in crate::app) fn dpi_engine_code(&self) -> &'static str {
-        if self.settings.dpi_engine == "native" {
-            "native"
-        } else {
-            "official"
-        }
-    }
-
-    pub(in crate::app) fn dpi_saved_selection(&self, engine: &str) -> Option<String> {
-        if engine == "native" {
-            self.dpi_selected_native_history.clone()
-        } else {
-            self.dpi_selected_official_history.clone()
-        }
-    }
-
-    pub(in crate::app) fn dpi_set_saved_selection(&mut self, engine: &str, id: Option<String>) {
-        if engine == "native" {
-            self.dpi_selected_native_history = id;
-        } else {
-            self.dpi_selected_official_history = id;
-        }
-    }
-
     pub(in crate::app) fn dpi_reload_history(&mut self) {
         self.dpi_history = dpi_report::load_history();
         if let Some(sel) = &self.dpi_selected_history {
             if !self.dpi_history.iter().any(|e| &e.id == sel) {
                 self.dpi_selected_history = None;
-            }
-        }
-        if let Some(sel) = &self.dpi_selected_native_history {
-            if !self
-                .dpi_history
-                .iter()
-                .any(|e| &e.id == sel && e.engine == "native")
-            {
-                self.dpi_selected_native_history = None;
-            }
-        }
-        if let Some(sel) = &self.dpi_selected_official_history {
-            if !self
-                .dpi_history
-                .iter()
-                .any(|e| &e.id == sel && e.engine == "official")
-            {
-                self.dpi_selected_official_history = None;
             }
         }
     }
@@ -237,19 +151,12 @@ impl App {
                 keep_count,
                 self.settings.dpi_reports_keep_days,
             );
-            let _ = dpi_report::import_existing_reports(if keep_count > 0 {
-                Some(keep_count as usize)
-            } else {
-                None
-            });
-        } else {
-            let _ = dpi_report::import_existing_reports(None);
         }
         self.dpi_refresh_storage_stats();
         self.dpi_reload_history();
     }
 
-    pub(in crate::app) fn dpi_new_history_id(engine: &str) -> String {
+    pub(in crate::app) fn dpi_new_history_id() -> String {
         let stamp = core::now_string()
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -258,101 +165,44 @@ impl App {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        format!("run-{stamp}-{engine}-{ms}")
+        format!("run-{stamp}-{ms}")
     }
 
     pub(in crate::app) fn dpi_apply_history_entry(&mut self, entry: &dpi_report::HistoryEntry) {
-        if entry.engine != self.dpi_engine_code() {
-            return;
-        }
         self.dpi_selected_history = Some(entry.id.clone());
-        self.dpi_set_saved_selection(&entry.engine, Some(entry.id.clone()));
         self.dpi_report_header = Some(DpiReportHeader {
             started: entry.started.clone(),
             duration_s: entry.duration_s,
-            engine: entry.engine.clone(),
             tests: entry.tests.clone(),
             report_path: entry.report_path.as_ref().map(PathBuf::from),
         });
-        if entry.engine == "native" {
-            self.dpi_report = entry.native.clone();
-            self.dpi_official_report = None;
-            self.dpi_official_code = None;
-        } else {
-            self.dpi_report = None;
-            let mut off = entry.official.clone();
-            if let Some(o) = off.as_mut() {
-                o.verdict = entry.verdict.clone();
-            }
-            self.dpi_official_report = off;
-            self.dpi_official_code = Some(entry.exit_code.unwrap_or(0));
-        }
+        self.dpi_report = entry.native.clone();
         self.dpi_result_gen = self.dpi_result_gen.wrapping_add(1);
         self.dpi_results_expanded = false;
     }
 
     pub(in crate::app) fn dpi_clear_displayed_result(&mut self) {
         self.dpi_report = None;
-        self.dpi_official_code = None;
-        self.dpi_official_report = None;
         self.dpi_report_header = None;
         self.dpi_selected_history = None;
         self.dpi_result_gen = self.dpi_result_gen.wrapping_add(1);
         self.dpi_results_expanded = false;
     }
 
-    pub(in crate::app) fn dpi_select_saved_or_latest_history(&mut self) {
-        let engine = self.dpi_engine_code();
-        self.dpi_clear_displayed_result();
-        let saved = self.dpi_saved_selection(engine);
-        let entry = saved
-            .and_then(|id| {
-                self.dpi_history
-                    .iter()
-                    .find(|e| e.id == id && e.engine == engine)
-                    .cloned()
-            })
-            .or_else(|| {
-                self.dpi_history
-                    .iter()
-                    .find(|e| e.engine == engine)
-                    .cloned()
-            });
-        if let Some(entry) = entry {
-            self.dpi_apply_history_entry(&entry);
-        }
-    }
-
     pub(in crate::app) fn dpi_select_latest_history(&mut self) {
         if self.dpi_selected_history.is_some() {
             return;
         }
-        let engine = self.dpi_engine_code();
-        let saved = self.dpi_saved_selection(engine);
-        let entry = saved
-            .and_then(|id| {
-                self.dpi_history
-                    .iter()
-                    .find(|e| e.id == id && e.engine == engine)
-                    .cloned()
-            })
-            .or_else(|| {
-                self.dpi_history
-                    .iter()
-                    .find(|e| e.engine == engine)
-                    .cloned()
-            });
-        if let Some(entry) = entry {
+        if let Some(entry) = self.dpi_history.first().cloned() {
             self.dpi_apply_history_entry(&entry);
         }
     }
 
     pub(in crate::app) fn dpi_select_history(&mut self, id: &str) {
-        let engine = self.dpi_engine_code();
         if let Some(entry) = self
             .dpi_history
             .iter()
-            .find(|e| e.id == id && e.engine == engine)
+            .find(|e| e.id == id)
             .cloned()
         {
             self.dpi_apply_history_entry(&entry);
@@ -361,24 +211,17 @@ impl App {
 
     pub(in crate::app) fn dpi_store_history(&mut self, entry: dpi_report::HistoryEntry) {
         self.dpi_selected_history = Some(entry.id.clone());
-        if entry.engine == self.dpi_engine_code() {
-            self.dpi_set_saved_selection(&entry.engine, Some(entry.id.clone()));
-        }
         let _ = dpi_report::save_entry(&entry);
         self.dpi_autoclean_storage();
     }
 
     pub(in crate::app) fn dpi_clear_current_result(&mut self) {
-        let engine = self.dpi_engine_code();
-        self.dpi_set_saved_selection(engine, None);
         self.dpi_clear_displayed_result();
     }
 
     pub(in crate::app) fn dpi_clear_reports_and_history(&mut self) {
         let _ = dpi::clear_reports();
         let _ = dpi_report::clear_history();
-        self.dpi_selected_native_history = None;
-        self.dpi_selected_official_history = None;
         self.dpi_clear_displayed_result();
         self.dpi_refresh_storage_stats();
         self.dpi_reload_history();
@@ -557,27 +400,10 @@ impl App {
                 "Встроенная проверка DPI завершилась внутренней ошибкой.",
                 "The built-in DPI check failed with an internal error.",
             ),
-            "conpty_unavailable" => self.lv(
-                "Не удалось запустить официальный модуль: скрытая консоль недоступна (нужна Windows 10 1809 или новее).",
-                "Could not start the official module: the hidden console is unavailable (Windows 10 1809 or newer is required).",
+            other => self.lv(
+                &format!("Ошибка: {other}"),
+                &format!("Error: {other}"),
             ),
-            "conpty_pipe" | "conpty_create" | "spawn_failed" => self.lv(
-                "Не удалось запустить официальный модуль в скрытой консоли.",
-                "Could not start the official module in the hidden console.",
-            ),
-            other => {
-                if let Some(detail) = other.strip_prefix("spawn_failed: ") {
-                    self.lv(
-                        &format!("Не удалось запустить официальный модуль: {detail}"),
-                        &format!("Could not start the official module: {detail}"),
-                    )
-                } else {
-                    self.lv(
-                        &format!("Ошибка: {other}"),
-                        &format!("Error: {other}"),
-                    )
-                }
-            }
         }
     }
 }

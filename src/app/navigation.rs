@@ -547,61 +547,39 @@ impl App {
                     self.lv("Расположение zapret", "zapret location"),
                 ),
             ],
-            Tab::TgProxy => {
-                // The official client is a separate application: only the
-                // download / open / remove block is shown, without sections.
-                if self.settings.tgproxy_engine != "native" {
-                    Vec::new()
-                } else {
-                    let mut sections = vec![
-                        (
-                            "tgproxy_connection",
-                            self.lv("Подключение", "Connection"),
-                        ),
-                        (
-                            "tgproxy_settings",
-                            self.lv("Настройки прокси", "Proxy settings"),
-                        ),
-                        (
-                            "tgproxy_log",
-                            self.lv("Журнал Telegram-прокси", "Telegram proxy log"),
-                        ),
-                    ];
-                    if self.tg_present {
-                        sections.push((
-                            "tgproxy_integrity",
-                            self.lv("Официальный клиент", "Official client"),
-                        ));
-                    }
-                    sections
-                }
-            }
-            Tab::Dpi => {
-                // The official module is a separate program: only the
-                // download / open / remove block is shown, without sections.
-                if self.settings.dpi_engine != "native" {
-                    Vec::new()
-                } else {
-                    let mut sections = vec![
-                        ("dpi_run", self.lv("Проверка", "Checks")),
-                        (
-                            "dpi_settings",
-                            self.lv("Настройки DPI-детектора", "DPI detector settings"),
-                        ),
-                        (
-                            "dpi_log",
-                            self.lv("Журнал DPI-детектора", "DPI detector log"),
-                        ),
-                    ];
-                    if self.dpi_present {
-                        sections.push((
-                            "dpi_module",
-                            self.lv("Официальный модуль", "Official module"),
-                        ));
-                    }
-                    sections
-                }
-            }
+            Tab::TgProxy => vec![
+                (
+                    "tgproxy_connection",
+                    self.lv("Подключение", "Connection"),
+                ),
+                (
+                    "tgproxy_settings",
+                    self.lv("Настройки прокси", "Proxy settings"),
+                ),
+                (
+                    "tgproxy_log",
+                    self.lv("Журнал Telegram-прокси", "Telegram proxy log"),
+                ),
+                (
+                    "tgproxy_integrity",
+                    self.lv("Официальный модуль", "Official module"),
+                ),
+            ],
+            Tab::Dpi => vec![
+                ("dpi_run", self.lv("Проверка", "Checks")),
+                (
+                    "dpi_settings",
+                    self.lv("Настройки DPI-детектора", "DPI detector settings"),
+                ),
+                (
+                    "dpi_log",
+                    self.lv("Журнал DPI-детектора", "DPI detector log"),
+                ),
+                (
+                    "dpi_module",
+                    self.lv("Официальный модуль", "Official module"),
+                ),
+            ],
             Tab::AppSettings => vec![
                 (
                     "app_settings_launch",

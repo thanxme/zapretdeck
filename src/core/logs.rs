@@ -200,14 +200,9 @@ pub fn clear_tgproxy_logs() {
 }
 
 pub(crate) const DPI_LOG_BASE: &str = "dpi";
-pub(crate) const DPI_OFFICIAL_LOG_BASE: &str = "dpi-official";
 
 pub fn dpi_log_path() -> PathBuf {
     logs_dir().join(format!("{DPI_LOG_BASE}.log"))
-}
-
-pub fn dpi_official_log_path() -> PathBuf {
-    logs_dir().join(format!("{DPI_OFFICIAL_LOG_BASE}.log"))
 }
 
 pub(crate) fn rotated_dpi_log_path(base: &str, idx: usize) -> PathBuf {
@@ -253,35 +248,23 @@ pub fn append_dpi_log(line: &str) {
     append_dpi_named(DPI_LOG_BASE, line);
 }
 
-/// Appends one formatted line to `logs\dpi-official.log` (detailed output of
-/// the official module) with the same rotation policy.
-pub fn append_dpi_official_log(line: &str) {
-    let _guard = DPI_LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    append_dpi_named(DPI_OFFICIAL_LOG_BASE, line);
-}
-
 pub fn clear_dpi_logs() {
     let _guard = DPI_LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _ = fs::remove_file(dpi_log_path());
-    let _ = fs::remove_file(dpi_official_log_path());
-    for base in [DPI_LOG_BASE, DPI_OFFICIAL_LOG_BASE] {
-        for idx in 1..=APP_LOG_ROTATED {
-            let _ = fs::remove_file(rotated_dpi_log_path(base, idx));
-        }
+    for idx in 1..=APP_LOG_ROTATED {
+        let _ = fs::remove_file(rotated_dpi_log_path(DPI_LOG_BASE, idx));
     }
     let _ = fs::remove_dir(logs_dir());
 }
 
 /// True when any current or rotated DPI log file exists on disk.
 pub fn dpi_log_files_exist() -> bool {
-    if dpi_log_path().is_file() || dpi_official_log_path().is_file() {
+    if dpi_log_path().is_file() {
         return true;
     }
-    for base in [DPI_LOG_BASE, DPI_OFFICIAL_LOG_BASE] {
-        for idx in 1..=APP_LOG_ROTATED {
-            if rotated_dpi_log_path(base, idx).is_file() {
-                return true;
-            }
+    for idx in 1..=APP_LOG_ROTATED {
+        if rotated_dpi_log_path(DPI_LOG_BASE, idx).is_file() {
+            return true;
         }
     }
     false
@@ -315,12 +298,6 @@ pub(crate) fn read_dpi_named_tail(base: &str, max_lines: usize) -> Vec<String> {
 /// (manager and native engine; oldest first).
 pub fn read_dpi_log_tail(max_lines: usize) -> Vec<String> {
     read_dpi_named_tail(DPI_LOG_BASE, max_lines)
-}
-
-/// Reads at most `max_lines` latest persisted official-module detailed log
-/// lines (oldest first).
-pub fn read_dpi_official_log_tail(max_lines: usize) -> Vec<String> {
-    read_dpi_named_tail(DPI_OFFICIAL_LOG_BASE, max_lines)
 }
 
 /// Reads at most `max_lines` latest persisted Telegram-proxy manager log

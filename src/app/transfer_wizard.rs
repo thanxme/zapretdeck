@@ -196,8 +196,6 @@ fn setting_label(ru: bool, key: &str) -> String {
         "watchdog_rule_required" => if ru { "Сторож: обязательные цели" } else { "Watchdog: required targets" },
         "watchdog_rule_optional" => if ru { "Сторож: необязательные цели" } else { "Watchdog: optional targets" },
         "watchdog_rule_internet_down" => if ru { "Сторож: без интернета" } else { "Watchdog: no internet" },
-        "tgproxy_engine" => if ru { "Движок Telegram-прокси" } else { "Telegram proxy engine" },
-        "dpi_engine" => if ru { "Движок DPI-детектора" } else { "DPI detector engine" },
         "dpi_tests" => if ru { "Тесты DPI-детектора" } else { "DPI detector tests" },
         "dpi_domains" => if ru { "Домены DPI-детектора" } else { "DPI detector domains" },
         "dpi_concurrency" => if ru { "Потоков DPI-детектора" } else { "DPI detector concurrency" },
@@ -240,7 +238,7 @@ fn setting_value(ru: bool, key: &str, value: &str) -> String {
             _ => if ru { "строгое" } else { "strict" },
         }
         .to_string(),
-        "tgproxy_engine" | "dpi_engine" => match value {
+        "tgproxy_engine" => match value { // legacy key, ignored on import
             "native" => if ru { "встроенный" } else { "built-in" },
             "official" => if ru { "официальный модуль" } else { "official module" },
             _ => value,
@@ -751,10 +749,8 @@ impl App {
             bypass_running: self.status.winws,
             service: self.status.service.clone(),
             driver,
-            tg_engine: self.settings.tgproxy_engine.clone(),
             tg_component: tgproxy::installed_info().map(|i| i.version),
             tg_native_running: self.tgproxy_native_is_running() || self.native_proxy.is_some(),
-            dpi_engine: self.settings.dpi_engine.clone(),
             dpi_component: crate::dpi::installed_info().map(|i| i.version),
             dpi_summary,
             settings_lines,

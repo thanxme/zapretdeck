@@ -9,21 +9,14 @@ impl App {
         let present = self.tg_present;
         let installed = self.tg_installed.clone();
         let status = self.tg_status.clone();
-        let engine_now = self.settings.tgproxy_engine.clone();
-        let mut engine = engine_now.clone();
-        let engine_native = engine_now == "native";
         let native_running = self.tgproxy_native_is_running();
-        let handshake_warned = engine_native && native_running && self.tg_handshake_warned;
+        let handshake_warned = native_running && self.tg_handshake_warned;
         let handshake_warning = if handshake_warned {
             self.tg_handshake_warning_text()
         } else {
             String::new()
         };
-        let running = if engine_native {
-            native_running
-        } else {
-            matches!(status, tgproxy::ProcessStatus::Running { .. })
-        };
+        let running = native_running;
         let external_info = match &status {
             tgproxy::ProcessStatus::ExternalRunning { pid, path } => {
                 Some((*pid, path.clone()))
@@ -86,10 +79,10 @@ impl App {
 
         let t_conn = self.lv("Подключение", "Connection");
         let t_settings = self.lv("Настройки прокси", "Proxy settings");
-        let t_integrity_upd = self.lv("Официальный клиент", "Official client");
+        let t_integrity_upd = self.lv("Официальный модуль", "Official module");
         let t_desc = self.lv(
-            "Локальный MTProto-прокси для Telegram Desktop, передающий трафик через WebSocket. В ZapretDeck встроен нативный движок на Rust; дополнительно можно скачать официальный клиент tg-ws-proxy от Flowseal (GitHub, MIT). Это отдельное решение, не входящее в zapret.",
-            "Local MTProto proxy for Telegram Desktop that forwards traffic over WebSocket. ZapretDeck includes a built-in native Rust engine; optionally you can download the official tg-ws-proxy client by Flowseal (GitHub, MIT). It is a separate solution, not part of zapret.",
+            "Локальный MTProto-прокси для Telegram Desktop, передающий трафик через WebSocket. В ZapretDeck встроен нативный движок на Rust. Официальный клиент tg-ws-proxy от Flowseal (GitHub, MIT) — отдельная программа, не входящая в zapret; скачать, открыть или удалить её можно в разделе «Официальный модуль».",
+            "Local MTProto proxy for Telegram Desktop that forwards traffic over WebSocket. ZapretDeck includes a built-in native Rust engine. The official tg-ws-proxy client by Flowseal (GitHub, MIT) is a separate application, not part of zapret; download, open or remove it in the “Official module” section.",
         );
         let b_download = self.lv("Скачать и установить", "Download and install");
         let b_open_official_module = self.lv("Открыть официальный модуль", "Open official module");
@@ -105,45 +98,21 @@ impl App {
         let b_stop_external = self.lv("Остановить другой TgWsProxy…", "Stop the other TgWsProxy…");
         let b_import = self.lv("Импортировать настройки…", "Import settings…");
 
-        let (status_txt, status_color) = if engine_native {
-            if native_running {
-                (self.l("работает", "running").to_string(), p.success)
-            } else {
-                (
-                    self.l("остановлен", "stopped").to_string(),
-                    p.text_secondary,
-                )
-            }
+        let (status_txt, status_color) = if native_running {
+            (self.l("работает", "running").to_string(), p.success)
         } else {
-            match &status {
-                tgproxy::ProcessStatus::Running { .. } => {
-                    (self.l("работает", "running").to_string(), p.success)
-                }
-                tgproxy::ProcessStatus::ExternalRunning { .. } => (
-                    self.l("запущен другой экземпляр", "another instance is running")
-                        .to_string(),
-                    p.warning,
-                ),
-                tgproxy::ProcessStatus::Stopped => (
-                    self.l("остановлен", "stopped").to_string(),
-                    p.text_secondary,
-                ),
-            }
+            (
+                self.l("остановлен", "stopped").to_string(),
+                p.text_secondary,
+            )
         };
-        let version_txt = if engine_native {
-            self.lv("встроенный (Rust)", "built-in (Rust)")
-        } else {
-            installed
-                .as_ref()
-                .map(|i| i.version.clone())
-                .unwrap_or_else(|| self.lv("неизвестна", "unknown"))
-        };
+        let version_txt = self.lv("встроенный (Rust)", "built-in (Rust)");
         let addr_txt = format!("{}:{}", saved_cfg.host, saved_cfg.port);
         let secret_txt = saved_cfg.secret.clone();
         let link_row = format!("{}: {}", self.lv("Ссылка", "Link"), link);
         let note_external = self.lv(
-            "Обнаружен запущенный TgWsProxy не из папки ZapretDeck. Остановите его, чтобы освободить порт и избежать конфликта с выбранным движком.",
-            "A TgWsProxy instance not from the ZapretDeck folder is running. Stop it to free the port and avoid a conflict with the selected engine.",
+            "Обнаружен запущенный TgWsProxy не из папки ZapretDeck. Остановите его, чтобы освободить порт и избежать конфликта со встроенным прокси.",
+            "A TgWsProxy instance not from the ZapretDeck folder is running. Stop it to free the port and avoid a conflict with the built-in proxy.",
         );
         let note_import = self.lv(
             "Найдены настройки другого tg-ws-proxy, отличающиеся от настроек ZapretDeck. Их можно импортировать: хост, порт, секрет, DC → IP и остальные общие параметры.",
@@ -212,33 +181,12 @@ impl App {
         );
         let t_verbose = self.lv("Подробный журнал", "Verbose log");
         let verbose_hint = self.lv(
-            "Писать подробные отладочные события: для нативного движка — в журнал Telegram-прокси (раздел «Журнал Telegram-прокси»), для официального клиента — в его собственный proxy.log (уровень DEBUG вместо INFO).",
-            "Write detailed debug events: for the native engine into the Telegram proxy log (the “Telegram proxy log” section), for the official client into its own proxy.log (DEBUG level instead of INFO).",
+            "Писать подробные отладочные события нативного движка в журнал Telegram-прокси (раздел «Журнал Telegram-прокси»).",
+            "Write detailed debug events of the native engine into the Telegram proxy log (the “Telegram proxy log” section).",
         );
         let t_save_note = self.lv(
             "Кнопка «Сохранить основные настройки» применяет адрес, порт и секрет; запущенный прокси перезапускается автоматически. Остальные параметры находятся в «Дополнительных настройках». Общие настройки хранятся в %APPDATA%\\ZapretDeck\\tgproxy\\config.json; для официального клиента они копируются в его папку.",
             "The “Save basic settings” button applies the address, port and secret; the running proxy restarts automatically. Other options are under “Advanced settings”. Shared settings are stored in %APPDATA%\\ZapretDeck\\tgproxy\\config.json; for the official client they are copied into its folder.",
-        );
-        let t_engine = self.lv("Движок", "Engine");
-        let e_native = self.lv(
-            "Нативный движок (встроенный)",
-            "Native engine (built-in)",
-        );
-        let e_official = self.lv(
-            "Официальный клиент tg-ws-proxy",
-            "Official tg-ws-proxy client",
-        );
-        let engine_details_hint = self.lv(
-            "Нативный движок поддерживает пул WebSocket-соединений (DC → IP, SNI и fronting), HTTP/2 для медиа через CF Proxy, CF Proxy WebSocket fallback (список Flowseal или свои домены), Cloudflare Worker и прямое TCP-подключение к DC как резерв. Официальный клиент — отдельное приложение Flowseal с собственным значком в трее. При переключении запущенного движка активные соединения Telegram прерываются.",
-            "The native engine supports a WebSocket pool (DC → IP, SNI and fronting), HTTP/2 for media through CF Proxy, CF Proxy WebSocket fallback (Flowseal list or custom domains), Cloudflare Worker and a direct TCP connection to the DC as fallback. The official client is a separate Flowseal application with its own tray icon. Switching a running engine interrupts active Telegram connections.",
-        );
-        let native_engine_note = self.lv(
-            "Нативный движок на Rust встроен в ZapretDeck, не требует скачивания и поддерживает те же маршруты, что и официальный клиент. При переключении движка запущенный прокси перезапускается.",
-            "The built-in native Rust engine needs no download and supports the same routes as the official client. Switching engines restarts a running proxy.",
-        );
-        let official_engine_note = self.lv(
-            "Официальный клиент tg-ws-proxy (Flowseal, MIT) — отдельное приложение: ZapretDeck скачивает его в %APPDATA%\\ZapretDeck\\tgws, открывает и удаляет; запуск, настройки и обновления — в самом клиенте.",
-            "The official tg-ws-proxy client (Flowseal, MIT) is a separate application: ZapretDeck downloads it into %APPDATA%\\ZapretDeck\\tgws, opens and removes it; launching, settings and updates are handled by the client itself.",
         );
         let module_missing_official = self.lv(
             "Официальный клиент tg-ws-proxy не установлен.",
@@ -303,96 +251,8 @@ impl App {
         draw_card(ui, &p, |ui| {
             draw_card_title(ui, &p, &t_conn);
             draw_muted(ui, &p, &t_desc);
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(t_engine.as_str())
-                        .font(font_semi(TEXT_CARD))
-                        .color(p.text),
-                );
-                ui.add_space(6.0);
-                if draw_hint(ui, &p, &engine_details_hint) {
-                    hint_popup = Some(engine_details_hint.clone());
-                }
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if draw_radio(ui, &p, engine == "native", &e_native) {
-                    engine = "native".into();
-                }
-                ui.add_space(18.0);
-                if draw_radio(ui, &p, engine == "official", &e_official) {
-                    engine = "official".into();
-                }
-            });
-            ui.add_space(6.0);
-            if engine == "native" {
-                draw_muted(ui, &p, &native_engine_note);
-            } else {
-                draw_muted(ui, &p, &official_engine_note);
-            }
-            if engine == "official" {
-                draw_separator(ui, &p, 12.0, 12.0);
-                if present {
-                    ui.horizontal(|ui| {
-                        let (r, _) =
-                            ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
-                        ui.painter().circle_filled(r.center(), 4.0, p.success);
-                        ui.label(
-                            RichText::new(official_installed_txt.as_str())
-                                .font(font_reg(TEXT_BODY))
-                                .color(p.text),
-                        );
-                        if let Some(info) = installed.as_ref() {
-                            ui.add_space(4.0);
-                            egui::Frame::none()
-                                .fill(p.accent_soft)
-                                .stroke(Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 90)))
-                                .rounding(Rounding::same(5.0))
-                                .inner_margin(Margin::symmetric(7.0, 1.5))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(format!("v{}", info.version))
-                                            .font(font_semi(TEXT_CAPTION))
-                                            .color(p.accent),
-                                    );
-                                });
-                        }
-                    });
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if draw_btn(
-                            ui,
-                            &p,
-                            &b_open_official_module,
-                            BtnKind::Primary,
-                            true,
-                        ) {
-                            action = Some(Action::TgProxyOpenModule);
-                        }
-                        ui.add_space(10.0);
-                        if draw_btn(ui, &p, &b_remove, BtnKind::Danger, !busy) {
-                            action = Some(Action::TgProxyRemove);
-                        }
-                    });
-                    ui.add_space(8.0);
-                    draw_muted(ui, &p, &remove_note);
-                } else {
-                    ui.label(
-                        RichText::new(module_missing_official.as_str())
-                            .font(font_reg(TEXT_MUTED))
-                            .color(p.warning),
-                    );
-                    ui.add_space(8.0);
-                    if draw_btn(ui, &p, &b_download, BtnKind::Primary, !busy) {
-                        action = Some(Action::TgProxyDownload);
-                    }
-                    ui.add_space(8.0);
-                    draw_muted(ui, &p, &download_hint);
-                }
-            }
-            if engine_native {
             draw_separator(ui, &p, 12.0, 12.0);
+
             if let Some(path) = &import_candidate {
                 ui.add(
                     egui::Label::new(
@@ -621,7 +481,6 @@ impl App {
                     });
                 ui.add_space(10.0);
                 draw_muted(ui, &p, &native_note);
-            }
             if busy {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -636,7 +495,6 @@ impl App {
             }
         });
 
-        if engine_native {
         self.nav_anchor(ui, "tgproxy_settings");
         ui.add_space(12.0);
         draw_category(ui, &p, &t_settings);
@@ -895,12 +753,14 @@ impl App {
             self.tgproxy_log_section(ui, &p, &mut hint_popup, &mut action);
         });
 
-        if present {
-            self.nav_anchor(ui, "tgproxy_integrity");
-            ui.add_space(12.0);
-            draw_category(ui, &p, &t_integrity_upd);
-            draw_card(ui, &p, |ui| {
-                draw_card_title(ui, &p, &official_module_heading);
+        // The official client is a separate program: download / open / remove
+        // lives in its own section, like the DPI detector official module.
+        self.nav_anchor(ui, "tgproxy_integrity");
+        ui.add_space(12.0);
+        draw_category(ui, &p, &t_integrity_upd);
+        draw_card(ui, &p, |ui| {
+            draw_card_title(ui, &p, &official_module_heading);
+            if present {
                 ui.horizontal(|ui| {
                     let (r, _) =
                         ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
@@ -938,9 +798,21 @@ impl App {
                 });
                 ui.add_space(8.0);
                 draw_muted(ui, &p, &remove_note);
-            });
-        }
-        }
+            } else {
+                ui.label(
+                    RichText::new(module_missing_official.as_str())
+                        .font(font_reg(TEXT_MUTED))
+                        .color(p.warning),
+                );
+                ui.add_space(8.0);
+                if draw_btn(ui, &p, &b_download, BtnKind::Primary, !busy) {
+                    action = Some(Action::TgProxyDownload);
+                }
+                ui.add_space(8.0);
+                draw_muted(ui, &p, &download_hint);
+            }
+        });
+
         self.tg_host = host;
         self.tg_port = port_s;
         self.tg_secret = secret;
@@ -1014,9 +886,6 @@ impl App {
             }
         }
 
-        if engine != self.settings.tgproxy_engine {
-            self.tgproxy_apply_engine(engine);
-        }
 
         if let Some(body) = hint_popup.take() {
             self.modal = Some(Modal {

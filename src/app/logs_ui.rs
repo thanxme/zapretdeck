@@ -62,7 +62,8 @@ impl App {
         }
         let mut show_raw = self.tg_log_show_raw;
         let mut legend_open = self.tg_log_legend_open;
-        let source_official = self.settings.tgproxy_engine == "official";
+        // The official client is a separate program; the log always shows the built-in proxy output.
+        let source_official = false;
         if source_official && self.tg_present {
             let now = ui.ctx().input(|i| i.time);
             if now >= self.tg_official_log_refresh_at {
@@ -731,24 +732,14 @@ impl App {
     pub(super) fn ensure_dpi_log_cache(
         &mut self,
         ui: &egui::Ui,
-        source_official: bool,
-        fallback: Option<&str>,
         limit: usize,
         ru: bool,
         p: &Palette,
         content_w: f32,
     ) {
         let limit = limit.clamp(100, 4000);
-        let gen = if let Some(text) = fallback {
-            fast_text_hash(text).wrapping_add(1)
-        } else if source_official {
-            self.dpi_official_log_gen
-        } else {
-            self.dpi_log_gen
-        };
-        let flags = (source_official as u32)
-            | (((fallback.is_some()) as u32) << 1)
-            | ((ru as u32) << 2);
+        let gen = self.dpi_log_gen;
+        let flags = (ru as u32) << 1;
         if !self
             .dpi_log_vcache
             .key_changed(2, gen, content_w, flags, limit as u32)
@@ -758,44 +749,27 @@ impl App {
         let max_w = (content_w - 4.0).max(120.0);
         let App {
             dpi_log,
-            dpi_official_log,
             dpi_log_vcache,
             ..
         } = self;
         let mut last_day = String::new();
-        if let Some(text) = fallback {
-            let lines: Vec<&str> = text.lines().collect();
-            let start = lines.len().saturating_sub(limit);
-            for (idx, line) in lines[start..].iter().enumerate() {
-                let color = dpi_error_line_color(p, line);
-                let job = simple_log_job(line, color, max_w);
-                let height = measured_log_height(ui, job);
-                dpi_log_vcache.push_row(idx as u32, height);
-            }
-        } else {
-            let entries: &Vec<String> = if source_official {
-                dpi_official_log
-            } else {
-                dpi_log
-            };
-            let start = entries.len().saturating_sub(limit);
-            for (idx, line) in entries[start..].iter().enumerate() {
-                let color = dpi_error_line_color(p, line);
-                let job = simple_log_job(line, color, max_w);
-                let height = measured_log_height(ui, job);
-                if let Some(day) = dpi_line_day(line) {
-                    if day != last_day {
-                        dpi_log_vcache
-                            .day_marks
-                            .push((dpi_log_vcache.total_h, format_log_day(&day)));
-                        last_day = day;
-                    }
+        let entries: &Vec<String> = dpi_log;
+        let start = entries.len().saturating_sub(limit);
+        for (idx, line) in entries[start..].iter().enumerate() {
+            let color = dpi_error_line_color(p, line);
+            let job = simple_log_job(line, color, max_w);
+            let height = measured_log_height(ui, job);
+            if let Some(day) = dpi_line_day(line) {
+                if day != last_day {
+                    dpi_log_vcache
+                        .day_marks
+                        .push((dpi_log_vcache.total_h, format_log_day(&day)));
+                    last_day = day;
                 }
-                dpi_log_vcache.push_row(idx as u32, height);
             }
+            dpi_log_vcache.push_row(idx as u32, height);
         }
     }
-
     pub(super) fn dpi_log_push(&mut self, line: String) {
         if self.quitting || self.no_save_on_exit {
             return;
@@ -810,20 +784,4 @@ impl App {
         }
         self.dpi_log_gen = self.dpi_log_gen.wrapping_add(1);
     }
-
-    pub(super) fn dpi_official_log_push(&mut self, line: String) {
-        if self.quitting || self.no_save_on_exit {
-            return;
-        }
-        if self.settings.dpi_log_to_file {
-            core::append_dpi_official_log(&line);
-        }
-        self.dpi_official_log.push(line);
-        if self.dpi_official_log.len() > 4000 {
-            let drain = self.dpi_official_log.len() - 4000;
-            self.dpi_official_log.drain(0..drain);
-        }
-        self.dpi_official_log_gen = self.dpi_official_log_gen.wrapping_add(1);
-    }
-
 }

@@ -203,16 +203,16 @@ impl App {
             );
         }
 
-        if present {
-            self.nav_anchor(ui, "dpi_module");
-            ui.add_space(16.0);
-            draw_category(ui, &p, &self.lv("Официальный модуль", "Official module"));
-            draw_card(ui, &p, |ui| {
-                draw_card_title(
-                    ui,
-                    &p,
-                    &self.lv("Официальный модуль DPI-детектор", "Official DPI detector module"),
-                );
+        self.nav_anchor(ui, "dpi_module");
+        ui.add_space(16.0);
+        draw_category(ui, &p, &self.lv("Официальный модуль", "Official module"));
+        draw_card(ui, &p, |ui| {
+            draw_card_title(
+                ui,
+                &p,
+                &self.lv("Официальный модуль DPI-детектор", "Official DPI detector module"),
+            );
+            if present {
                 ui.horizontal(|ui| {
                     let (r, _) =
                         ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
@@ -256,7 +256,7 @@ impl App {
                         &p,
                         &self.lv("Открыть официальный модуль", "Open official module"),
                         BtnKind::Primary,
-                        true,
+                        !running && !busy,
                     ) {
                         *action = Some(Action::DpiOpenModule);
                     }
@@ -276,11 +276,34 @@ impl App {
                     ui,
                     &p,
                     self.lv(
-                        "Удаляются только файлы модуля в %APPDATA%\\ZapretDeck\\dpidetector. Файлы zapret и настройки ZapretDeck не затрагиваются.",
-                        "Only module files in %APPDATA%\\ZapretDeck\\dpidetector are removed. zapret files and ZapretDeck settings are not touched.",
+                        "Runnin4ik/dpi-detector (MIT) — отдельная программа с собственным меню проверок. ZapretDeck скачивает её в %APPDATA%\\ZapretDeck\\dpidetector, открывает в отдельном окне и удаляет. Удаляются только файлы модуля; файлы zapret и настройки ZapretDeck не затрагиваются.",
+                        "Runnin4ik/dpi-detector (MIT) is a separate program with its own check menu. ZapretDeck downloads it into %APPDATA%\\ZapretDeck\\dpidetector, opens it in a separate window and removes it. Only module files are removed; zapret files and ZapretDeck settings are not touched.",
                     ),
                 );
-            });
-        }
+            } else {
+                ui.label(
+                    RichText::new(self.lv(
+                        "Официальный модуль ещё не установлен.",
+                        "The official module is not installed yet.",
+                    ))
+                    .size(TEXT_MUTED)
+                    .color(p.warning),
+                );
+                ui.add_space(8.0);
+                let install_label = self.lv("Скачать и установить", "Download and install");
+                if draw_btn(ui, &p, &install_label, BtnKind::Primary, !busy && !running) {
+                    *action = Some(Action::DpiInstallLatest);
+                }
+                ui.add_space(8.0);
+                draw_muted(
+                    ui,
+                    &p,
+                    self.lv(
+                        "Загрузка с GitHub (Runnin4ik/dpi-detector) · проверка SHA-256 · папка %APPDATA%\\ZapretDeck\\dpidetector. Модуль нужен только для открытия отдельной программы: все проверки ZapretDeck выполняет встроенный движок.",
+                        "Download from GitHub (Runnin4ik/dpi-detector) · SHA-256 check · folder %APPDATA%\\ZapretDeck\\dpidetector. The module is only needed to open the separate program: ZapretDeck runs all checks with its built-in engine.",
+                    ),
+                );
+            }
+        });
     }
 }

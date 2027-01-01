@@ -19,6 +19,7 @@ pub enum RecId {
     BypassTune,
     Sni,
     Telegram,
+    FakeIp,
     Conflicts,
     Hosts,
     Admin,
@@ -206,7 +207,7 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
 
     // ---- No internet -----------------------------------------------------
     if let Some(net) = &rep.net {
-        if net.ipv4.is_none() && net.ipv6.is_none() {
+        if net.no_public_ip || (net.ipv4.is_none() && net.ipv6.is_none()) {
             out.push(rec(
                 RecId::NoInternet,
                 RecSeverity::Warning,
@@ -225,8 +226,37 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
     // ---- DNS hijack / UDP DNS failure -----------------------------------
     if let Some(dns) = &rep.dns {
         let udp_down = dns.udp_total > 0 && dns.udp_ok == 0;
-        if !dns.hijack.is_empty() || udp_down {
-            let first_hijack = dns.hijack.first().cloned().unwrap_or_default();
+        let hijacked = !dns.hijack.is_empty() || !dns.hijacked_brands.is_empty();
+        let other_subst = dns.subst_sub.saturating_sub(dns.fakeip_sub);
+        if dns.fakeip_sub > 0 {
+            let why_ru = format!(
+                "IP-адреса из диапазона Fake-IP (198.18.0.0/15) обнаружены у {} из {} проверенных UDP-резолверов. Так работают прокси и VPN с Fake-IP (xray/sing-box в режиме TUN, Happ и др.) или фильтрация провайдера. Источник — «Доступность DNS».",
+                dns.fakeip_sub, dns.subst_total
+            );
+            let why_en = format!(
+                "Fake-IP range addresses (198.18.0.0/15) were found on {} of {} tested UDP resolvers. This is how proxies and VPNs with Fake-IP work (xray/sing-box in TUN mode, Happ, etc.) or how an ISP filters DNS. Source — “DNS availability”.",
+                dns.fakeip_sub, dns.subst_total
+            );
+            out.push(rec(
+                RecId::FakeIp,
+                RecSeverity::Warning,
+                "DNS-ответы перехватывает Fake-IP",
+                "DNS responses are intercepted by Fake-IP",
+                why_ru,
+                why_en,
+                "Настройки DNS не меняем. Для точной диагностики DNS отключите прокси/Fake-IP на время проверки.",
+                "DNS settings are left untouched. For accurate DNS diagnostics, disable the proxy/Fake-IP during the check.",
+                vec![act(FixKind::Dismiss, RecActionStyle::Normal)],
+                false,
+            ));
+        }
+        if hijacked || udp_down || other_subst > 0 {
+            let first_hijack = dns
+                .hijack
+                .first()
+                .or_else(|| dns.hijacked_brands.first())
+                .cloned()
+                .unwrap_or_default();
             if ctx.dns.adapter.is_none() {
                 out.push(rec(
                     RecId::DohNoAdapter,
@@ -296,10 +326,21 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
                     .as_ref()
                     .map(|a| a.name.as_str())
                     .unwrap_or("");
-                let (why_ru, why_en) = if !first_hijack.is_empty() {
+                let (why_ru, why_en) = if hijacked && !first_hijack.is_empty() {
                     (
                         format!("DNS-ответы подменяются: {first_hijack}. Источник — «Доступность DNS»."),
                         format!("DNS responses are substituted: {first_hijack}. Source — “DNS availability”."),
+                    )
+                } else if other_subst > 0 {
+                    (
+                        format!(
+                            "UDP-резолверы отдают подменённые ответы: {other_subst} из {} проверенных. Источник — «Доступность DNS».",
+                            dns.subst_total
+                        ),
+                        format!(
+                            "UDP resolvers return substituted answers: {other_subst} of {} tested. Source — “DNS availability”.",
+                            dns.subst_total
+                        ),
                     )
                 } else {
                     (
@@ -338,8 +379,19 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
     let mut bad_domains: Vec<String> = Vec::new();
     if let Some(dom) = &rep.domains {
         for row in &dom.rows {
-            let bad = |s: &str| !s.is_empty() && !s.eq_ignore_ascii_case("OK");
-            if bad(&row.http) || bad(&row.tls12) || bad(&row.tls13) {
+            let bad = |status: &str, kind: &str| -> bool {
+                if !kind.is_empty() {
+                    kind != "ok"
+                } else {
+                    !status.is_empty()
+                        && !status.eq_ignore_ascii_case("OK")
+                        && !status.eq_ignore_ascii_case("REDIR")
+                }
+            };
+            if bad(&row.http, &row.http_kind)
+                || bad(&row.tls12, &row.tls12_kind)
+                || bad(&row.tls13, &row.tls13_kind)
+            {
                 bad_domains.push(row.domain.clone());
             }
         }
@@ -365,9 +417,11 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
         bypass_issue = true;
         let mut why_ru = Vec::new();
         let mut why_en = Vec::new();
-        let mut refs: Vec<&str> = Vec::new();
+        let mut refs_ru: Vec<&str> = Vec::new();
+        let mut refs_en: Vec<&str> = Vec::new();
         if dom_issue {
-            refs.push("Домены");
+            refs_ru.push("Домены");
+            refs_en.push("Domains");
             if bad_domains.is_empty() {
                 why_ru.push("Домены доступны не полностью (HTTP/TLS).".to_string());
                 why_en.push("Some domains are not fully available (HTTP/TLS).".to_string());
@@ -384,7 +438,8 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
         }
         if let Some(tcp) = &rep.tcp16 {
             if tcp_issue {
-                refs.push("TCP 16–20 KB");
+                refs_ru.push("TCP 16–20 KB");
+                refs_en.push("TCP 16–20 KB");
                 let dropped = if tcp.blocked > 0 {
                     tcp.blocked
                 } else {
@@ -400,7 +455,8 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
                 ));
             }
         }
-        let refs_txt = refs.join(", ");
+        let refs_txt_ru = refs_ru.join(", ");
+        let refs_txt_en = refs_en.join(", ");
         if !ctx.bypass_running {
             need_admin = true;
             let strategy = ctx
@@ -409,8 +465,8 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
                 .unwrap_or_else(|| "—".to_string());
             why_ru.push("Обход сейчас не запущен.".to_string());
             why_en.push("The bypass is not running.".to_string());
-            why_ru.push(format!("Источник: {refs_txt}."));
-            why_en.push(format!("Source: {refs_txt}."));
+            why_ru.push(format!("Источник: {refs_txt_ru}."));
+            why_en.push(format!("Source: {refs_txt_en}."));
             out.push(rec(
                 RecId::BypassStart,
                 RecSeverity::Action,
@@ -438,8 +494,8 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
                 .unwrap_or_else(|| "—".to_string());
             why_ru.push(format!("Обход уже запущен ({strategy}), но ограничения остаются."));
             why_en.push(format!("The bypass is already running ({strategy}), but restrictions remain."));
-            why_ru.push(format!("Источник: {refs_txt}."));
-            why_en.push(format!("Source: {refs_txt}."));
+            why_ru.push(format!("Источник: {refs_txt_ru}."));
+            why_en.push(format!("Source: {refs_txt_en}."));
             out.push(rec(
                 RecId::BypassTune,
                 RecSeverity::Action,
@@ -459,16 +515,21 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
     }
     if !bypass_issue {
         if let Some(sni) = &rep.sni {
-            if !sni.groups.is_empty() {
+            let found_groups: Vec<&crate::dpi_native::SniGroup> = sni
+                .groups
+                .iter()
+                .filter(|g| !g.found.is_empty())
+                .collect();
+            if !found_groups.is_empty() {
                 need_admin = true;
                 let mut parts_ru = Vec::new();
                 let mut parts_en = Vec::new();
-                for g in sni.groups.iter().take(3) {
+                for g in found_groups.iter().take(3) {
                     let names = g.found.join(", ");
                     parts_ru.push(format!("{} ({}): {names}", g.asn, g.ip));
                     parts_en.push(format!("{} ({}): {names}", g.asn, g.ip));
                 }
-                let more = sni.groups.len().saturating_sub(3);
+                let more = found_groups.len().saturating_sub(3);
                 let tail_ru = if more > 0 {
                     format!(" и ещё {more}")
                 } else {
@@ -482,8 +543,8 @@ pub fn build_recommendations(rep: &NativeReport, ctx: &RecContext) -> Vec<Recomm
                 out.push(rec(
                     RecId::Sni,
                     RecSeverity::Action,
-                    format!("Найдены рабочие SNI ({})", sni.groups.len()),
-                    format!("Working SNI values found ({})", sni.groups.len()),
+                    format!("Найдены рабочие SNI ({})", found_groups.len()),
+                    format!("Working SNI values found ({})", found_groups.len()),
                     format!(
                         "Подобраны SNI для доступа к ограниченным провайдерам: {}{tail_ru}. Источник — «Белые SNI».",
                         parts_ru.join("; ")
@@ -708,7 +769,11 @@ mod tests {
                 dot_total: 4,
                 dot_ok: 4,
                 hijack: vec!["example.com → 10.10.34.1".into()],
-                rows: Vec::new(),
+                hijacked_brands: vec!["example.com".into()],
+                resolvers_total: 4,
+                subst_sub: 1,
+                subst_total: 4,
+                ..Default::default()
             }),
             ..Default::default()
         }
@@ -726,9 +791,13 @@ mod tests {
                     DomainRow {
                         domain: "youtube.com".into(),
                         ip: "142.250.0.1".into(),
-                        http: "ОШИБКА".into(),
-                        tls12: "ОШИБКА".into(),
-                        tls13: "ОШИБКА".into(),
+                        http: "TIMEOUT".into(),
+                        tls12: "TIMEOUT".into(),
+                        tls13: "TIMEOUT".into(),
+                        http_kind: "err".into(),
+                        tls12_kind: "err".into(),
+                        tls13_kind: "err".into(),
+                        ..Default::default()
                     },
                     DomainRow {
                         domain: "example.com".into(),
@@ -736,8 +805,13 @@ mod tests {
                         http: "OK".into(),
                         tls12: "OK".into(),
                         tls13: "OK".into(),
+                        http_kind: "ok".into(),
+                        tls12_kind: "ok".into(),
+                        tls13_kind: "ok".into(),
+                        ..Default::default()
                     },
                 ],
+                ..Default::default()
             }),
             ..Default::default()
         }
@@ -968,12 +1042,27 @@ mod tests {
     fn sni_groups_offer_strategy_picker_when_no_bypass_issue() {
         let rep = NativeReport {
             sni: Some(SniSummary {
-                groups: vec![SniGroup {
-                    asn: "AS12345".into(),
-                    ip: "203.0.113.10".into(),
-                    found: vec!["example.org".into(), "example.net".into()],
-                }],
-                checked: 1,
+                groups: vec![
+                    SniGroup {
+                        asn: "AS12345".into(),
+                        ip: "203.0.113.10".into(),
+                        provider: "Example".into(),
+                        found: vec!["example.org".into(), "example.net".into()],
+                        status: "found".into(),
+                        ..Default::default()
+                    },
+                    SniGroup {
+                        asn: "AS54321".into(),
+                        ip: "198.51.100.7".into(),
+                        provider: "Other".into(),
+                        status: "not_found".into(),
+                        ..Default::default()
+                    },
+                ],
+                checked: 2,
+                detected_as: 2,
+                found_as: 1,
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -981,5 +1070,44 @@ mod tests {
         let sni = recs.iter().find(|r| r.id == RecId::Sni).expect("sni");
         assert!(sni.title_ru.contains("AS12345") || sni.why_ru.contains("AS12345"));
         assert_eq!(sni.actions[0].kind, FixKind::PickStrategy);
+        assert!(sni.title_ru.contains("1"));
+        assert!(!sni.why_ru.contains("Other"));
+    }
+
+    #[test]
+    fn fakeip_warns_without_offering_doh() {
+        let rep = NativeReport {
+            dns: Some(DnsSummary {
+                udp_total: 4,
+                udp_ok: 4,
+                doh_total: 4,
+                doh_ok: 4,
+                subst_total: 3,
+                subst_sub: 3,
+                fakeip_sub: 3,
+                fakeip_total: 3,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let recs = build_recommendations(&rep, &adapter_ctx());
+        let f = recs.iter().find(|r| r.id == RecId::FakeIp).expect("fakeip");
+        assert_eq!(f.severity, RecSeverity::Warning);
+        assert!(!f.wizard);
+        assert!(f.why_ru.contains("Fake-IP"));
+        assert!(!recs.iter().any(|r| r.id == RecId::Doh));
+    }
+
+    #[test]
+    fn no_internet_uses_public_ip_flag() {
+        let rep = NativeReport {
+            net: Some(NetInfo {
+                no_public_ip: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let recs = build_recommendations(&rep, &adapter_ctx());
+        assert!(recs.iter().any(|r| r.id == RecId::NoInternet));
     }
 }

@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -144,9 +144,6 @@ enum Tab {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TgProxyAction {
-    Start,
-    Stop,
-    Restart,
     StopExternal,
 }
 
@@ -302,15 +299,6 @@ fn measured_log_height(ui: &egui::Ui, job: egui::text::LayoutJob) -> f32 {
     ui.fonts(|f| f.layout_job(job)).size().y + 2.0
 }
 
-fn fast_text_hash(text: &str) -> u64 {
-    let mut h = 1469598103934665603u64;
-    for &b in text.as_bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(1099511628211);
-    }
-    h
-}
-
 /// One virtualized block of the DPI results view. Blocks are rebuilt only
 /// when the report, language, theme or width changes; painting only touches
 /// blocks intersecting the visible clip rect.
@@ -333,7 +321,6 @@ enum ResultBlockKind {
 #[derive(Default)]
 struct ResultBlocksCache {
     valid: bool,
-    official: bool,
     gen: u64,
     width_q: u32,
     flags: u32,
@@ -927,11 +914,7 @@ enum Msg {
     },
     TgProxyRemoveDone(Result<(), String>),
     TgProxyLogLine(String),
-    TgProxySwitchDone {
-        target: String,
-        was_running: bool,
-        result: Result<(), String>,
-    },
+
     DpiStage(dpi_native::StageCode),
     DpiProgress {
         test: u8,
@@ -939,16 +922,8 @@ enum Msg {
         total: usize,
         label: String,
     },
-    DpiLine {
-        line: String,
-        official: bool,
-    },
     DpiNativeLine(dpi_native::NativeEvent),
     DpiDone(Result<dpi_native::NativeReport, String>),
-    DpiOfficialDone {
-        code: i32,
-        error: Option<String>,
-    },
     DpiInstallDone {
         result: Result<(String, Option<PathBuf>), String>,
     },
@@ -1024,7 +999,6 @@ enum Action {
     DpiClearResults,
     DpiClearReports,
     DpiSelectHistory(String),
-    DpiOpenLastReport,
     DpiOpenModule,
     TgProxyOpenModule,
     /// DPI diagnostics fixes (2.4): safe, reversible actions only.
@@ -1633,7 +1607,8 @@ pub struct App {
     tg_no_secure: bool,
     tg_verbose: bool,
 
-    // DPI Detector (Runnin4ik/dpi-detector): native engine and official module.
+    // DPI Detector (Runnin4ik/dpi-detector): native engine (full parity with
+    // the official module checks) and the optional official module binary.
     dpi_present: bool,
     dpi_installed: Option<dpi::InstalledInfo>,
     dpi_busy: bool,
@@ -1641,17 +1616,14 @@ pub struct App {
     dpi_last_poll: Option<Instant>,
     dpi_running: bool,
     dpi_cancel: Arc<AtomicBool>,
-    dpi_child_pid: Arc<AtomicU32>,
     dpi_log: Vec<String>,
     dpi_log_gen: u64,
-    dpi_official_log_gen: u64,
     dpi_log_vcache: LogLayoutCache,
     dpi_report: Option<dpi_native::NativeReport>,
     dpi_result_gen: u64,
     dpi_results_cache: ResultBlocksCache,
     dpi_stage: String,
     dpi_progress: Option<(usize, usize, String)>,
-    dpi_official_code: Option<i32>,
     dpi_connect_timeout_edit: String,
     dpi_read_timeout_edit: String,
     dpi_proxy_edit: String,
@@ -1668,14 +1640,10 @@ pub struct App {
     dpi_domains_open: bool,
     dpi_advanced_open: bool,
     dpi_concurrency_edit: u32,
-    dpi_official_log: Vec<String>,
     dpi_log_expanded: bool,
     dpi_log_legend_open: bool,
-    dpi_official_report: Option<dpi_report::OfficialReport>,
     dpi_history: Vec<dpi_report::HistoryEntry>,
     dpi_selected_history: Option<String>,
-    dpi_selected_native_history: Option<String>,
-    dpi_selected_official_history: Option<String>,
     dpi_history_filter: String,
     // Whether the full check-history list is expanded under the recent tiles.
     dpi_history_open: bool,
@@ -1686,7 +1654,6 @@ pub struct App {
     dpi_report_header: Option<DpiReportHeader>,
     dpi_run_started_text: String,
     dpi_run_tests_text: String,
-    dpi_run_report_path: Option<PathBuf>,
 
     // Persisted notification history (top-left bell).
     notices: Vec<Notice>,

@@ -261,17 +261,14 @@ impl App {
             dpi_last_poll: None,
             dpi_running: false,
             dpi_cancel: Arc::new(AtomicBool::new(false)),
-            dpi_child_pid: Arc::new(AtomicU32::new(0)),
             dpi_log: Vec::new(),
             dpi_log_gen: 0,
-            dpi_official_log_gen: 0,
             dpi_log_vcache: LogLayoutCache::default(),
             dpi_report: None,
             dpi_result_gen: 0,
             dpi_results_cache: ResultBlocksCache::default(),
             dpi_stage: String::new(),
             dpi_progress: None,
-            dpi_official_code: None,
             dpi_connect_timeout_edit,
             dpi_read_timeout_edit,
             dpi_proxy_edit,
@@ -288,14 +285,10 @@ impl App {
             dpi_domains_open,
             dpi_advanced_open: false,
             dpi_concurrency_edit,
-            dpi_official_log: Vec::new(),
             dpi_log_expanded: false,
             dpi_log_legend_open: false,
-            dpi_official_report: None,
             dpi_history: Vec::new(),
             dpi_selected_history: None,
-            dpi_selected_native_history: None,
-            dpi_selected_official_history: None,
             dpi_history_filter: String::new(),
             dpi_history_open: false,
             dpi_legend_open: false,
@@ -305,7 +298,6 @@ impl App {
             dpi_report_header: None,
             dpi_run_started_text: String::new(),
             dpi_run_tests_text: String::new(),
-            dpi_run_report_path: None,
             notices: load_notices(),
             notif_open: false,
             help_open: false,
@@ -344,9 +336,7 @@ impl App {
         app.dpi_select_latest_history();
         let dpi_log_limit = app.settings.dpi_log_display_lines.clamp(100, 4000) as usize;
         app.dpi_log = core::read_dpi_log_tail(dpi_log_limit);
-        app.dpi_official_log = core::read_dpi_official_log_tail(dpi_log_limit);
         app.dpi_log_gen = app.dpi_log_gen.wrapping_add(1);
-        app.dpi_official_log_gen = app.dpi_official_log_gen.wrapping_add(1);
 
         // Status is read once here (startup) and again only after actions that
         // can change it (starting a strategy manually/as a service, stopping,
@@ -476,28 +466,24 @@ impl App {
         // application was closed. An explicit Stop removes the marker, so a
         // stopped proxy stays stopped.
         if tgproxy::native_was_running() {
-            if app.settings.tgproxy_engine == "native" {
-                match app.tgproxy_native_start() {
-                    Ok(()) => {
-                        app.push_tg_log(
-                            "[INFO] Native Telegram proxy started automatically after restart.",
-                        );
-                        let text = app.lv(
-                            "Нативный движок Telegram-прокси запущен автоматически.",
-                            "The native Telegram proxy engine was started automatically.",
-                        );
-                        app.notify(NoticeKind::Success, text);
-                    }
-                    Err(e) => {
-                        let msg = app.tgproxy_native_error_text(&e);
-                        app.push_tg_log(&format!(
-                            "[ERROR] Native Telegram proxy autostart failed: {e}"
-                        ));
-                        app.notify(NoticeKind::Error, msg);
-                    }
+            match app.tgproxy_native_start() {
+                Ok(()) => {
+                    app.push_tg_log(
+                        "[INFO] Native Telegram proxy started automatically after restart.",
+                    );
+                    let text = app.lv(
+                        "Нативный движок Telegram-прокси запущен автоматически.",
+                        "The native Telegram proxy engine was started automatically.",
+                    );
+                    app.notify(NoticeKind::Success, text);
                 }
-            } else {
-                tgproxy::mark_native_running(false);
+                Err(e) => {
+                    let msg = app.tgproxy_native_error_text(&e);
+                    app.push_tg_log(&format!(
+                        "[ERROR] Native Telegram proxy autostart failed: {e}"
+                    ));
+                    app.notify(NoticeKind::Error, msg);
+                }
             }
         }
 

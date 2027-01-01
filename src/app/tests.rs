@@ -1,42 +1,6 @@
     use super::*;
 
     #[test]
-    fn official_text_localization_covers_warnings_and_statuses() {
-        let ru = false;
-        assert_eq!(
-            dpi_localize_official_text("недоступен", ru),
-            "unavailable"
-        );
-        assert_eq!(
-            dpi_localize_official_text("НЕДОСТУПНЫ 0/5", ru),
-            "BLOCKED 0/5"
-        );
-        assert_eq!(
-            dpi_localize_official_text("ЗАМЕДЛЕНИЕ + ОБРЫВ", ru),
-            "SLOW + DROP"
-        );
-        assert_eq!(
-            dpi_localize_official_text(
-                "Провайдер подменяет ответы UDP DNS на заглушки или ложные NXDOMAIN/EMPTY/TIMEOUT",
-                ru
-            ),
-            "Your ISP substitutes UDP DNS responses with stubs or fake NXDOMAIN/EMPTY/TIMEOUT"
-        );
-        assert_eq!(
-            dpi_localize_official_text("У 3 сайтов обнаружен DNS FAIL", ru),
-            "DNS FAIL detected on 3 sites"
-        );
-        assert_eq!(
-            dpi_localize_official_text("DNS: 194.0.5.3: выход н/д", ru),
-            "DNS: 194.0.5.3: exit n/a"
-        );
-        assert_eq!(
-            dpi_localize_official_text("НЕДОСТУПНО", true),
-            "НЕДОСТУПНО"
-        );
-    }
-
-    #[test]
     fn running_strategy_match_and_stop_bypass_wording() {
         let list = vec![
             "general (ALT).bat".to_string(),
@@ -93,6 +57,32 @@
                 true
             ),
             "DNS подмена: rutor.info"
+        );
+        assert_eq!(
+            native_event_text(
+                &NativeEvent::TcpSummary {
+                    ok: 8,
+                    total: 10,
+                    blocked: 1,
+                    mixed: 1,
+                    elapsed_ms: 2500,
+                },
+                false
+            ),
+            "TCP 16–20 KB: OK 8/10 | blocked 1 | mixed 1 | 2.5 s"
+        );
+        assert_eq!(
+            native_event_text(
+                &NativeEvent::SniRow {
+                    asn: "AS1".into(),
+                    ip: "1.2.3.4".into(),
+                    found: vec!["example.org".into()],
+                    ban: true,
+                    detail: "TIMEOUT".into(),
+                },
+                true
+            ),
+            "SNI AS1 (1.2.3.4): example.org · бан: TIMEOUT"
         );
     }
 
@@ -223,14 +213,6 @@
         assert!(!super::dialogs::modal_allows_outside_click(true, 1, 2));
         // The dialog was already open on the previous frame: outside click closes.
         assert!(super::dialogs::modal_allows_outside_click(true, 1, 1));
-    }
-
-    #[test]
-    fn dpi_controls_follow_engine_and_module_presence() {
-        assert!(super::dpi_page::dpi_controls_available("native", false));
-        assert!(super::dpi_page::dpi_controls_available("native", true));
-        assert!(!super::dpi_page::dpi_controls_available("official", false));
-        assert!(super::dpi_page::dpi_controls_available("official", true));
     }
 
     #[test]

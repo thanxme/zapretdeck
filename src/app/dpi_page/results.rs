@@ -17,20 +17,6 @@ impl App {
         if let Some(rep) = &self.dpi_report {
             return dpi_report::native_verdict(rep);
         }
-        if let Some(off) = &self.dpi_official_report {
-            if !off.verdict.is_empty() {
-                return off.verdict.clone();
-            }
-        }
-        if let Some(code) = self.dpi_official_code {
-            return if code == -1 {
-                "cancelled".into()
-            } else if code == 0 {
-                "unknown".into()
-            } else {
-                "error".into()
-            };
-        }
         String::new()
     }
 
@@ -38,7 +24,6 @@ impl App {
         &mut self,
         ui: &egui::Ui,
         p: &Palette,
-        official: bool,
         width: f32,
     ) {
         let width = width.max(80.0);
@@ -47,18 +32,13 @@ impl App {
             | (theme_index(&self.settings.theme) << 1);
         let gen = self.dpi_result_gen;
         let changed = !self.dpi_results_cache.valid
-            || self.dpi_results_cache.official != official
             || self.dpi_results_cache.gen != gen
             || self.dpi_results_cache.width_q != width_q
             || self.dpi_results_cache.flags != flags;
         if !changed {
             return;
         }
-        let blocks = if official {
-            self.dpi_official_result_blocks(p)
-        } else {
-            self.dpi_native_result_blocks(p)
-        };
+        let blocks = self.dpi_native_result_blocks(p);
         let mut heights = Vec::with_capacity(blocks.len());
         for block in &blocks {
             heights.push(result_block_height(ui, p, block, width));
@@ -72,7 +52,6 @@ impl App {
         }
         let cache = &mut self.dpi_results_cache;
         cache.valid = true;
-        cache.official = official;
         cache.gen = gen;
         cache.width_q = width_q;
         cache.flags = flags;
@@ -85,10 +64,9 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         p: &Palette,
-        official: bool,
     ) {
         let width = ui.available_width().max(80.0);
-        self.dpi_result_blocks_ensure(ui, p, official, width);
+        self.dpi_result_blocks_ensure(ui, p, width);
         let n = self.dpi_results_cache.blocks.len();
         if n == 0 {
             return;
@@ -127,92 +105,398 @@ impl App {
         }
     }
 
+    /// Formats a value/tone pair for DNS provider table cells.
+    fn dns_cell_status(
+        prefix: &str,
+        c: &dpi_native::DnsCell,
+        p: &Palette,
+    ) -> Option<(String, Color32)> {
+        if c.text.trim().is_empty() {
+            return None;
+        }
+        Some((format!("{prefix} {}", c.text), dpi_tone_color(p, &c.kind)))
+    }
+
     pub(in crate::app) fn dpi_native_result_blocks(&self, p: &Palette) -> Vec<ResultBlockKind> {
         let mut blocks: Vec<ResultBlockKind> = Vec::new();
         let Some(rep) = &self.dpi_report else {
             return blocks;
         };
+        let ru = self.settings.lang == "ru";
+
+        // ---- Test 0: network and system ----------------------------------
         if let Some(info) = &rep.net {
             blocks.push(ResultBlockKind::SectionTitle {
                 text: self.lv("Сеть и система", "Network and system"),
             });
+            let ip_txt = |v: &Option<String>| {
+                v.clone().unwrap_or_else(|| {
+                    self.lv("недоступен", "unavailable").to_string()
+                })
+            };
+            let ttlb = |v: &Option<u32>| -> Option<(String, Color32)> {
+                v.map(|ms| (format!("{ms} ms"), p.text_secondary))
+            };
+            // IPv4
+            let mut v4_status = Vec::new();
+            let mut v4_detail = String::new();
+            if let Some(v4) = &info.v4 {
+                if v4.timed_out {
+                    v4_status.push((self.lv("timeout", "timeout").to_string(), p.error));
+                }
+                if let Some((s, col)) = ttlb(&v4.ttlb_ms) {
+                    v4_status.push((format!("TTLB {s}"), col));
+                }
+                let mut parts: Vec<String> = Vec::new();
+                if let Some(sn) = &v4.subnet {
+                    parts.push(format!("{}: {sn}", self.lv("Подсеть", "Subnet")));
+                }
+                v4_detail = parts.join(" · ");
+            }
             blocks.push(result_row_block(
                 self.lv("Внешний IPv4", "External IPv4"),
-                Vec::new(),
-                info.ipv4.as_deref().unwrap_or("—"),
+                v4_status,
+                if v4_detail.is_empty() {
+                    ip_txt(&info.ipv4)
+                } else {
+                    format!("{} · {v4_detail}", ip_txt(&info.ipv4))
+                },
             ));
+            // IPv6
+            let mut v6_status = Vec::new();
+            let mut v6_detail = String::new();
+            if let Some(v6) = &info.v6 {
+                if v6.timed_out {
+                    v6_status.push((self.lv("timeout", "timeout").to_string(), p.error));
+                }
+                if let Some((s, col)) = ttlb(&v6.ttlb_ms) {
+                    v6_status.push((format!("TTLB {s}"), col));
+                }
+                if let Some(sn) = &v6.subnet {
+                    v6_detail = format!("{}: {sn}", self.lv("Подсеть", "Subnet"));
+                }
+            }
             blocks.push(result_row_block(
                 self.lv("Внешний IPv6", "External IPv6"),
-                Vec::new(),
-                info.ipv6.as_deref().unwrap_or("—"),
+                v6_status,
+                if v6_detail.is_empty() {
+                    ip_txt(&info.ipv6)
+                } else {
+                    format!("{} · {v6_detail}", ip_txt(&info.ipv6))
+                },
             ));
-            let dns_txt = if info.dns.is_empty() {
-                "—".to_string()
-            } else {
-                info.dns.join(", ")
+            // Org / Location (from Team Cymru).
+            let org_line = |v: &dpi_native::IpInfo| -> Option<String> {
+                match (&v.org, &v.asn) {
+                    (Some(o), Some(a)) if !o.is_empty() => Some(format!("{o} (AS{a})")),
+                    (Some(o), _) if !o.is_empty() => Some(o.clone()),
+                    (_, Some(a)) => Some(format!("AS{a}")),
+                    _ => None,
+                }
+            };
+            let v4_org = info.v4.as_ref().and_then(org_line);
+            let v6_org = info.v6.as_ref().and_then(org_line);
+            let org_txt = match (&v4_org, &v6_org) {
+                (Some(a), Some(b)) if a != b => {
+                    format!("{a} (v4) · {b} (v6)")
+                }
+                (Some(a), _) => a.clone(),
+                (_, Some(b)) => b.clone(),
+                _ => "—".to_string(),
             };
             blocks.push(result_row_block(
-                self.lv("Системный DNS", "System DNS"),
+                self.lv("Провайдер (Org)", "Provider (Org)"),
                 Vec::new(),
-                dns_txt,
+                org_txt,
             ));
-            if info.bypass.is_empty() {
-                let st = self.lv("не обнаружены", "not detected");
+            let cc_line = |v: &dpi_native::IpInfo| v.cc.clone().filter(|c| !c.is_empty());
+            let v4_cc = info.v4.as_ref().and_then(cc_line);
+            let v6_cc = info.v6.as_ref().and_then(cc_line);
+            let cc_txt = match (&v4_cc, &v6_cc) {
+                (Some(a), Some(b)) if a != b => format!("{a} (v4) · {b} (v6)"),
+                (Some(a), _) => a.clone(),
+                (_, Some(b)) => b.clone(),
+                _ => "—".to_string(),
+            };
+            blocks.push(result_row_block(
+                self.lv("Расположение", "Location"),
+                Vec::new(),
+                cc_txt,
+            ));
+
+            // System DNS.
+            let sys = &info.system;
+            if let Some(os) = &sys.os {
                 blocks.push(result_row_block(
-                    self.lv("Обходы DPI / VPN", "DPI bypass / VPN"),
-                    vec![(st, p.success)],
+                    self.lv("ОС", "OS"),
+                    Vec::new(),
+                    os.clone(),
+                ));
+            }
+            if !info.dns.is_empty() {
+                let doh = &sys.doh;
+                let mut marked: Vec<String> = info
+                    .dns
+                    .iter()
+                    .map(|ip| {
+                        if doh.iter().any(|d| d == ip) {
+                            format!("{ip} (DoH)")
+                        } else {
+                            ip.clone()
+                        }
+                    })
+                    .collect();
+                if marked.is_empty() {
+                    marked = info.dns.clone();
+                }
+                let mut tail = String::new();
+                if let Some(name) = &sys.active_name {
+                    tail = format!(" ({name})");
+                }
+                blocks.push(result_row_block(
+                    self.lv("Системный DNS", "System DNS"),
+                    Vec::new(),
+                    format!("{}{tail}", marked.join(", ")),
+                ));
+            }
+            if let (Some(name), Some(ip)) = (&sys.active_name, &sys.active_ip) {
+                blocks.push(result_row_block(
+                    self.lv("Активный интерфейс", "Active interface"),
+                    Vec::new(),
+                    format!("{ip} ({name})"),
+                ));
+            }
+            if !sys.other_static.is_empty() {
+                let mut order: Vec<String> = Vec::new();
+                let mut by_name: std::collections::HashMap<String, Vec<String>> =
+                    std::collections::HashMap::new();
+                for (ip, name) in &sys.other_static {
+                    if !by_name.contains_key(name) {
+                        order.push(name.clone());
+                    }
+                    by_name.entry(name.clone()).or_default().push(ip.clone());
+                }
+                let doh = &sys.doh;
+                for (k, name) in order.iter().enumerate() {
+                    let ips: Vec<String> = by_name
+                        .get(name)
+                        .map(|v| {
+                            v.iter()
+                                .map(|ip| {
+                                    if doh.iter().any(|d| d == ip) {
+                                        format!("{ip} (DoH)")
+                                    } else {
+                                        ip.clone()
+                                    }
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let title = if k == 0 {
+                        self.lv("Неактивные DNS", "Inactive DNS").to_string()
+                    } else {
+                        String::new()
+                    };
+                    blocks.push(result_row_block(
+                        title,
+                        Vec::new(),
+                        format!("{} ({name})", ips.join(", ")),
+                    ));
+                }
+            }
+            if let Some(up) = &sys.upstream {
+                let label = sys
+                    .upstream_label
+                    .clone()
+                    .unwrap_or_else(|| self.lv("Резолвер роутера", "Router resolver").to_string());
+                blocks.push(result_row_block(label, Vec::new(), up.clone()));
+            }
+            if info.bypass.is_empty() {
+                let st = self.lv("не обнаружен", "not detected");
+                blocks.push(result_row_block(
+                    self.lv("Локальный обход DPI / VPN", "Local DPI bypass / VPN"),
+                    vec![(st.to_string(), p.success)],
                     "",
                 ));
             } else {
-                let st = self.lv("обнаружены", "detected");
-                let bypass = info.bypass.join(", ");
+                let st = self.lv("обнаружен", "detected");
                 blocks.push(result_row_block(
-                    self.lv("Обходы DPI / VPN", "DPI bypass / VPN"),
-                    vec![(st, p.warning)],
-                    bypass,
+                    self.lv("Локальный обход DPI / VPN", "Local DPI bypass / VPN"),
+                    vec![(st.to_string(), p.warning)],
+                    info.bypass.join(", "),
                 ));
             }
+            if info.no_public_ip {
+                let txt = self.lv(
+                    "Не удалось определить внешний IP-адрес (ни IPv4, ни IPv6). Проверьте подключение к сети.",
+                    "Could not determine the external IP address (neither IPv4 nor IPv6). Check the network connection.",
+                );
+                blocks.push(result_muted_block(txt, p));
+                blocks.push(ResultBlockKind::Gap(4.0));
+            }
         }
+
+        // ---- Test 1: DNS availability ------------------------------------
         if let Some(dns) = &rep.dns {
             blocks.push(ResultBlockKind::SectionTitle {
                 text: self.lv("Доступность DNS", "DNS availability"),
             });
-            let udp = format!("UDP {}/{}", dns.udp_ok, dns.udp_total);
-            let doh = format!("DoH {}/{}", dns.doh_ok, dns.doh_total);
-            let dot = format!("DoT {}/{}", dns.dot_ok, dns.dot_total);
-            let statuses = vec![
-                (udp, dpi_ratio_color(p, dns.udp_ok, dns.udp_total)),
-                (doh, dpi_ratio_color(p, dns.doh_ok, dns.doh_total)),
-                (dot, dpi_ratio_color(p, dns.dot_ok, dns.dot_total)),
-            ];
+            let udp = format!("{}/{} UDP", dns.udp_ok, dns.udp_total);
+            let doh = format!("{}/{} DoH", dns.doh_ok, dns.doh_total);
+            let dot = format!("{}/{} DoT", dns.dot_ok, dns.dot_total);
+            let mut statuses = vec![(doh, dpi_ratio_color(p, dns.doh_ok, dns.doh_total))];
+            if dns.dot_total > 0 {
+                statuses.push((dot, dpi_ratio_color(p, dns.dot_ok, dns.dot_total)));
+            }
+            statuses.push((udp, dpi_ratio_color(p, dns.udp_ok, dns.udp_total)));
             blocks.push(result_row_block(
-                self.lv("Сводка", "Summary"),
+                self.lv("DNS доступность", "DNS availability"),
                 statuses,
                 "",
             ));
-            for h in &dns.hijack {
-                let st = self.lv("ОБНАРУЖЕНА", "DETECTED");
-                blocks.push(result_row_block(
-                    self.lv("Подмена DNS", "DNS hijack"),
-                    vec![(st, p.error)],
-                    h.clone(),
-                ));
+            // Resolver hijack.
+            let hijack_status: Vec<(String, Color32)> = if dns.hijacked_brands.is_empty() {
+                vec![("—".to_string(), p.text_secondary)]
+            } else if dns.resolvers_total > 0 && dns.hijacked_brands.len() >= dns.resolvers_total {
+                vec![(self.lv("Все", "All").to_string(), p.error)]
+            } else {
+                vec![(dns.hijacked_brands.join(", "), p.error)]
+            };
+            blocks.push(result_row_block(
+                self.lv("Подмена резолвера", "Resolver substitution"),
+                hijack_status,
+                "",
+            ));
+            // Answer substitution.
+            if dns.subst_total > 0 {
+                if dns.fakeip_sub > 0 {
+                    let txt = if ru {
+                        format!("у {}/{} UDP", dns.fakeip_sub, dns.subst_total)
+                    } else {
+                        format!("{}/{} UDP", dns.fakeip_sub, dns.subst_total)
+                    };
+                    blocks.push(result_row_block(
+                        self.lv("FakeIP ответов", "FakeIP responses"),
+                        vec![(txt, p.warning)],
+                        "",
+                    ));
+                }
+                let rest = dns.subst_sub.saturating_sub(dns.fakeip_sub);
+                if rest > 0 {
+                    let txt = if ru {
+                        format!("у {}/{} UDP", rest, dns.subst_total)
+                    } else {
+                        format!("{}/{} UDP", rest, dns.subst_total)
+                    };
+                    let col = if rest == dns.subst_total { p.error } else { p.warning };
+                    blocks.push(result_row_block(
+                        self.lv("Подмена ответов", "Answer substitution"),
+                        vec![(txt, col)],
+                        "",
+                    ));
+                } else if dns.fakeip_sub == 0 {
+                    let txt = format!("0/{} UDP", dns.subst_total);
+                    blocks.push(result_row_block(
+                        self.lv("Подмена ответов", "Answer substitution"),
+                        vec![(txt, p.success)],
+                        "",
+                    ));
+                }
             }
-            for r in &dns.rows {
-                let status = if r.ok { "OK" } else { "FAIL" };
-                let color = if r.ok { p.success } else { p.error };
-                let detail = if r.detail.is_empty() {
-                    r.target.clone()
+            if dns.subst_sub > 0 {
+                let (title, body) = if dns.top_stub_fakeip {
+                    (
+                        self.lv(
+                            "DNS-ответы содержат FakeIP",
+                            "DNS responses contain FakeIP",
+                        )
+                        .to_string(),
+                        self.lv(
+                            "Для честной оценки DNS отключите прокси/FakeIP на время проверки.",
+                            "Disable the proxy/FakeIP during the check for an honest DNS assessment.",
+                        )
+                        .to_string(),
+                    )
                 } else {
-                    format!("{} — {}", r.target, r.detail)
+                    let stub_txt = match &dns.top_stub {
+                        Some(ip) => {
+                            if ru {
+                                format!(" IP-адрес заглушки провайдера — {ip}.")
+                            } else {
+                                format!(" Provider stub IP address — {ip}.")
+                            }
+                        }
+                        None => String::new(),
+                    };
+                    if ru {
+                        (
+                            "Ваш интернет-провайдер перехватывает DNS-запросы".to_string(),
+                            format!(
+                                "Провайдер подменяет ответы UDP DNS на заглушки или ложные NXDOMAIN/EMPTY/TIMEOUT.{stub_txt} Рекомендация: настройте DoH на устройстве/роутере, если еще не сделали этого."
+                            ),
+                        )
+                    } else {
+                        (
+                            "Your ISP intercepts DNS queries".to_string(),
+                            format!(
+                                "The provider substitutes UDP DNS responses with stubs or fake NXDOMAIN/EMPTY/TIMEOUT.{stub_txt} Recommendation: configure DoH on your device/router if you haven't already."
+                            ),
+                        )
+                    }
                 };
                 blocks.push(result_row_block(
-                    format!("{} · {}", r.kind, r.name),
-                    vec![(status.to_string(), color)],
-                    detail,
+                    title,
+                    Vec::new(),
+                    body,
                 ));
             }
+            // Provider table.
+            for prov in &dns.providers {
+                let mut st: Vec<(String, Color32)> = Vec::new();
+                for c in &prov.doh {
+                    if let Some(x) = Self::dns_cell_status("DoH", c, p) {
+                        st.push(x);
+                    }
+                }
+                for c in &prov.dot {
+                    if let Some(x) = Self::dns_cell_status("DoT", c, p) {
+                        st.push(x);
+                    }
+                }
+                for c in &prov.udp {
+                    if let Some(x) = Self::dns_cell_status("UDP", c, p) {
+                        st.push(x);
+                    }
+                }
+                let subst_prefix = self.lv("подмена", "subst");
+                for c in &prov.subst {
+                    if let Some(x) = Self::dns_cell_status(&subst_prefix, c, p) {
+                        st.push(x);
+                    }
+                }
+                if st.is_empty() {
+                    st.push(("—".to_string(), p.text_secondary));
+                }
+                let egress: Vec<String> = prov
+                    .egress
+                    .iter()
+                    .map(|c| c.text.clone())
+                    .filter(|t| !t.trim().is_empty())
+                    .collect();
+                let detail = if egress.is_empty() {
+                    String::new()
+                } else {
+                    if ru {
+                        format!("Реальный UDP резолвер: {}", egress.join(" · "))
+                    } else {
+                        format!("Real UDP resolver: {}", egress.join(" · "))
+                    }
+                };
+                blocks.push(result_row_block(prov.name.clone(), st, detail));
+            }
         }
+
+        // ---- Test 2: domains ----------------------------------------------
         if let Some(dom) = &rep.domains {
             blocks.push(ResultBlockKind::SectionTitle {
                 text: self.lv("Домены", "Domains"),
@@ -242,27 +526,146 @@ impl App {
                 let statuses = vec![
                     (
                         format!("HTTP {}", r.http),
-                        dpi_status_color(p, &r.http),
+                        dpi_tone_color(p, &r.http_kind),
                     ),
                     (
                         format!("TLS 1.2 {}", r.tls12),
-                        dpi_status_color(p, &r.tls12),
+                        dpi_tone_color(p, &r.tls12_kind),
                     ),
                     (
                         format!("TLS 1.3 {}", r.tls13),
-                        dpi_status_color(p, &r.tls13),
+                        dpi_tone_color(p, &r.tls13_kind),
                     ),
                 ];
-                blocks.push(result_row_block(r.domain.clone(), statuses, r.ip.clone()));
+                let detail = if r.detail.trim().is_empty() {
+                    r.ip.clone()
+                } else {
+                    format!("{} · {}", r.ip, r.detail.replace('\n', " · "))
+                };
+                blocks.push(result_row_block(r.domain.clone(), statuses, detail));
+            }
+            // DNS resolver notes (mirrors upstream "ИНФОРМАЦИЯ О DNS РЕЗОЛВЕ").
+            let stub_total: usize = dom.isp_stubs.iter().map(|(_, n)| *n).sum();
+            let local_total: usize = dom.local_stubs.iter().map(|(_, n)| *n).sum();
+            if dom.fakeip_stub_count > 0
+                || stub_total > 0
+                || local_total > 0
+                || dom.real_dns_fail > 0
+            {
+                blocks.push(result_row_block(
+                    self.lv("DNS-резолвер", "DNS resolver"),
+                    Vec::new(),
+                    "",
+                ));
+                if dom.fakeip_stub_count > 0 {
+                    let detail = if ru {
+                        format!(
+                            "Трафик перехватывается Fake-IP: у {} доменов",
+                            dom.fakeip_stub_count
+                        )
+                    } else {
+                        format!(
+                            "Traffic is intercepted by Fake-IP: {} domains",
+                            dom.fakeip_stub_count
+                        )
+                    };
+                    blocks.push(result_row_block(
+                        self.lv("Fake-IP", "Fake-IP"),
+                        vec![(self.lv("Обнаружено", "Detected").to_string(), p.warning)],
+                        detail,
+                    ));
+                }
+                if stub_total > 0 {
+                    let ips: Vec<&str> = dom.isp_stubs.iter().map(|(ip, _)| ip.as_str()).collect();
+                    let detail = if ips.len() <= 3 {
+                        if ru {
+                            format!(
+                                "DNS вернул IP заглушки провайдера ({}): у {stub_total} доменов",
+                                ips.join(", ")
+                            )
+                        } else {
+                            format!(
+                                "DNS returned provider stub IPs ({}): {stub_total} domains",
+                                ips.join(", ")
+                            )
+                        }
+                    } else if ru {
+                        format!("DNS вернул IP заглушки провайдера: у {stub_total} доменов")
+                    } else {
+                        format!("DNS returned provider stub IPs: {stub_total} domains")
+                    };
+                    blocks.push(result_row_block(
+                        self.lv("Заглушка провайдера", "ISP stub"),
+                        vec![(self.lv("DNS FAKE", "DNS FAKE").to_string(), p.error)],
+                        detail,
+                    ));
+                }
+                if local_total > 0 {
+                    let ips: Vec<&str> = dom.local_stubs.iter().map(|(ip, _)| ip.as_str()).collect();
+                    let detail = if ips.len() <= 3 {
+                        if ru {
+                            format!(
+                                "DNS вернул локальные IP (AdGuard/hosts/Pi-hole?): ({}): у {local_total} доменов",
+                                ips.join(", ")
+                            )
+                        } else {
+                            format!(
+                                "DNS returned local IPs (AdGuard/hosts/Pi-hole?): ({}): {local_total} domains",
+                                ips.join(", ")
+                            )
+                        }
+                    } else if ru {
+                        format!(
+                            "DNS вернул локальные IP (AdGuard/hosts/Pi-hole?): у {local_total} доменов"
+                        )
+                    } else {
+                        format!(
+                            "DNS returned local IPs (AdGuard/hosts/Pi-hole?): {local_total} domains"
+                        )
+                    };
+                    blocks.push(result_row_block(
+                        self.lv("Локальный IP", "Local IP"),
+                        vec![(self.lv("LOCAL IP", "LOCAL IP").to_string(), p.warning)],
+                        detail,
+                    ));
+                }
+                if dom.real_dns_fail > 0 {
+                    let detail = if ru {
+                        if dom.real_dns_fail == 1 {
+                            "У 1 сайта обнаружен DNS FAIL".to_string()
+                        } else {
+                            format!("У {} сайтов обнаружен DNS FAIL", dom.real_dns_fail)
+                        }
+                    } else if dom.real_dns_fail == 1 {
+                        "DNS FAIL detected on 1 site".to_string()
+                    } else {
+                        format!("DNS FAIL detected on {} sites", dom.real_dns_fail)
+                    };
+                    blocks.push(result_row_block(
+                        self.lv("DNS FAIL", "DNS FAIL"),
+                        vec![(self.lv("Не разрешились", "Unresolved").to_string(), p.error)],
+                        detail,
+                    ));
+                }
+                if stub_total > 0 || dom.real_dns_fail > 0 {
+                    let txt = self.lv(
+                        "Рекомендация: настройте DoH на вашем устройстве и роутере. После настройки сбросьте кеш DNS: ipconfig /flushdns.",
+                        "Recommendation: configure DoH on your device and router. After that, flush the DNS cache: ipconfig /flushdns.",
+                    );
+                    blocks.push(result_muted_block(txt, p));
+                    blocks.push(ResultBlockKind::Gap(4.0));
+                }
             }
         }
+
+        // ---- Test 3: TCP 16–20 KB ----------------------------------------
         if let Some(tcp) = &rep.tcp16 {
             blocks.push(ResultBlockKind::SectionTitle {
                 text: self.lv("TCP 16–20 KB", "TCP 16–20 KB"),
             });
             let ok = format!("OK {}/{}", tcp.ok, tcp.total);
-            let drops = format!("{} {}", self.lv("обрывы", "drops"), tcp.blocked);
-            let mixed = format!("{} {}", self.lv("смешанные", "mixed"), tcp.mixed);
+            let drops = format!("{} {}", self.lv("блок.", "blocked"), tcp.blocked);
+            let mixed = format!("{} {}", self.lv("смеш.", "mixed"), tcp.mixed);
             let mut statuses = vec![(ok, dpi_ratio_color(p, tcp.ok, tcp.total))];
             if tcp.blocked > 0 {
                 statuses.push((drops, p.error));
@@ -277,46 +680,144 @@ impl App {
                 elapsed_txt,
             ));
             for r in &tcp.rows {
-                let (label, col) = if r.status.starts_with("OK") || r.detail.starts_with("OK") {
-                    ("OK".to_string(), p.success)
-                } else if r.detail.contains("DETECTED") {
-                    ("DETECTED".to_string(), p.error)
-                } else {
-                    (r.status.clone(), p.warning)
-                };
+                let col = dpi_tone_color(p, &r.kind);
                 let detail = format!("{}:{} — {}", r.ip, r.port, r.detail);
                 blocks.push(result_row_block(
                     format!("{} · {} · {}", r.id, r.provider, r.asn),
-                    vec![(label, col)],
+                    vec![(r.status.clone(), col)],
                     detail,
                 ));
             }
         }
+
+        // ---- Test 4: whitelist SNI ---------------------------------------
         if let Some(sni) = &rep.sni {
             blocks.push(ResultBlockKind::SectionTitle {
                 text: self.lv("Белые SNI", "Whitelist SNI"),
             });
-            if sni.groups.is_empty() {
+            // Older history entries did not store the counters; fall back to
+            // the groups themselves so that they still render sensibly.
+            let detected_as = if sni.detected_as > 0 {
+                sni.detected_as
+            } else {
+                sni.groups.len()
+            };
+            let found_as = if sni.found_as > 0 {
+                sni.found_as
+            } else {
+                sni.groups.iter().filter(|g| !g.found.is_empty()).count()
+            };
+            if sni.no_blocked_as && detected_as == 0 {
                 blocks.push(result_muted_block(
                     self.lv(
-                        "Рабочие SNI не найдены или блокируемые AS не обнаружены.",
-                        "No working SNI found or no blocked AS detected.",
+                        "Ни одна AS не заблокирована — перебор SNI не нужен.",
+                        "No AS is blocked — no need to search for SNI.",
+                    ),
+                    p,
+                ));
+                blocks.push(ResultBlockKind::Gap(4.0));
+            } else if detected_as == 0 {
+                blocks.push(result_muted_block(
+                    self.lv(
+                        "Нет целей с портом 443 для теста белых SNI.",
+                        "No targets on port 443 for the whitelist SNI test.",
                     ),
                     p,
                 ));
                 blocks.push(ResultBlockKind::Gap(4.0));
             } else {
-                let found = self.lv("Найдены", "Found");
-                for g in &sni.groups {
-                    let names = g.found.join(", ");
+                if found_as > 0 {
+                    let txt = if ru {
+                        format!(
+                            "Найдено белых SNI: у {} из {} заблокированных AS",
+                            found_as, detected_as
+                        )
+                    } else {
+                        format!(
+                            "Whitelist SNI found: {} of {} blocked AS",
+                            found_as, detected_as
+                        )
+                    };
                     blocks.push(result_row_block(
-                        format!("{} ({})", g.asn, g.ip),
-                        vec![(found.clone(), p.success)],
-                        names,
+                        self.lv("Итог", "Verdict"),
+                        vec![(txt, p.success)],
+                        "",
                     ));
+                } else {
+                    let txt = if ru {
+                        format!(
+                            "Белые SNI не найдены ни для одной из {} заблокированных AS",
+                            detected_as
+                        )
+                    } else {
+                        format!(
+                            "No whitelist SNI found for any of {} blocked AS",
+                            detected_as
+                        )
+                    };
+                    blocks.push(result_row_block(
+                        self.lv("Итог", "Verdict"),
+                        vec![(txt, p.warning)],
+                        "",
+                    ));
+                }
+                let found_lbl = self.lv("Найден", "Found");
+                let ban_lbl = self.lv("Бан/рейт-лимит", "Ban/rate limit");
+                let none_lbl = self.lv("Не найден", "Not found");
+                for g in &sni.groups {
+                    let title = format!("{} · {} ({})", g.provider, g.asn, g.ip);
+                    match g.status.as_str() {
+                        "found" => {
+                            let mut pieces: Vec<String> = Vec::new();
+                            for (i, name) in g.found.iter().enumerate() {
+                                let note = g
+                                    .found_notes
+                                    .get(i)
+                                    .map(|s| s.trim())
+                                    .filter(|s| !s.is_empty());
+                                match note {
+                                    Some(n) => pieces.push(format!("{name} {n}")),
+                                    None => pieces.push(name.clone()),
+                                }
+                            }
+                            let mut detail = pieces.join(", ");
+                            if g.ban_after {
+                                detail.push_str(&format!(
+                                    " · {}",
+                                    self.lv("бан после", "ban after")
+                                ));
+                            }
+                            blocks.push(result_row_block(
+                                title,
+                                vec![(found_lbl.to_string(), p.success)],
+                                detail,
+                            ));
+                        }
+                        "ban" => {
+                            let detail = if g.ban_detail.trim().is_empty() {
+                                self.lv("все заблокированы", "all blocked").to_string()
+                            } else {
+                                format!("({})", g.ban_detail)
+                            };
+                            blocks.push(result_row_block(
+                                title,
+                                vec![(ban_lbl.to_string(), p.warning)],
+                                detail,
+                            ));
+                        }
+                        _ => {
+                            blocks.push(result_row_block(
+                                title,
+                                vec![(none_lbl.to_string(), p.error)],
+                                self.lv("все заблокированы", "all blocked").to_string(),
+                            ));
+                        }
+                    }
                 }
             }
         }
+
+        // ---- Test 5: Telegram --------------------------------------------
         if let Some(tg) = &rep.telegram {
             blocks.push(ResultBlockKind::SectionTitle {
                 text: "Telegram".to_string(),
@@ -335,7 +836,7 @@ impl App {
             };
             blocks.push(result_row_block(
                 self.lv("Итог", "Verdict"),
-                vec![(verdict, vcol)],
+                vec![(verdict.to_string(), vcol)],
                 "",
             ));
             let dc_col = if tg.dc_ok == tg.dc_total {
@@ -345,7 +846,7 @@ impl App {
             } else {
                 p.warning
             };
-            let dc_status = format!("{}/{}", tg.dc_ok, tg.dc_total);
+            let dc_status = format!("ОК {}/{}", tg.dc_ok, tg.dc_total);
             let dc_detail = tg
                 .dc_rows
                 .iter()
@@ -363,7 +864,7 @@ impl App {
                 vec![(dc_status, dc_col)],
                 dc_detail,
             ));
-            if tg.dc_ok < tg.dc_total {
+            if tg.dc_ok < tg.dc_total && tg.verdict != "ok" {
                 let note = if tg.dc_ok == 0 {
                     self.lv(
                         "Дата-центры не ответили на TCP-пинг. Это может быть особенностью сети или фильтрацией; итог по медиа-трафику указан отдельно.",
@@ -388,8 +889,11 @@ impl App {
                 })
                 .unwrap_or_default();
             let dl_detail = format!(
-                "{} · {} · {:.1} {}{}",
+                "{} · {} {} {} · {} · {:.1} {}{}",
+                self.lv("ср.", "avg"),
                 dpi_native::format_speed(tg.download.avg_bps),
+                self.lv("пик", "peak"),
+                dpi_native::format_speed(tg.download.peak_bps),
                 dpi_native::format_size(tg.download.bytes),
                 tg.download.duration_s,
                 time_unit,
@@ -409,8 +913,11 @@ impl App {
                 })
                 .unwrap_or_default();
             let ul_detail = format!(
-                "{} · {} · {:.1} {}{}",
+                "{} · {} {} {} · {} · {:.1} {}{}",
+                self.lv("ср.", "avg"),
                 dpi_native::format_speed(tg.upload.avg_bps),
+                self.lv("пик", "peak"),
+                dpi_native::format_speed(tg.upload.peak_bps),
                 dpi_native::format_size(tg.upload.bytes),
                 tg.upload.duration_s,
                 time_unit,
@@ -421,109 +928,6 @@ impl App {
                 vec![(ul_status, dpi_status_color(p, &tg.upload.status))],
                 ul_detail,
             ));
-        }
-        blocks
-    }
-
-    pub(in crate::app) fn dpi_official_result_blocks(&self, p: &Palette) -> Vec<ResultBlockKind> {
-        let ru = self.settings.lang == "ru";
-        let mut blocks: Vec<ResultBlockKind> = Vec::new();
-        if let Some(code) = self.dpi_official_code {
-            if code != 0 && code != -1 {
-                let txt = self.lv(
-                    &format!(
-                        "Официальный модуль завершился с кодом {code}. Подробности — в журнале DPI."
-                    ),
-                    &format!(
-                        "The official module exited with code {code}. See the DPI log for details."
-                    ),
-                );
-                blocks.push(ResultBlockKind::Text {
-                    text: txt,
-                    font: font_reg(TEXT_BODY),
-                    color: p.warning,
-                    space_after: 6.0,
-                });
-            } else if code == -1 {
-                let txt = self.lv(
-                    "Проверка остановлена до завершения — показаны полученные результаты.",
-                    "The check was stopped before completion — partial results are shown.",
-                );
-                blocks.push(ResultBlockKind::Text {
-                    text: txt,
-                    font: font_reg(TEXT_BODY),
-                    color: p.warning,
-                    space_after: 6.0,
-                });
-            }
-        }
-        let Some(rep) = &self.dpi_official_report else {
-            let txt = self.lv(
-                "Не удалось разобрать структурированный вывод модуля. Полный вывод доступен в журнале DPI (источник «Официальный модуль (подробно)»).",
-                "Could not parse the module's structured output. The full output is available in the DPI log (source “Official module (detailed)”).",
-            );
-            blocks.push(result_muted_block(txt, p));
-            return blocks;
-        };
-        let tg_media_ok = rep
-            .sections
-            .iter()
-            .find(|s| s.key == "summary")
-            .map(|s| {
-                s.rows
-                    .iter()
-                    .filter(|r| {
-                        (r.title == "TG Скачивание" || r.title == "TG Загрузка")
-                            && r.statuses.iter().any(|x| x.kind == "ok")
-                    })
-                    .count()
-                    >= 2
-            })
-            .unwrap_or(false);
-        let tg_dc_zero = dpi_report::official_telegram_dc_zero(rep);
-        let mut sections: Vec<&dpi_report::DpiSection> = rep.sections.iter().collect();
-        sections.sort_by_key(|s| dpi_section_order(&s.key));
-        for s in sections {
-            let title = match s.key.as_str() {
-                "summary" => self.lv("Итог официального модуля", "Official module summary"),
-                "network" => self.lv("Сеть и система", "Network and system"),
-                "dns" => self.lv("Доступность DNS", "DNS availability"),
-                "domains" => self.lv("Домены", "Domains"),
-                "tcp" => self.lv("TCP 16–20 KB", "TCP 16–20 KB"),
-                "sni" => self.lv("Белые SNI", "Whitelist SNI"),
-                "telegram" => "Telegram".to_string(),
-                _ => s.title.clone(),
-            };
-            blocks.push(ResultBlockKind::SectionTitle { text: title });
-            for row in &s.rows {
-                let row_title = dpi_localize_official_text(&row.title, ru);
-                let detail = dpi_localize_official_text(&row.detail, ru);
-                let statuses: Vec<(String, Color32)> = row
-                    .statuses
-                    .iter()
-                    .filter(|st| !st.text.is_empty())
-                    .map(|st| {
-                        (
-                            dpi_localize_official_text(&st.text, ru),
-                            dpi_tone_color(p, &st.kind),
-                        )
-                    })
-                    .collect();
-                blocks.push(result_row_block(row_title, statuses, detail));
-                if s.key == "telegram"
-                    && row.title == "TG Датацентры"
-                    && tg_media_ok
-                    && tg_dc_zero
-                    && row.statuses.iter().any(|x| x.text.contains("0/"))
-                {
-                    let note = self.lv(
-                        "Дата-центры не ответили на TCP-пинг. Это может быть особенностью сети или фильтрацией; итог по медиа-трафику — ОК.",
-                        "Data centers did not answer TCP ping. This may be a network feature or filtering; the media traffic verdict is OK.",
-                    );
-                    blocks.push(result_muted_block(note, p));
-                    blocks.push(ResultBlockKind::Gap(4.0));
-                }
-            }
         }
         blocks
     }

@@ -63,10 +63,6 @@ impl App {
         // written after cleanup.
         if self.dpi_running {
             self.dpi_cancel.store(true, Ordering::SeqCst);
-            let pid = self.dpi_child_pid.load(Ordering::SeqCst);
-            if pid != 0 {
-                core::kill_tree(pid);
-            }
         }
         self.no_save_on_exit = true;
         core::set_start_with_windows(false, false);

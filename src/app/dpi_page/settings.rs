@@ -8,28 +8,10 @@ impl App {
             || (self.busy && !self.dpi_running)
             || self.shared.dpi_op_busy.load(Ordering::SeqCst)
             || self.dpi_auto_ui_busy;
-        let present = self.dpi_present;
         // Parameters section.
         self.nav_anchor(ui, "dpi_settings");
         ui.add_space(16.0);
         draw_category(ui, &p, &self.lv("Настройки DPI-детектора", "DPI detector settings"));
-        let engine_is_native = self.settings.dpi_engine == "native";
-        // Same rule as the Telegram proxy page: while the official module is
-        // selected but not installed, its settings stay hidden behind an
-        // explanatory card. The native engine works without any downloads.
-        let settings_available = dpi_controls_available(&self.settings.dpi_engine, present);
-        if !settings_available {
-            draw_card(ui, &p, |ui| {
-                draw_muted(
-                    ui,
-                    &p,
-                    self.lv(
-                        "Настройки DPI-детектора недоступны, пока официальный модуль не установлен. Установите его в разделе «Официальный модуль» или выберите нативный движок.",
-                        "DPI detector settings are unavailable until the official module is installed. Install it in the “Official module” section or choose the native engine.",
-                    ),
-                );
-            });
-        } else {
         let ct_parsed = self
             .dpi_connect_timeout_edit
             .trim()
@@ -42,13 +24,12 @@ impl App {
             .parse::<f32>();
         let fields_dirty = self.dpi_concurrency_edit != self.settings.dpi_concurrency
             || self.dpi_proxy_edit.trim() != self.settings.dpi_proxy
-            || (engine_is_native
-                && (ct_parsed
-                    .map(|v| (v - self.settings.dpi_connect_timeout).abs() > 0.001)
-                    .unwrap_or(true)
-                    || rt_parsed
-                        .map(|v| (v - self.settings.dpi_read_timeout).abs() > 0.001)
-                        .unwrap_or(true)));
+            || ct_parsed
+                .map(|v| (v - self.settings.dpi_connect_timeout).abs() > 0.001)
+                .unwrap_or(true)
+            || rt_parsed
+                .map(|v| (v - self.settings.dpi_read_timeout).abs() > 0.001)
+                .unwrap_or(true);
         let mut ipv6 = self.settings.dpi_ipv6;
         let mut verbose = self.settings.dpi_verbose;
         let mut advanced_open = self.dpi_advanced_open;
@@ -83,30 +64,28 @@ impl App {
                     },
                 );
             });
-            if engine_is_native {
+            ui.add_space(8.0);
+            centered_row(ui, 34.0, |ui| {
+                ui.label(
+                    RichText::new(self.lv("Таймаут подключения, s", "Connect timeout, s"))
+                        .size(TEXT_BODY)
+                        .color(p.text_secondary),
+                );
                 ui.add_space(8.0);
-                centered_row(ui, 34.0, |ui| {
-                    ui.label(
-                        RichText::new(self.lv("Таймаут подключения, s", "Connect timeout, s"))
-                            .size(TEXT_BODY)
-                            .color(p.text_secondary),
-                    );
-                    ui.add_space(8.0);
-                    draw_input(ui, &p, &mut self.dpi_connect_timeout_edit, 70.0, "8");
-                    ui.add_space(16.0);
-                    ui.label(
-                        RichText::new(self.lv("Таймаут чтения, s", "Read timeout, s"))
-                            .size(TEXT_BODY)
-                            .color(p.text_secondary),
-                    );
-                    ui.add_space(8.0);
-                    draw_input(ui, &p, &mut self.dpi_read_timeout_edit, 70.0, "8");
-                });
-            }
+                draw_input(ui, &p, &mut self.dpi_connect_timeout_edit, 70.0, "8");
+                ui.add_space(16.0);
+                ui.label(
+                    RichText::new(self.lv("Таймаут чтения, s", "Read timeout, s"))
+                        .size(TEXT_BODY)
+                        .color(p.text_secondary),
+                );
+                ui.add_space(8.0);
+                draw_input(ui, &p, &mut self.dpi_read_timeout_edit, 70.0, "8");
+            });
             ui.add_space(10.0);
             let proxy_hint = self.lv(
-                "Прокси используется для TCP/TLS-проверок (домены, TCP 16–20 KB, SNI, Telegram). DNS-проверки (UDP/DoH/DoT) всегда идут напрямую. Официальный модуль получает прокси для всех своих проверок. Поддерживаются http://, https:// и socks5://.",
-                "The proxy is used for TCP/TLS checks (domains, TCP 16–20 KB, SNI, Telegram). DNS checks (UDP/DoH/DoT) always go directly. The official module receives the proxy for all of its checks. Supported schemes: http://, https:// and socks5://.",
+                "Прокси используется для TCP/TLS-проверок (домены, TCP 16–20 KB, SNI, Telegram) и DNS-проверок через SOCKS5. Поддерживаются http://, https:// и socks5://.",
+                "The proxy is used for TCP/TLS checks (domains, TCP 16–20 KB, SNI, Telegram) and DNS checks over SOCKS5. Supported schemes: http://, https:// and socks5://.",
             );
             centered_row(ui, 34.0, |ui| {
                 ui.label(
@@ -186,15 +165,13 @@ impl App {
                 ui.add_space(8.0);
                 draw_separator(ui, &p, 0.0, 8.0);
                 ui.horizontal(|ui| {
-                    if engine_is_native {
-                        let _ = draw_toggle(
-                            ui,
-                            &p,
-                            &mut ipv6,
-                            &self.lv("Использовать IPv6", "Use IPv6"),
-                        );
-                        ui.add_space(16.0);
-                    }
+                    let _ = draw_toggle(
+                        ui,
+                        &p,
+                        &mut ipv6,
+                        &self.lv("Использовать IPv6", "Use IPv6"),
+                    );
+                    ui.add_space(16.0);
                     let _ = draw_toggle(
                         ui,
                         &p,
@@ -206,17 +183,10 @@ impl App {
                 draw_muted(
                     ui,
                     &p,
-                    if engine_is_native {
-                        self.lv(
-                            "Тумблеры применяются сразу. При включённом подробном выводе в журнал пишутся дополнительные события проверок.",
-                            "Toggles apply immediately. With verbose output enabled, additional check events are written to the log.",
-                        )
-                    } else {
-                        self.lv(
-                            "Тумблеры применяются сразу. В режиме официального модуля таймауты и IPv6 задаются его встроенной конфигурацией; из этого раздела модулю передаются ограничение параллельных запросов, прокси и подробный вывод.",
-                            "Toggles apply immediately. In official module mode, timeouts and IPv6 come from its built-in configuration; concurrency, proxy and verbose output are passed from this section.",
-                        )
-                    },
+                    self.lv(
+                        "Тумблеры применяются сразу. При включённом подробном выводе в журнал пишутся дополнительные события проверок.",
+                        "Toggles apply immediately. With verbose output enabled, additional check events are written to the log.",
+                    ),
                 );
             }
             });
@@ -225,7 +195,7 @@ impl App {
             self.dpi_advanced_open = advanced_open;
         }
         if !running && !busy {
-            if engine_is_native && ipv6 != self.settings.dpi_ipv6 {
+            if ipv6 != self.settings.dpi_ipv6 {
                 self.settings.dpi_ipv6 = ipv6;
                 self.save_settings();
             }
@@ -233,7 +203,6 @@ impl App {
                 self.settings.dpi_verbose = verbose;
                 self.save_settings();
             }
-        }
         }
     }
 
@@ -265,8 +234,8 @@ impl App {
                 "Save DPI detector log to disk",
             );
             let log_hint = self.lv(
-                "Журнал хранит ход проверки и подробный вывод официального модуля. При включённой записи на диск ведутся два файла: logs\\dpi.log (нативный движок и менеджер) и logs\\dpi-official.log (подробный вывод официального модуля); каждый ротируется до 3 файлов по 2 MB. Отчёты и история управляются в карточке «Отчёты DPI-детектора» ниже; очистка журнала не удаляет отчёты и историю.",
-                "The log stores check progress and detailed output of the official module. When disk logging is enabled, two files are kept: logs\\dpi.log (native engine and manager) and logs\\dpi-official.log (official module detailed output); each rotates up to 3 files of 2 MB. Reports and history are managed in the “DPI detector reports” card below; clearing the log does not delete reports or history.",
+                "Журнал хранит ход проверки и результаты работы движка DPI-детектора. При включённой записи на диск ведётся файл logs\\dpi.log; он ротируется до 3 файлов по 2 MB. Отчёты и история управляются в карточке «Отчёты DPI-детектора» ниже; очистка журнала не удаляет отчёты и историю.",
+                "The log stores check progress and the output of the DPI detector engine. When disk logging is enabled, logs\\dpi.log is kept and rotates up to 3 files of 2 MB. Reports and history are managed in the “DPI detector reports” card below; clearing the log does not delete reports or history.",
             );
             ui.horizontal(|ui| {
                 let _ = draw_toggle(ui, &p, &mut log_to_file, &t_log_to_file);
@@ -286,8 +255,8 @@ impl App {
                 &p,
                 if self.settings.dpi_log_to_file {
                     self.lv(
-                        "Файлы: %APPDATA%\\ZapretDeck\\logs\\dpi.log и dpi-official.log — до 3 файлов по 2 MB каждый. Новые записи сохраняются автоматически.",
-                        "Files: %APPDATA%\\ZapretDeck\\logs\\dpi.log and dpi-official.log — up to 3 files of 2 MB each. New entries are saved automatically.",
+                        "Файл: %APPDATA%\\ZapretDeck\\logs\\dpi.log — до 3 файлов по 2 MB. Новые записи сохраняются автоматически.",
+                        "File: %APPDATA%\\ZapretDeck\\logs\\dpi.log — up to 3 files of 2 MB. New entries are saved automatically.",
                     )
                 } else {
                     self.lv(
@@ -303,21 +272,8 @@ impl App {
                 }
                 return;
             }
-            let source_official = self.settings.dpi_engine == "official";
             ui.add_space(10.0);
             draw_separator(ui, &p, 0.0, 10.0);
-            if source_official {
-                ui.add_space(2.0);
-                draw_muted(
-                    ui,
-                    &p,
-                    self.lv(
-                        "Подробный вывод официального модуля за последний запуск (logs\\dpi-official.log). Если файл журнала отсутствует, ниже показывается текст последнего сохранённого отчёта.",
-                        "Detailed output of the official module from the last run (logs\\dpi-official.log). If the log file is missing, the text of the latest saved report is shown below.",
-                    ),
-                );
-                ui.add_space(8.0);
-            }
             let lines_label = self.lv("Показывать строк", "Lines shown");
             ui.horizontal(|ui| {
                 combo_row(
@@ -344,9 +300,7 @@ impl App {
                 );
             });
             ui.add_space(8.0);
-            let has_logs = !self.dpi_log.is_empty()
-                || !self.dpi_official_log.is_empty()
-                || core::dpi_log_files_exist();
+            let has_logs = !self.dpi_log.is_empty() || core::dpi_log_files_exist();
             let w = ((ui.available_width() - 8.0) / 2.0).max(90.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -376,8 +330,8 @@ impl App {
                 ui,
                 &p,
                 self.lv(
-                    "Кнопка «Очистить» очищает оба журнала и файлы logs\\dpi.log и logs\\dpi-official.log; отчёты и история не затрагиваются.",
-                    "“Clear” removes both logs and the files logs\\dpi.log and logs\\dpi-official.log; reports and history are not affected.",
+                    "Кнопка «Очистить» очищает журнал и файлы logs\\dpi.log; отчёты и история не затрагиваются.",
+                    "“Clear” removes the log and the logs\\dpi.log files; reports and history are not affected.",
                 ),
             );
             ui.add_space(10.0);
@@ -393,80 +347,10 @@ impl App {
                 );
             }
             ui.add_space(10.0);
-            let fallback_data: Option<(PathBuf, String)> =
-                if source_official && self.dpi_official_log.is_empty() {
-                    self.dpi_latest_official_report_path().and_then(|path| {
-                        std::fs::read_to_string(&path)
-                            .ok()
-                            .map(|text| (path, text))
-                    })
-                } else {
-                    None
-                };
-            if let Some((path, _)) = &fallback_data {
-                draw_muted(
-                    ui,
-                    &p,
-                    self.lv(
-                        &format!(
-                            "Журнал за текущую сессию пуст. Показан последний сохранённый отчёт: {}",
-                            path.display()
-                        ),
-                        &format!(
-                            "The current-session log is empty. Showing the latest saved report: {}",
-                            path.display()
-                        ),
-                    ),
-                );
-                ui.add_space(4.0);
-                let w_full = (ui.available_width() - 2.0).max(120.0);
-                if draw_btn_w(
-                    ui,
-                    &p,
-                    &self.lv("Открыть последний отчёт", "Open last report"),
-                    BtnKind::Normal,
-                    w_full,
-                    true,
-                ) {
-                    *action = Some(Action::DpiOpenLastReport);
-                }
-                ui.add_space(8.0);
-            }
-            let empty_text = if source_official {
-                if fallback_data.is_some() {
-                    String::new()
-                } else {
-                    self.lv(
-                        "Официальный модуль ещё не запускался.",
-                        "The official module has not been run yet.",
-                    )
-                }
-            } else {
-                self.lv("Журнал пуст.", "The log is empty.")
-            };
+            let empty_text = self.lv("Журнал пуст.", "The log is empty.");
             let drag = self.settings.drag_scroll_by_mouse;
             let display_limit = dpi_log_limit.clamp(100, 4000) as usize;
             let ru_log = self.settings.lang == "ru";
-            if let Some((_, text)) = &fallback_data {
-                let total_lines = text.lines().count();
-                if total_lines > display_limit {
-                    draw_muted(
-                        ui,
-                        &p,
-                        self.lv(
-                            &format!(
-                                "Показаны последние {} из {} строк отчёта.",
-                                display_limit, total_lines
-                            ),
-                            &format!(
-                                "Showing the last {} of {} report lines.",
-                                display_limit, total_lines
-                            ),
-                        ),
-                    );
-                    ui.add_space(4.0);
-                }
-            }
             const LOG_VIEW_H: f32 = 360.0;
             egui::Frame::none()
                 .fill(p.console_bg)
@@ -500,13 +384,8 @@ impl App {
                     let base_style = ui.style().clone();
                     let content_w = (log_w - RESULTS_SCROLL_COL_W).max(1.0);
                     let max_w = (content_w - 4.0).max(120.0);
-                    let fallback_text = fallback_data
-                        .as_ref()
-                        .map(|(_, text)| text.as_str());
                     self.ensure_dpi_log_cache(
                         ui,
-                        source_official,
-                        fallback_text,
                         display_limit,
                         ru_log,
                         &p,
@@ -517,16 +396,8 @@ impl App {
                     let day_marks = self.dpi_log_vcache.day_marks.clone();
                     let total_h = self.dpi_log_vcache.total_h;
                     let n = self.dpi_log_vcache.row_count();
-                    let entries: &[String] = if source_official {
-                        &self.dpi_official_log
-                    } else {
-                        &self.dpi_log
-                    };
-                    let scroll_id = if source_official {
-                        "dpi_official_log_scroll"
-                    } else {
-                        "dpi_manager_log_scroll"
-                    };
+                    let entries: &[String] = &self.dpi_log;
+                    let scroll_id = "dpi_manager_log_scroll";
                     let log_scroll = ui
                         .scope(|ui| {
                             style_floating_scroll(ui, &p);
@@ -555,28 +426,16 @@ impl App {
                                         if first > 0 {
                                             ui.add_space(offsets[first]);
                                         }
-                                        let fallback_lines: Vec<&str> = fallback_text
-                                            .map(|text| text.lines().collect())
-                                            .unwrap_or_default();
                                         let entry_start = entries
-                                            .len()
-                                            .saturating_sub(display_limit);
-                                        let line_start = fallback_lines
                                             .len()
                                             .saturating_sub(display_limit);
                                         for i in first..last {
                                             let Some(&rel) = row_entries.get(i) else {
                                                 continue;
                                             };
-                                            let line: Option<&str> = if fallback_text.is_some() {
-                                                fallback_lines
-                                                    .get(line_start + rel as usize)
-                                                    .copied()
-                                            } else {
-                                                entries
-                                                    .get(entry_start + rel as usize)
-                                                    .map(|s| s.as_str())
-                                            };
+                                            let line: Option<&str> = entries
+                                                .get(entry_start + rel as usize)
+                                                .map(|s| s.as_str());
                                             if let Some(line) = line {
                                                 let color = dpi_error_line_color(&p, line);
                                                 let job = simple_log_job(line, color, max_w);

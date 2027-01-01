@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::core::{
-    ActionKind, ActionRecord, ActionStatus, FixKind, RecActionStyle, RecId, RecSeverity,
+    ActionKind, ActionRecord, ActionStatus, FixKind, RecActionStyle, RecId,
     Recommendation,
 };
 
@@ -35,18 +35,6 @@ fn opaque_over(bg: Color32, fg: Color32) -> Color32 {
         mix(fg.b(), bg.b()),
         255,
     )
-}
-
-fn rec_glyph(id: RecId) -> &'static str {
-    match id {
-        RecId::NoInternet | RecId::DohNoAdapter => "\u{E774}",
-        RecId::Doh => "\u{E72E}",
-        RecId::DohProtected | RecId::DohStatic | RecId::DohUnsupported => "\u{EA8F}",
-        RecId::BypassStart | RecId::BypassTune | RecId::Sni => "\u{E768}",
-        RecId::Telegram => "\u{E724}",
-        RecId::Conflicts | RecId::Admin => "\u{E7BA}",
-        RecId::Hosts => "\u{E70F}",
-    }
 }
 
 fn fix_action_label(ru: bool, kind: FixKind) -> &'static str {
@@ -186,9 +174,6 @@ impl App {
     }
 
     pub(in crate::app) fn dpi_fix_all_recommendations(&mut self) -> Vec<Recommendation> {
-        if self.settings.dpi_engine != "native" {
-            return Vec::new();
-        }
         self.dpi_fix_ensure_ctx();
         let (Some(ctx), Some(rep)) = (self.dpi_fix.ctx.as_ref(), self.dpi_report.as_ref()) else {
             return Vec::new();
@@ -650,266 +635,204 @@ impl App {
         let _ = frame;
     }
 
-    // ===================== UI: recommendations card (A) =====================
+    // ===================== UI: compact fix wizard card =====================
 
-    pub(in crate::app) fn dpi_fixes_ui(
+    /// Compact "Fix wizard" card shown above the results. The full list of
+    /// recommendations ("What to do") is intentionally not rendered: all
+    /// step-by-step fixes, confirmations and undo live in the wizard modal.
+    pub(in crate::app) fn dpi_wizard_card_ui(
         &mut self,
         ui: &mut egui::Ui,
         action: &mut Option<Action>,
     ) {
         let recs = self.dpi_fix_visible_recommendations();
-        if recs.is_empty() {
-            return;
-        }
         if recs.iter().any(|r| r.id == RecId::Doh) {
             self.dpi_fix_start_probes_if_needed();
         }
+        let step_count = recs.iter().filter(|r| r.wizard).count();
+        let before_after = self.dpi_fix.latest_active_dns().cloned().and_then(|rec| {
+            if rec.verdict_before.is_empty() || rec.verdict_after.is_empty() {
+                None
+            } else {
+                Some((rec.verdict_before, rec.verdict_after))
+            }
+        });
         let p = Palette::for_theme(&self.settings.theme);
         let ru = self.settings.lang == "ru";
         let running = self.dpi_running;
         let busy_ui = self.dpi_fix.busy.is_some() || self.busy;
+        let mut open_wizard = false;
+        let mut open_log = false;
+        let mut repeat = false;
+        let records_n = self.dpi_fix.records.len();
+
         ui.add_space(12.0);
         draw_card(ui, &p, |ui| {
-            let count_txt = if ru {
-                format!(
-                    "{} {}",
-                    recs.len(),
-                    ru_plural(
-                        recs.len(),
-                        "рекомендация",
-                        "рекомендации",
-                        "рекомендаций"
-                    )
-                )
-            } else {
-                format!(
-                    "{} {}",
-                    recs.len(),
-                    if recs.len() == 1 {
-                        "recommendation"
-                    } else {
-                        "recommendations"
-                    }
-                )
-            };
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                ui.label(
-                    RichText::new(t(ru, "Что делать", "What to do"))
-                        .font(font_semi(TEXT_CARD))
-                        .color(p.text),
-                );
-                egui::Frame::none()
-                    .fill(p.accent_soft)
-                    .stroke(Stroke::new(1.0_f32, alpha_color(p.accent, 90)))
-                    .rounding(Rounding::same(6.0))
-                    .inner_margin(Margin::symmetric(7.0, 2.0))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(count_txt.as_str())
-                                .font(font_semi(10.5))
-                                .color(p.accent),
-                        );
-                    });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(t(
-                            ru,
-                            "Порядок любой · каждое действие — только по кнопке",
-                            "Any order · every action only by button",
-                        ))
-                        .font(font_reg(TEXT_CAPTION))
-                        .color(p.text_secondary),
-                    );
-                });
-            });
-            ui.add_space(8.0);
-            for rec in &recs {
-                self.dpi_fix_rec_card_ui(ui, &p, ru, rec, action, busy_ui);
-                ui.add_space(6.0);
-            }
-            draw_separator(ui, &p, 6.0, 6.0);
-            // Before/after comparison for the active or latest DNS change.
-            if let Some(rec) = self.dpi_fix.latest_active_dns().cloned() {
-                if !rec.verdict_before.is_empty() && !rec.verdict_after.is_empty() {
-                    let before = self.dpi_verdict_text(&rec.verdict_before);
-                    let after = self.dpi_verdict_text(&rec.verdict_after);
-                    let better = rec.verdict_after == "ok" && rec.verdict_before != "ok";
-                    let line = if ru {
-                        format!("Проверка «до/после»: {before} → {after}")
-                    } else {
-                        format!("Check before/after: {before} → {after}")
-                    };
-                    ui.label(
-                        RichText::new(line)
-                            .font(font_semi(TEXT_CAPTION))
-                            .color(if better { p.success } else { p.text_secondary }),
-                    );
-                    ui.add_space(5.0);
-                }
-            }
-            let mut open_wizard = false;
-            let mut open_log = false;
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                let repeat = t(ru, "Повторить проверку", "Repeat check");
-                if draw_btn(ui, &p, repeat, BtnKind::Normal, !running && !busy_ui) {
-                    *action = Some(Action::DpiRun);
-                }
-                let has_wizard = recs.iter().any(|r| r.wizard);
-                if has_wizard {
-                    let wiz = t(ru, "Провести по шагам…", "Walk through the steps…");
-                    ui.add_enabled_ui(!busy_ui, |ui| {
-                        if draw_link_label(ui, &p, wiz) {
-                            open_wizard = true;
-                        }
-                    });
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let n = self.dpi_fix.records.len();
-                    let log_label = if ru {
-                        format!("Журнал действий · {n} →")
-                    } else {
-                        format!("Action log · {n} →")
-                    };
-                    if draw_link_label(ui, &p, &log_label) {
-                        open_log = true;
-                    }
-                });
-            });
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(t(
-                    ru,
-                    "После исправлений повторите проверку — ZapretDeck сравнит результат «до/после».",
-                    "After fixing, repeat the check — ZapretDeck will compare before and after.",
-                ))
-                .font(font_reg(TEXT_CAPTION))
-                .color(p.text_secondary),
-            );
-            if open_wizard {
-                self.dpi_fix_open_wizard();
-            }
-            if open_log {
-                self.dpi_fix.log_open = true;
-            }
-        });
-    }
+                // Leading icon tile.
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(36.0, 36.0), Sense::hover());
+                ui.painter().rect(
+                    rect,
+                    Rounding::same(9.0),
+                    alpha_color(p.accent, 30),
+                    Stroke::new(1.0_f32, alpha_color(p.accent, 110)),
+                );
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "\u{E90F}",
+                    font_icon(16.0),
+                    p.accent,
+                );
 
-    fn dpi_fix_rec_card_ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        p: &Palette,
-        ru: bool,
-        rec: &Recommendation,
-        action: &mut Option<Action>,
-        busy_ui: bool,
-    ) {
-        let warn = rec.severity == RecSeverity::Warning;
-        let accent = if warn { p.warning } else { p.accent };
-        let fill = p.surface_alt;
-        let border = p.border;
-        let frame = egui::Frame::none()
-            .fill(fill)
-            .stroke(Stroke::new(1.0_f32, border))
-            .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::symmetric(11.0, 8.0))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 9.0;
-                    // Leading severity icon tile.
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(26.0, 26.0), Sense::hover());
-                    ui.painter().rect(
-                        rect,
-                        Rounding::same(7.0),
-                        alpha_color(accent, 28),
-                        Stroke::new(1.0_f32, alpha_color(accent, 90)),
-                    );
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        rec_glyph(rec.id),
-                        font_icon(12.5),
-                        accent,
-                    );
-                    ui.vertical(|ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 2.0;
+                let right_w = 196.0;
+                let text_w = (ui.available_width() - right_w - 8.0).max(160.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(text_w, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(text_w);
                         ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 7.0;
+                            ui.spacing_mut().item_spacing.x = 8.0;
                             ui.label(
-                                RichText::new(rec.title(ru))
-                                    .font(font_semi(TEXT_BODY))
-                                    .color(p.text),
+                                RichText::new(t(
+                                    ru,
+                                    "Мастер исправлений",
+                                    "Fix wizard",
+                                ))
+                                .font(font_semi(TEXT_CARD))
+                                .color(p.text),
                             );
-                            egui::Frame::none()
-                                .fill(alpha_color(accent, 28))
-                                .stroke(Stroke::new(1.0_f32, alpha_color(accent, 90)))
-                                .rounding(Rounding::same(4.0))
-                                .inner_margin(Margin::symmetric(5.0, 1.0))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(rec.tag(ru))
-                                            .font(font_semi(10.0))
-                                            .color(accent),
-                                    );
-                                });
+                            if step_count > 0 {
+                                let badge = if ru {
+                                    ru_plural(
+                                        step_count,
+                                        "шаг",
+                                        "шага",
+                                        "шагов",
+                                    )
+                                } else {
+                                    en_plural(step_count, "step", "steps")
+                                };
+                                egui::Frame::none()
+                                    .fill(p.accent_soft)
+                                    .stroke(Stroke::new(
+                                        1.0_f32,
+                                        alpha_color(p.accent, 110),
+                                    ))
+                                    .rounding(Rounding::same(11.0))
+                                    .inner_margin(Margin::symmetric(8.0, 2.0))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(badge)
+                                                .font(font_semi(11.0))
+                                                .color(p.accent),
+                                        );
+                                    });
+                            }
                         });
-                        // "Почему:" + explanation.
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.label(
-                                RichText::new(t(ru, "Почему:", "Why:"))
-                                    .font(font_reg(TEXT_CAPTION))
-                                    .color(p.text_secondary),
-                            );
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(rec.why(ru))
-                                        .font(font_reg(TEXT_CAPTION))
-                                        .color(p.text_secondary),
-                                )
-                                .wrap(),
-                            );
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.label(
-                                RichText::new(t(ru, "Что изменится:", "What changes:"))
-                                    .font(font_reg(TEXT_CAPTION))
-                                    .color(p.text_secondary),
-                            );
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(rec.effect(ru))
-                                        .font(font_reg(TEXT_CAPTION))
-                                        .color(p.text_secondary),
-                                )
-                                .wrap(),
-                            );
-                        });
-                        ui.add_space(4.0);
-                        if rec.id == RecId::Doh {
-                            self.dpi_doh_controls_ui(ui, p, ru, false, action);
+                        ui.add_space(2.0);
+                        let desc = if step_count > 0 {
+                            t(
+                                ru,
+                                "Пошаговые исправления найденных проблем: каждое действие — только по кнопке и с подтверждением.",
+                                "Step-by-step fixes for the detected problems: every action runs only by button and with confirmation.",
+                            )
                         } else {
-                            self.dpi_fix_rec_actions_ui(ui, p, ru, rec, action, busy_ui, false);
+                            t(
+                                ru,
+                                "Сейчас нет шагов для мастера исправлений — найденные замечания не требуют действий.",
+                                "There are no fix wizard steps right now — the detected notes need no actions.",
+                            )
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(desc)
+                                    .font(font_reg(TEXT_CAPTION))
+                                    .color(p.text_secondary),
+                            )
+                            .wrap(),
+                        );
+                        if let Some((before, after)) = &before_after {
+                            let before = self.dpi_verdict_text(before);
+                            let after = self.dpi_verdict_text(after);
+                            let better = after == self.lv("ОК", "OK");
+                            let line = if ru {
+                                format!("Проверка «до/после»: {before} → {after}")
+                            } else {
+                                format!("Check before/after: {before} → {after}")
+                            };
+                            ui.label(
+                                RichText::new(line)
+                                    .font(font_semi(TEXT_CAPTION))
+                                    .color(if better {
+                                        p.success
+                                    } else {
+                                        p.text_secondary
+                                    }),
+                            );
                         }
-                    });
-                });
+                        ui.add_space(2.0);
+                        ui.add_enabled_ui(!running && !busy_ui, |ui| {
+                            if draw_link_label(
+                                ui,
+                                &p,
+                                t(ru, "Повторить проверку", "Repeat check"),
+                            ) {
+                                repeat = true;
+                            }
+                        });
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 0.0),
+                    egui::Layout::top_down(egui::Align::Max),
+                    |ui| {
+                        ui.set_width(ui.available_width());
+                        if step_count > 0 {
+                            let w = ui.available_width().min(196.0);
+                            ui.add_enabled_ui(!busy_ui, |ui| {
+                                if draw_btn_w(
+                                    ui,
+                                    &p,
+                                    t(ru, "Провести по шагам…", "Walk through the steps…"),
+                                    BtnKind::Primary,
+                                    w,
+                                    !busy_ui,
+                                ) {
+                                    open_wizard = true;
+                                }
+                            });
+                            ui.add_space(4.0);
+                        }
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                let log_label = if ru {
+                                    format!("Журнал действий · {records_n} →")
+                                } else {
+                                    format!("Action log · {records_n} →")
+                                };
+                                if draw_link_label(ui, &p, &log_label) {
+                                    open_log = true;
+                                }
+                            },
+                        );
+                    },
+                );
             });
-        // Accent strip on the left edge of the card.
-        let r = frame.response.rect;
-        if r.height() > 18.0 {
-            ui.painter().rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(r.left() + 0.5, r.top() + 9.0),
-                    egui::pos2(r.left() + 3.0, r.bottom() - 9.0),
-                ),
-                Rounding::same(2.0),
-                accent,
-            );
+        });
+
+        if open_wizard {
+            self.dpi_fix_open_wizard();
+        }
+        if open_log {
+            self.dpi_fix.log_open = true;
+        }
+        if repeat {
+            *action = Some(Action::DpiRun);
         }
     }
 
@@ -1054,16 +977,19 @@ impl App {
                 .unwrap_or_else(|| selected_now.clone())
         };
         let mut selected_new = selected_now.clone();
-        centered_row(ui, 32.0, |ui| {
+        // Wrapping row: at narrow widths the chosen resolver summary moves to
+        // the next line instead of widening the card or the wizard modal.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             ui.label(
                 RichText::new(t(ru, "Резолвер", "Resolver"))
                     .font(font_reg(TEXT_CAPTION))
                     .color(p.text_secondary),
             );
-            ui.add_space(8.0);
+            let combo_w = (ui.available_width() - 8.0).clamp(160.0, 230.0);
             egui::ComboBox::from_id_salt(("dpi_doh_resolver", in_wizard))
                 .app_style(p)
-                .width(230.0)
+                .width(combo_w)
                 .selected_text(selected_text)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
@@ -1084,20 +1010,22 @@ impl App {
                         t(ru, "Свой сервер…", "Custom server…"),
                     );
                 });
-            ui.add_space(8.0);
             if let Some(choice) = self.dpi_fix.resolved_choice() {
-                ui.label(
-                    RichText::new(format!(
-                        "→ {} · {}",
-                        if choice.id == core::RESOLVER_CUSTOM {
-                            t(ru, "свой сервер", "custom server")
-                        } else {
-                            choice.name.as_str()
-                        },
-                        choice.all_servers()
-                    ))
-                    .font(font_reg(TEXT_CAPTION))
-                    .color(p.text_secondary),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "→ {} · {}",
+                            if choice.id == core::RESOLVER_CUSTOM {
+                                t(ru, "свой сервер", "custom server")
+                            } else {
+                                choice.name.as_str()
+                            },
+                            choice.all_servers()
+                        ))
+                        .font(font_reg(TEXT_CAPTION))
+                        .color(p.text_secondary),
+                    )
+                    .wrap(),
                 );
             }
         });
@@ -1118,7 +1046,7 @@ impl App {
             let mut v6 = self.dpi_fix.custom_v6.clone();
             let mut doh = self.dpi_fix.custom_doh.clone();
             let avail = ui.available_width();
-            let input_w = (avail - 140.0).clamp(180.0, 430.0);
+            let input_w = (avail - 100.0).clamp(120.0, 430.0);
             let mut changed = false;
             centered_row(ui, 34.0, |ui| {
                 ui.label(

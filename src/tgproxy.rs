@@ -84,9 +84,6 @@ pub fn official_log_path() -> PathBuf {
     data_dir().join("proxy.log")
 }
 
-pub fn official_log_dir() -> PathBuf {
-    data_dir()
-}
 
 /// Reads the last `max_lines` lines of the official client log without
 /// loading a potentially large file into memory at once.
@@ -120,15 +117,6 @@ pub fn read_official_log_tail(max_lines: usize) -> Vec<String> {
     lines
 }
 
-/// Attempts to truncate the official client log (may fail while the client
-/// keeps the file open). A missing log file is treated as already clear.
-pub fn clear_official_log() -> Result<(), String> {
-    let path = official_log_path();
-    if !path.exists() {
-        return Ok(());
-    }
-    fs::write(path, "").map_err(|_| "clear_failed".to_string())
-}
 
 pub fn manager_config_dir() -> PathBuf {
     appdata_root().join("tgproxy")
@@ -1553,11 +1541,6 @@ pub fn start_proxy(lang: &str) -> Result<(), String> {
         }
     }
     Err("start_failed".into())
-}
-
-pub fn restart_proxy(lang: &str) -> Result<(), String> {
-    stop_proxy()?;
-    start_proxy(lang)
 }
 
 /// Stops the manager-owned copy. Safe to call during app data cleanup.

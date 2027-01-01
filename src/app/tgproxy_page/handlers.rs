@@ -14,7 +14,6 @@ impl App {
     /// restarts. Repeated handshake failures in the same episode stay quiet.
     pub(in crate::app) fn note_tg_bad_handshake(&mut self) {
         if self.quitting
-            || self.settings.tgproxy_engine != "native"
             || !self.tgproxy_native_is_running()
             || self.tg_handshake_warned
         {
@@ -438,44 +437,34 @@ impl App {
         if !changed {
             return false;
         }
-        if self.settings.tgproxy_engine == "native" {
-            if !self.tgproxy_native_is_running() {
-                return false;
-            }
-            self.tgproxy_stop_native();
-            match self.tgproxy_native_start() {
-                Ok(()) => {
-                    self.tgproxy_refresh_state();
-                    self.push_tg_log(
-                        "[INFO] Native Telegram proxy restarted automatically after a settings change.",
-                    );
-                    self.notify(
-                        NoticeKind::Success,
-                        self.lv(
-                            "Настройки сохранены, запущенный прокси перезапущен.",
-                            "Settings saved and the running proxy was restarted.",
-                        ),
-                    );
-                }
-                Err(e) => {
-                    let msg = self.tgproxy_native_error_text(&e);
-                    self.push_tg_log(&format!(
-                        "[ERROR] Native Telegram proxy did not restart after a settings change: {e}"
-                    ));
-                    self.notify(NoticeKind::Error, msg);
-                }
-            }
-            true
-        } else if self.tg_present
-            && matches!(self.tg_status, tgproxy::ProcessStatus::Running { .. })
-        {
-            self.tgproxy_spawn_action(TgProxyAction::Restart);
-            true
-        } else {
-            false
+        if !self.tgproxy_native_is_running() {
+            return false;
         }
+        self.tgproxy_stop_native();
+        match self.tgproxy_native_start() {
+            Ok(()) => {
+                self.tgproxy_refresh_state();
+                self.push_tg_log(
+                    "[INFO] Native Telegram proxy restarted automatically after a settings change.",
+                );
+                self.notify(
+                    NoticeKind::Success,
+                    self.lv(
+                        "Настройки сохранены, запущенный прокси перезапущен.",
+                        "Settings saved and the running proxy was restarted.",
+                    ),
+                );
+            }
+            Err(e) => {
+                let msg = self.tgproxy_native_error_text(&e);
+                self.push_tg_log(&format!(
+                    "[ERROR] Native Telegram proxy did not restart after a settings change: {e}"
+                ));
+                self.notify(NoticeKind::Error, msg);
+            }
+        }
+        true
     }
-
     pub(in crate::app) fn tgproxy_begin_busy(&mut self, label: &str) -> bool {
         if self.shared.tgproxy_busy.swap(true, Ordering::SeqCst) {
             return false;
@@ -602,135 +591,11 @@ impl App {
         Ok(())
     }
 
-    /// Switches the active Telegram proxy engine. If the previous engine is
-    /// running, it is stopped first, the port is released and the new engine
-    /// is started automatically (when available).
-    pub(in crate::app) fn tgproxy_apply_engine(&mut self, target: String) {
-        let target = if target == "native" {
-            "native".to_string()
-        } else {
-            "official".to_string()
-        };
-        if target == self.settings.tgproxy_engine {
-            return;
-        }
-        if self.shared.tgproxy_busy.load(Ordering::SeqCst) {
-            self.notify(
-                NoticeKind::Warning,
-                self.lv(
-                    "Дождитесь завершения текущей операции с tg-ws-proxy.",
-                    "Wait for the current tg-ws-proxy operation to finish.",
-                ),
-            );
-            return;
-        }
-        if !self.tgproxy_save_form(false) {
-            // Invalid hidden form fields must not fail silently: jump to the
-            // settings tab where the inline error is shown.
-            self.request_nav_scroll("tgproxy_settings");
-            return;
-        }
-        let old = self.settings.tgproxy_engine.clone();
-        let was_native_running = self.tgproxy_native_is_running();
-        let was_official_running =
-            matches!(self.tg_status, tgproxy::ProcessStatus::Running { .. });
-        self.settings.tgproxy_engine = target.clone();
-        self.save_settings();
-        self.push_tg_log(&format!(
-            "[UI] Telegram proxy engine switched: {old} -> {target}"
-        ));
-
-        if old == "native" {
-            self.tgproxy_stop_native();
-            self.native_proxy = None;
-            self.tgproxy_refresh_state();
-            if was_native_running && target == "official" {
-                if self.tg_present {
-                    self.tgproxy_wait_port_free(1500);
-                    let lang = self.settings.lang.clone();
-                    let _ = tgproxy::ensure_official_config(&lang);
-                    self.tgproxy_spawn_action(TgProxyAction::Start);
-                } else {
-                    self.notify(
-                        NoticeKind::Warning,
-                        self.lv(
-                            "Официальный клиент tg-ws-proxy не установлен. Скачайте его, чтобы запустить.",
-                            "The official tg-ws-proxy client is not installed. Download it to start it.",
-                        ),
-                    );
-                }
-            } else {
-                let text = self.lv(
-                    "Движок Telegram-прокси переключён на официальный клиент.",
-                    "Telegram proxy engine switched to the official client.",
-                );
-                self.notify(NoticeKind::Info, text);
-            }
-        } else if old == "official" {
-            if was_official_running {
-                let label = self.lv(
-                    "Освобождение порта и переключение движка…",
-                    "Releasing port and switching engine…",
-                );
-                if !self.tgproxy_begin_busy(&label) {
-                    return;
-                }
-                let tx = self.tx.clone();
-                let target2 = target.clone();
-                let (vals, _) = tgproxy::load_config_values(&self.settings.lang);
-                let host = vals.host.clone();
-                let port = vals.port;
-                std::thread::spawn(move || {
-                    let stop_res = tgproxy::stop_proxy();
-                    let mut port_free = false;
-                    let started = Instant::now();
-                    while started.elapsed() < Duration::from_millis(2500) {
-                        if !tgproxy::is_port_in_use(&host, port) {
-                            port_free = true;
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                    let result = match stop_res {
-                        Ok(()) => {
-                            if port_free {
-                                Ok(())
-                            } else {
-                                Err("port_busy".to_string())
-                            }
-                        }
-                        Err(e) => Err(e),
-                    };
-                    let _ = tx.send(Msg::TgProxySwitchDone {
-                        target: target2,
-                        was_running: true,
-                        result,
-                    });
-                });
-            } else {
-                self.tgproxy_stop_native();
-                self.native_proxy = None;
-                let text = self.lv(
-                    "Движок Telegram-прокси переключён на нативный.",
-                    "Telegram proxy engine switched to native.",
-                );
-                self.notify(NoticeKind::Info, text);
-            }
-        }
-    }
-
     pub(in crate::app) fn tgproxy_spawn_action(&mut self, action: TgProxyAction) {
         if self.tgproxy_wait_if_busy() {
             return;
         }
         let label = match action {
-            TgProxyAction::Start => self.lv("Запуск tg-ws-proxy…", "Starting tg-ws-proxy…"),
-            TgProxyAction::Stop => {
-                self.lv("Остановка tg-ws-proxy…", "Stopping tg-ws-proxy…")
-            }
-            TgProxyAction::Restart => {
-                self.lv("Перезапуск tg-ws-proxy…", "Restarting tg-ws-proxy…")
-            }
             TgProxyAction::StopExternal => self.lv(
                 "Остановка другого TgWsProxy…",
                 "Stopping another TgWsProxy…",
@@ -740,12 +605,8 @@ impl App {
             return;
         }
         let tx = self.tx.clone();
-        let lang = self.settings.lang.clone();
         std::thread::spawn(move || {
             let result = match action {
-                TgProxyAction::Start => tgproxy::start_proxy(&lang),
-                TgProxyAction::Stop => tgproxy::stop_proxy(),
-                TgProxyAction::Restart => tgproxy::restart_proxy(&lang),
                 TgProxyAction::StopExternal => tgproxy::stop_external(),
             };
             let _ = tx.send(Msg::TgProxyActionDone { action, result });

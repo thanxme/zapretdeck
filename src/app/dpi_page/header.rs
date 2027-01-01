@@ -9,24 +9,12 @@ impl App {
     ) {
         let p = Palette::for_theme(&self.settings.theme);
         let running = self.dpi_running;
-        let busy = self.dpi_busy
-            || (self.busy && !self.dpi_running)
-            || self.shared.dpi_op_busy.load(Ordering::SeqCst)
-            || self.dpi_auto_ui_busy;
-        let present = self.dpi_present;
-        let engine = self.settings.dpi_engine.clone();
-        let engine_native = engine == "native";
-        let b_download = self.lv("Скачать и установить", "Download and install");
-
         self.nav_anchors.clear();
         self.nav_anchor(ui, "dpi_run");
         let t_desc = self.lv(
-            "Проверяет блокировки DNS, доступность доменов по HTTP и TLS, обрывы TCP 16–20 KB, белые SNI и Telegram. Встроенный нативный движок работает сразу; официальный модуль Runnin4ik/dpi-detector можно скачать и использовать вместо него.",
-            "Checks DNS blocking, domain availability over HTTP and TLS, TCP 16–20 KB drops, whitelist SNI and Telegram. The built-in native engine works out of the box; the official Runnin4ik/dpi-detector module can be downloaded and used instead.",
+            "Проверяет блокировки DNS, доступность доменов по HTTP и TLS 1.2/1.3, обрывы TCP 16–20 KB, белые SNI и Telegram. Встроенный движок полностью повторяет проверки официального модуля Runnin4ik/dpi-detector 4.2.4 (MIT) и работает без загрузок.",
+            "Checks DNS blocking, domain availability over HTTP and TLS 1.2/1.3, TCP 16–20 KB drops, whitelist SNI and Telegram. The built-in engine fully matches the checks of the official Runnin4ik/dpi-detector 4.2.4 module (MIT) and needs no downloads.",
         );
-
-        // Engine selection and checks share one top card, like Telegram proxy.
-        let mut engine_new = engine.clone();
         let mut domains_open = self.dpi_domains_open;
         draw_card(ui, &p, |ui| {
             draw_card_title(
@@ -36,184 +24,19 @@ impl App {
             );
             draw_muted(ui, &p, &t_desc);
             ui.add_space(10.0);
-            let hint = self.lv(
-                "Нативный движок работает внутри ZapretDeck, не требует загрузок и показывает результаты структурированными таблицами. Официальный модуль — отдельная программа Runnin4ik/dpi-detector (MIT), скачивается по вашему решению в %APPDATA%\\ZapretDeck\\dpidetector и показывает подробный вывод в журнале. Для официального модуля нужна Windows 10 1809 или новее. При переключении результаты прошлой проверки очищаются; во время выполнения операции переключение недоступно.",
-                "The native engine runs inside ZapretDeck, needs no downloads and shows structured result tables. The official module is a separate Runnin4ik/dpi-detector program (MIT), downloaded on demand into %APPDATA%\\ZapretDeck\\dpidetector and shows detailed output in the log. The official module requires Windows 10 1809 or newer. Switching clears previous results; it is not available while an operation is running.",
-            );
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(self.lv("Движок", "Engine"))
-                        .font(font_semi(TEXT_CARD))
-                        .color(p.text),
-                );
-                ui.add_space(6.0);
-                if draw_hint(ui, &p, &hint) {
-                    *hint_popup = Some(hint.clone());
-                }
-            });
-            ui.add_space(8.0);
-            ui.add_enabled_ui(!running && !busy, |ui| {
-                ui.horizontal(|ui| {
-                    if draw_radio(
-                        ui,
-                        &p,
-                        engine_new == "native",
-                        &self.lv("Нативный движок (встроенный)", "Native engine (built-in)"),
-                    ) {
-                        engine_new = "native".into();
-                    }
-                    ui.add_space(18.0);
-                    if draw_radio(
-                        ui,
-                        &p,
-                        engine_new == "official",
-                        &self.lv(
-                            "Официальный модуль DPI-детектор",
-                            "Official DPI detector module",
-                        ),
-                    ) {
-                        engine_new = "official".into();
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            if engine_new == "official" {
-                draw_muted(
-                    ui,
-                    &p,
-                    self.lv(
-                        "Официальный модуль Runnin4ik/dpi-detector (MIT) — отдельная программа: ZapretDeck скачивает её в %APPDATA%\\ZapretDeck\\dpidetector, открывает и удаляет; запуск проверок и настройки — в самом модуле.",
-                        "The official Runnin4ik/dpi-detector module (MIT) is a separate program: ZapretDeck downloads it into %APPDATA%\\ZapretDeck\\dpidetector, opens and removes it; running checks and settings are handled by the module itself.",
-                    ),
-                );
-                draw_separator(ui, &p, 10.0, 10.0);
-                if present {
-                    ui.horizontal(|ui| {
-                        let (r, _) =
-                            ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
-                        ui.painter().circle_filled(r.center(), 4.0, p.success);
-                        ui.label(
-                            RichText::new(self.lv(
-                                "Официальный модуль установлен",
-                                "Official module installed",
-                            ))
-                            .font(font_reg(TEXT_BODY))
-                            .color(p.text),
-                        );
-                        if let Some(info) = self.dpi_installed.as_ref() {
-                            ui.add_space(4.0);
-                            egui::Frame::none()
-                                .fill(p.accent_soft)
-                                .stroke(Stroke::new(
-                                    1.0_f32,
-                                    egui::Color32::from_rgba_unmultiplied(
-                                        p.accent.r(),
-                                        p.accent.g(),
-                                        p.accent.b(),
-                                        90,
-                                    ),
-                                ))
-                                .rounding(Rounding::same(5.0))
-                                .inner_margin(Margin::symmetric(7.0, 1.5))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(format!("v{}", info.version))
-                                            .font(font_semi(TEXT_CAPTION))
-                                            .color(p.accent),
-                                    );
-                                });
-                        }
-                    });
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if draw_btn(
-                            ui,
-                            &p,
-                            &self.lv("Открыть официальный модуль", "Open official module"),
-                            BtnKind::Primary,
-                            true,
-                        ) {
-                            *action = Some(Action::DpiOpenModule);
-                        }
-                        ui.add_space(10.0);
-                        if draw_btn(
-                            ui,
-                            &p,
-                            &self.lv("Удалить официальный модуль", "Remove official module"),
-                            BtnKind::Danger,
-                            !busy && !running,
-                        ) {
-                            *action = Some(Action::DpiRemove);
-                        }
-                    });
-                    ui.add_space(8.0);
-                    draw_muted(
-                        ui,
-                        &p,
-                        self.lv(
-                            "Удаляются только файлы модуля в %APPDATA%\\ZapretDeck\\dpidetector. Файлы zapret и настройки ZapretDeck не затрагиваются.",
-                            "Only module files in %APPDATA%\\ZapretDeck\\dpidetector are removed. zapret files and ZapretDeck settings are not touched.",
-                        ),
-                    );
-                } else {
-                    ui.label(
-                        RichText::new(self.lv(
-                            "Официальный модуль ещё не установлен.",
-                            "The official module is not installed yet.",
-                        ))
-                        .size(TEXT_MUTED)
-                        .color(p.warning),
-                    );
-                    ui.add_space(8.0);
-                    if draw_btn(ui, &p, &b_download, BtnKind::Primary, !busy && !running) {
-                        *action = Some(Action::DpiInstallLatest);
-                    }
-                    ui.add_space(8.0);
-                    draw_muted(
-                        ui,
-                        &p,
-                        self.lv(
-                            "Загрузка с GitHub (Runnin4ik/dpi-detector) · проверка SHA-256 · папка %APPDATA%\\ZapretDeck\\dpidetector.",
-                            "Download from GitHub (Runnin4ik/dpi-detector) · SHA-256 check · folder %APPDATA%\\ZapretDeck\\dpidetector.",
-                        ),
-                    );
-                }
-                if running || busy {
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(self.lv(
-                            "Смена движка недоступна, пока выполняется проверка или операция.",
-                            "Engine switching is unavailable while a check or operation is running.",
-                        ))
-                        .size(TEXT_MUTED)
-                        .color(p.warning),
-                    );
-                }
-            } else {
             draw_muted(
                 ui,
                 &p,
                 self.lv(
-                    "Встроенные проверки на Rust: без загрузки и внешних файлов. Таймауты, IPv6, прокси и подробный вывод настраиваются ниже.",
-                    "Built-in Rust checks: no downloads or external files. Timeouts, IPv6, proxy and verbose output are configured below.",
+                    "Проверки выполняются внутри ZapretDeck на Rust: без загрузки и внешних файлов. Таймауты, IPv6, прокси и подробный вывод настраиваются ниже.",
+                    "Checks run inside ZapretDeck in Rust: no downloads or external files. Timeouts, IPv6, proxy and verbose output are configured below.",
                 ),
             );
-            if running || busy {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(self.lv(
-                        "Смена движка недоступна, пока выполняется проверка или операция.",
-                        "Engine switching is unavailable while a check or operation is running.",
-                    ))
-                    .size(TEXT_MUTED)
-                    .color(p.warning),
-                );
-            }
             ui.add_space(10.0);
             draw_separator(ui, &p, 0.0, 10.0);
             let checks_hint = self.lv(
-                "0 — сеть и система: внешние IP, системный DNS, запущенные обходы DPI/VPN.\n1 — доступность DNS: UDP/53, DoH, DoT и признаки подмены ответов.\n2 — домены: HTTP, TLS 1.2 и TLS 1.3; для своих доменов используется введённый список вместо встроенного.\n3 — TCP 16–20 KB: поиск обрывов соединения после передачи 16–20 KB данных.\n4 — белые SNI: подбор рабочих SNI для провайдеров с обнаруженными обрывами; может занять несколько минут.\n5 — Telegram: доступность дата-центров, скачивание (~31 MB) и загрузка (~10 MB); расходует трафик и может занять до минуты.",
-                "0 — network and system: external IPs, system DNS, running DPI bypass/VPN tools.\n1 — DNS availability: UDP/53, DoH, DoT and signs of answer substitution.\n2 — domains: HTTP, TLS 1.2 and TLS 1.3; custom domains replace the built-in list.\n3 — TCP 16–20 KB: detects connection drops after 16–20 KB of data.\n4 — whitelist SNI: finds working SNI values for providers with detected drops; may take a few minutes.\n5 — Telegram: data-center reachability, download (~31 MB) and upload (~10 MB); uses traffic and may take up to a minute.",
+                "0 — сеть и система: внешние IPv4/IPv6, провайдер и страна (Team Cymru), системный DNS и его DoH, резолвер роутера, запущенные обходы DPI/VPN.\n1 — доступность DNS: UDP/53, DoH, DoT по провайдерам, реальный резолвер (egress), подмена резолвера и ответов, FakeIP.\n2 — домены: HTTP, TLS 1.2 и TLS 1.3, DNS-статус (DNS FAIL, заглушка провайдера, локальный IP); для своих доменов используется введённый список.\n3 — TCP 16–20 KB: поиск обрывов соединения после передачи 16–20 KB данных.\n4 — белые SNI: подбор рабочих SNI для AS с обнаруженными обрывами; может занять несколько минут.\n5 — Telegram: дата-центры, скачивание (~31 MB) и загрузка (~10 MB); расходует трафик и может занять до минуты.",
+                "0 — network and system: external IPv4/IPv6, provider and country (Team Cymru), system DNS and its DoH, router resolver, running DPI bypass/VPN tools.\n1 — DNS availability: UDP/53, DoH, DoT per provider, real resolver (egress), resolver and answer substitution, FakeIP.\n2 — domains: HTTP, TLS 1.2 and TLS 1.3, DNS status (DNS FAIL, ISP stub, local IP); custom domains replace the built-in list.\n3 — TCP 16–20 KB: detects connection drops after 16–20 KB of data.\n4 — whitelist SNI: finds working SNI values for AS with detected drops; may take a few minutes.\n5 — Telegram: data centers, download (~31 MB) and upload (~10 MB); uses traffic and may take up to a minute.",
             );
             ui.horizontal(|ui| {
                 ui.label(
@@ -323,17 +146,10 @@ impl App {
                 draw_muted(
                     ui,
                     &p,
-                    if engine_native || self.settings.dpi_engine == "native" {
-                        self.lv(
-                            "По одному домену в строке. Свой список заменяет встроенный в проверке 2.",
-                            "One domain per line. A custom list replaces the built-in one in check 2.",
-                        )
-                    } else {
-                        self.lv(
-                            "По одному домену в строке. Список передаётся официальному модулю; таймауты и IPv6 в этом режиме задаются его встроенной конфигурацией.",
-                            "One domain per line. The list is passed to the official module; timeouts and IPv6 in this mode come from its built-in configuration.",
-                        )
-                    },
+                    self.lv(
+                        "По одному домену в строке. Свой список заменяет встроенный в проверке 2 и список доменов для оценки подмены в проверке 1.",
+                        "One domain per line. A custom list replaces the built-in one in check 2 and the domain list used for substitution checks in check 1.",
+                    ),
                 );
             }
             ui.add_space(10.0);
@@ -342,15 +158,11 @@ impl App {
                 .dpi_tests
                 .chars()
                 .any(|c| ('0'..='5').contains(&c));
-            let engine_sel = self.settings.dpi_engine.as_str();
             let operation_busy = self.dpi_busy
                 || (self.busy && !self.dpi_running)
                 || (self.shared.dpi_op_busy.load(Ordering::SeqCst) && !self.dpi_running);
             let stopping = running && self.dpi_cancel.load(Ordering::SeqCst);
-            let start_enabled = !operation_busy
-                && !running
-                && !(engine_sel == "official" && !present)
-                && has_tests;
+            let start_enabled = !operation_busy && !running && has_tests;
             let stop_enabled =
                 running && !operation_busy && !self.dpi_busy && !stopping;
             let stop_label = if stopping {
@@ -386,43 +198,12 @@ impl App {
             draw_muted(
                 ui,
                 &p,
-                &self.lv(
+                self.lv(
                     "Ход проверки и процент выполнения показываются в нижней строке состояния. Кнопка «Остановить» прерывает проверку; результаты сохраняются до следующего запуска или очистки.",
                     "Check progress and percentage are shown in the bottom status bar. “Stop” interrupts the check; results remain until the next run or until cleared.",
                 ),
             );
-            }
         });
-        if engine_new != engine && !running && !busy {
-            self.settings.dpi_engine = engine_new.clone();
-            self.dpi_clear_displayed_result();
-            self.save_settings();
-            self.dpi_select_saved_or_latest_history();
-            self.push_dpi_log(&format!(
-                "[DPI] DPI detector engine switched: {engine} -> {engine_new}"
-            ));
-            self.notify(
-                NoticeKind::Info,
-                self.lv(
-                    &format!(
-                        "Движок DPI-детектора переключён: {}.",
-                        if engine_new == "native" {
-                            "нативный"
-                        } else {
-                            "официальный модуль"
-                        }
-                    ),
-                    &format!(
-                        "DPI detector engine switched: {}.",
-                        if engine_new == "native" {
-                            "native"
-                        } else {
-                            "official module"
-                        }
-                    ),
-                ),
-            );
-        }
         if !domains_open && self.dpi_domains_open {
             self.dpi_domains_open = false;
         }
@@ -436,35 +217,16 @@ impl App {
             || (self.busy && !self.dpi_running)
             || self.shared.dpi_op_busy.load(Ordering::SeqCst)
             || self.dpi_auto_ui_busy;
-        let engine_code = self.dpi_engine_code();
-        let engine_is_official = engine_code == "official";
-        let has_current = if engine_is_official {
-            self.dpi_official_code.is_some() || self.dpi_official_report.is_some()
-        } else {
-            self.dpi_report.is_some()
-        };
-        let has_history_for_engine = self
-            .dpi_history
-            .iter()
-            .any(|e| e.engine == engine_code);
-        let has_results = has_current || has_history_for_engine;
-        if !has_results {
+        let has_current = self.dpi_report.is_some();
+        let has_history = !self.dpi_history.is_empty();
+        if !has_current && !has_history {
             return;
         }
-        let engine_label = if engine_code == "native" {
-            self.lv("нативный движок", "native engine").to_string()
-        } else {
-            self.lv("официальный модуль", "official module").to_string()
-        };
-        let engine_short = if engine_code == "native" {
-            self.lv("нативный", "native").to_string()
-        } else {
-            self.lv("официальный модуль", "official module").to_string()
-        };
+        let engine_label = self.lv("нативный движок", "native engine").to_string();
+        let engine_short = self.lv("нативный", "native").to_string();
         let rows: Vec<DpiHistRow> = self
             .dpi_history
             .iter()
-            .filter(|e| e.engine == engine_code)
             .map(|e| DpiHistRow {
                 id: e.id.clone(),
                 started: e.started.clone(),
@@ -481,6 +243,11 @@ impl App {
         let verdict = self.dpi_current_verdict();
 
         let mut expanded = self.dpi_results_expanded;
+        // Compact "Fix wizard" card above the results (the full list of
+        // recommendations is shown only inside the wizard).
+        if has_current {
+            self.dpi_wizard_card_ui(ui, action);
+        }
         ui.add_space(12.0);
         draw_card(ui, &p, |ui| {
             let clear_label = self.lv("Очистить результаты", "Clear results");
@@ -604,8 +371,8 @@ impl App {
                             ui.add_space(8.0);
                             let inner_w = ui.available_width();
                             let search_hint = self.lv(
-                                "Поиск по дате, итогу или движку…",
-                                "Search by date, verdict or engine…",
+                                "Поиск по дате или итогу…",
+                                "Search by date or verdict…",
                             );
                             draw_input(
                                 ui,
@@ -632,11 +399,10 @@ impl App {
                                     for row in &rows {
                                         if !query.is_empty() {
                                             let hay = format!(
-                                                "{} {} {} {}",
+                                                "{} {} {}",
                                                 row.date,
                                                 row.started,
                                                 row.verdict_text,
-                                                engine_short
                                             )
                                             .to_lowercase();
                                             if !hay.contains(&query) {
@@ -703,11 +469,6 @@ impl App {
             // ---- Meta line + report path (single source of truth) ------------
             ui.add_space(8.0);
             if let Some(meta) = self.dpi_report_header.clone() {
-                let meta_engine = if meta.engine == "native" {
-                    self.lv("нативный движок", "native engine")
-                } else {
-                    self.lv("официальный модуль", "official module")
-                };
                 let duration_text = dpi_duration_text(meta.duration_s);
                 let tests_text = dpi_format_tests(&meta.tests);
                 let started_text = dpi_long_started(&meta.started);
@@ -717,11 +478,11 @@ impl App {
                     self.lv(
                         &format!(
                             "Запуск: {} · {} · проверки {} · {}",
-                            started_text, meta_engine, tests_text, duration_text
+                            started_text, engine_label, tests_text, duration_text
                         ),
                         &format!(
                             "Started: {} · {} · checks {} · {}",
-                            started_text, meta_engine, tests_text, duration_text
+                            started_text, engine_label, tests_text, duration_text
                         ),
                     ),
                 );
@@ -822,24 +583,18 @@ impl App {
                 ui.add_space(6.0);
                 dpi_legend_ui(ui, &p, ru);
             }
-        });
-
-        // 2.4: recommendations with safe actions (native engine only).
-        if !engine_is_official && has_current {
-            self.dpi_fixes_ui(ui, action);
-        }
-
-        // Results blocks are a separate card below the recommendations so the
-        // answer to "what to do" sits right under the verdict.
-        ui.add_space(12.0);
-        draw_card(ui, &p, |ui| {
+            // Header, history, toolbar and result blocks live in one card
+            // (same pattern as the log cards).
             if has_current {
+                ui.add_space(10.0);
+                draw_separator(ui, &p, 0.0, 10.0);
                 let drag = self.settings.drag_scroll_by_mouse;
                 dpi_results_panel(ui, &p, expanded, drag, |ui| {
-                    self.dpi_result_blocks_ui(ui, &p, engine_is_official);
+                    self.dpi_result_blocks_ui(ui, &p);
                 });
                 self.dpi_results_expanded = expanded;
             } else {
+                ui.add_space(8.0);
                 draw_muted(
                     ui,
                     &p,

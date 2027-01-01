@@ -47,7 +47,7 @@ fn rec_glyph(id: RecId) -> &'static str {
         RecId::DohProtected | RecId::DohStatic | RecId::DohUnsupported => "\u{EA8F}",
         RecId::BypassStart | RecId::BypassTune | RecId::Sni => "\u{E768}",
         RecId::Telegram => "\u{E724}",
-        RecId::Conflicts | RecId::Admin => "\u{E7BA}",
+        RecId::Conflicts | RecId::Admin | RecId::FakeIp => "\u{E7BA}",
         RecId::Hosts => "\u{E70F}",
     }
 }
@@ -124,7 +124,10 @@ impl App {
         );
         let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 
-        let dialog_w = (screen.width() * 0.76).clamp(600.0, 900.0);
+        // Keep the dialog inside the window even at the minimum window size;
+        // the right column width is derived from the dialog width so the two
+        // columns always fit (36 outer + 230 steps + 14 gap + 28 right frame).
+        let dialog_w = (screen.width() - 48.0).clamp(560.0, 900.0);
         let body_h = (screen.height() - 255.0).clamp(320.0, 560.0);
         let mut clicked_step: Option<usize> = None;
         let mut nav: i32 = 0; // -1 back, 1 next, 2 finish/close
@@ -376,7 +379,7 @@ impl App {
                                         .inner_margin(Margin::symmetric(14.0, 11.0))
                                         .show(ui, |ui| {
                                             ui.vertical(|ui| {
-                                            let right_w = (dialog_w - 300.0).max(280.0);
+                                            let right_w = (dialog_w - 308.0).max(240.0);
                                             ui.set_width(right_w);
                                             style_floating_scroll(ui, &p);
                                             egui::ScrollArea::vertical()

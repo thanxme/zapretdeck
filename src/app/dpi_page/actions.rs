@@ -42,30 +42,27 @@ impl App {
             .replace(',', ".")
             .parse::<f32>();
         let mut errors: Vec<String> = Vec::new();
-        let native_engine = self.settings.dpi_engine == "native";
         let mut new_ct = self.settings.dpi_connect_timeout;
         let mut new_rt = self.settings.dpi_read_timeout;
-        if native_engine {
-            match ct {
-                Ok(v) if (1.0..=60.0).contains(&v) => new_ct = v,
-                _ => errors.push(
-                    self.lv(
-                        "Таймаут подключения должен быть числом от 1 до 60 секунд.",
-                        "Connect timeout must be a number from 1 to 60 seconds.",
-                    )
-                    .to_string(),
-                ),
-            }
-            match rt {
-                Ok(v) if (1.0..=60.0).contains(&v) => new_rt = v,
-                _ => errors.push(
-                    self.lv(
-                        "Таймаут чтения должен быть числом от 1 до 60 секунд.",
-                        "Read timeout must be a number from 1 to 60 seconds.",
-                    )
-                    .to_string(),
-                ),
-            }
+        match ct {
+            Ok(v) if (1.0..=60.0).contains(&v) => new_ct = v,
+            _ => errors.push(
+                self.lv(
+                    "Таймаут подключения должен быть числом от 1 до 60 секунд.",
+                    "Connect timeout must be a number from 1 to 60 seconds.",
+                )
+                .to_string(),
+            ),
+        }
+        match rt {
+            Ok(v) if (1.0..=60.0).contains(&v) => new_rt = v,
+            _ => errors.push(
+                self.lv(
+                    "Таймаут чтения должен быть числом от 1 до 60 секунд.",
+                    "Read timeout must be a number from 1 to 60 seconds.",
+                )
+                .to_string(),
+            ),
         }
         let proxy_s = self.dpi_proxy_edit.trim().to_string();
         if !proxy_s.is_empty()
@@ -86,21 +83,19 @@ impl App {
             return false;
         }
         self.dpi_settings_error = None;
-        if native_engine {
-            self.settings.dpi_connect_timeout = new_ct;
-            self.settings.dpi_read_timeout = new_rt;
-            let ru = self.settings.lang == "ru";
-            self.dpi_connect_timeout_edit = if ru {
-                format!("{:.1}", new_ct).replace('.', ",")
-            } else {
-                format!("{:.1}", new_ct)
-            };
-            self.dpi_read_timeout_edit = if ru {
-                format!("{:.1}", new_rt).replace('.', ",")
-            } else {
-                format!("{:.1}", new_rt)
-            };
-        }
+        self.settings.dpi_connect_timeout = new_ct;
+        self.settings.dpi_read_timeout = new_rt;
+        let ru = self.settings.lang == "ru";
+        self.dpi_connect_timeout_edit = if ru {
+            format!("{:.1}", new_ct).replace('.', ",")
+        } else {
+            format!("{:.1}", new_ct)
+        };
+        self.dpi_read_timeout_edit = if ru {
+            format!("{:.1}", new_rt).replace('.', ",")
+        } else {
+            format!("{:.1}", new_rt)
+        };
         self.settings.dpi_proxy = proxy_s;
         self.settings.dpi_concurrency = self.dpi_concurrency_edit.clamp(1, 100);
         self.dpi_concurrency_edit = self.settings.dpi_concurrency;
@@ -139,17 +134,6 @@ impl App {
             );
             return;
         }
-        let engine = self.settings.dpi_engine.clone();
-        if engine == "official" && !self.dpi_present {
-            self.notify(
-                NoticeKind::Warning,
-                self.lv(
-                    "Официальный модуль DPI Detector не установлен. Скачайте его в разделе «Официальный модуль» или выберите нативный движок.",
-                    "The official DPI Detector module is not installed. Download it in “Official module” or choose the native engine.",
-                ),
-            );
-            return;
-        }
         if !self.dpi_apply_settings_form(false) {
             self.request_nav_scroll("dpi_settings");
             return;
@@ -159,36 +143,20 @@ impl App {
             .chars()
             .filter_map(|c| c.to_digit(10).map(|d| d as u8))
             .collect();
-        let engine_label = if engine == "native" {
-            self.lv("нативный движок", "native engine")
-        } else {
-            self.lv("официальный модуль", "official module")
-        };
-        if engine == "official" {
-            self.dpi_official_log.clear();
-            self.dpi_official_log_gen = self.dpi_official_log_gen.wrapping_add(1);
-        }
         let start_line = format!(
-            "── {} · {} · {} · {} ──",
+            "── {} · {} · {} ──",
             core::now_string(),
             self.lv("запуск проверки", "check started"),
-            engine_label,
             tests
         );
-        self.dpi_log_push(start_line.clone());
-        if engine == "official" {
-            self.dpi_official_log_push(start_line);
-        }
+        self.dpi_log_push(start_line);
         self.dpi_report = None;
-        self.dpi_official_code = None;
-        self.dpi_official_report = None;
         self.dpi_report_header = None;
         self.dpi_selected_history = None;
         self.dpi_result_gen = self.dpi_result_gen.wrapping_add(1);
         self.dpi_results_expanded = false;
         self.dpi_run_started_text = core::now_string();
         self.dpi_run_tests_text = tests.clone();
-        self.dpi_run_report_path = None;
         self.dpi_progress = None;
         self.dpi_cancel.store(false, Ordering::SeqCst);
         self.dpi_running = true;
@@ -209,96 +177,39 @@ impl App {
         self.busy = true;
         self.busy_kind = BusyKind::Op;
         self.busy_label = self.dpi_stage.clone();
-        if engine == "native" {
-            self.progress = Some(0.0);
-            self.progress_view = 0.0;
-            self.progress_stage = Some(ProgressStage::Dpi);
-        } else {
-            self.progress = None;
-            self.progress_view = 0.0;
-            self.progress_stage = None;
-        }
+        self.progress = Some(0.0);
+        self.progress_view = 0.0;
+        self.progress_stage = Some(ProgressStage::Dpi);
         let tx = self.tx.clone();
-        if engine == "native" {
-            let cfg = self.dpi_native_config();
-            let cancel = self.dpi_cancel.clone();
-            self.push_dpi_log("[DPI] Native DPI check started.");
-            std::thread::spawn(move || {
-                let tx_line = tx.clone();
-                let upd = move |u: dpi_native::NativeUpdate| {
-                    let msg = match u {
-                        dpi_native::NativeUpdate::Stage(s) => Msg::DpiStage(s),
-                        dpi_native::NativeUpdate::Progress {
-                            test,
-                            done,
-                            total,
-                            label,
-                        } => Msg::DpiProgress {
-                            test,
-                            done,
-                            total,
-                            label,
-                        },
-                        dpi_native::NativeUpdate::Line(event) => Msg::DpiNativeLine(event),
-                    };
-                    let _ = tx_line.send(msg);
+        let cfg = self.dpi_native_config();
+        let cancel = self.dpi_cancel.clone();
+        self.push_dpi_log("[DPI] Native DPI check started.");
+        std::thread::spawn(move || {
+            let tx_line = tx.clone();
+            let upd = move |u: dpi_native::NativeUpdate| {
+                let msg = match u {
+                    dpi_native::NativeUpdate::Stage(s) => Msg::DpiStage(s),
+                    dpi_native::NativeUpdate::Progress {
+                        test,
+                        done,
+                        total,
+                        label,
+                    } => Msg::DpiProgress {
+                        test,
+                        done,
+                        total,
+                        label,
+                    },
+                    dpi_native::NativeUpdate::Line(event) => Msg::DpiNativeLine(event),
                 };
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    dpi_native::run_native(&cfg, &cancel, &upd)
-                }))
-                .map_err(|_| "native_panic".to_string());
-                let _ = tx.send(Msg::DpiDone(result));
-            });
-        } else {
-            let cfg = dpi::OfficialRunConfig {
-                tests: tests.clone(),
-                domains: dpi_native::parse_domain_list(&self.settings.dpi_domains),
-                concurrency: self.settings.dpi_concurrency.clamp(1, 100),
-                proxy: {
-                    let p = self.settings.dpi_proxy.trim();
-                    if p.is_empty() {
-                        None
-                    } else {
-                        Some(p.to_string())
-                    }
-                },
-                verbose: self.settings.dpi_verbose,
+                let _ = tx_line.send(msg);
             };
-            let stamp = core::now_string()
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                .collect::<String>();
-            let report_path = dpi::reports_dir().join(format!("report-{stamp}.txt"));
-            self.dpi_run_report_path = Some(report_path.clone());
-            let cancel = self.dpi_cancel.clone();
-            let pid = self.dpi_child_pid.clone();
-            self.dpi_stage = self.lv(
-                "Официальный модуль выполняет проверку…",
-                "The official module is running checks…",
-            );
-            self.busy_label = format!("{} · {}", self.dpi_stage, tests);
-            self.push_dpi_log("[DPI] Official DPI Detector module started.");
-            std::thread::spawn(move || {
-                let tx_line = tx.clone();
-                let on_line = move |line: String| {
-                    let _ = tx_line.send(Msg::DpiLine {
-                        line,
-                        official: true,
-                    });
-                };
-                match dpi::run_official_streaming(&cfg, &report_path, &on_line, cancel, pid) {
-                    Ok(code) => {
-                        let _ = tx.send(Msg::DpiOfficialDone { code, error: None });
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Msg::DpiOfficialDone {
-                            code: -1,
-                            error: Some(e),
-                        });
-                    }
-                }
-            });
-        }
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                dpi_native::run_native(&cfg, &cancel, &upd)
+            }))
+            .map_err(|_| "native_panic".to_string());
+            let _ = tx.send(Msg::DpiDone(result));
+        });
     }
 
     pub(in crate::app) fn dpi_stop_run(&mut self) {

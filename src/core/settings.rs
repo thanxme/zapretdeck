@@ -97,13 +97,7 @@ pub struct Settings {
     pub watchdog_rule_required: String,
     pub watchdog_rule_optional: String,
     pub watchdog_rule_internet_down: String,
-    // Telegram proxy engine: "official" (downloaded tg-ws-proxy) or "native"
-    // (built-in Rust engine). The official client only supports download /
-    // open / remove, so update settings are not stored anymore.
-    pub tgproxy_engine: String,
-    // DPI Detector: engine "native" (built-in Rust checks) or "official"
-    // (downloaded Runnin4ik/dpi-detector module).
-    pub dpi_engine: String,
+
     pub dpi_tests: String,
     pub dpi_domains: String,
     pub dpi_concurrency: u32,
@@ -177,8 +171,6 @@ impl Default for Settings {
             watchdog_rule_required: "yt,dc".into(),
             watchdog_rule_optional: "majority".into(),
             watchdog_rule_internet_down: "pause".into(),
-            tgproxy_engine: "official".into(),
-            dpi_engine: "native".into(),
             dpi_tests: "0123".into(),
             dpi_domains: String::new(),
             dpi_concurrency: 20,
@@ -444,25 +436,11 @@ impl Settings {
                         self.integrity_excluded.push(pattern);
                     }
                 }
-                "tgproxy_engine" => {
-                    let m = v.trim().to_lowercase();
-                    self.tgproxy_engine = if m == "native" {
-                        "native".into()
-                    } else {
-                        "official".into()
-                    };
-                }
                 // Legacy keys tgproxy_update_mode / tgproxy_update_hours /
-                // tgproxy_update_on_startup / tgproxy_keep_backups from builds
-                // before official modules were simplified are ignored.
-                "dpi_engine" => {
-                    let m = v.trim().to_lowercase();
-                    self.dpi_engine = if m == "official" {
-                        "official".into()
-                    } else {
-                        "native".into()
-                    };
-                }
+                // tgproxy_update_on_startup / tgproxy_keep_backups and
+                // tgproxy_engine from builds before the engine switch was
+                // removed are ignored.
+
                 "dpi_tests" => self.dpi_tests = v.trim().to_string(),
                 "dpi_domains" => self.dpi_domains = v.trim().replace("\\n", "\n"),
                 "dpi_concurrency" => {
@@ -721,8 +699,6 @@ impl Settings {
                 OFFLINE_PAUSE
             }
         ));
-        out.push_str(&format!("tgproxy_engine={}\n", self.tgproxy_engine));
-        out.push_str(&format!("dpi_engine={}\n", self.dpi_engine));
         out.push_str(&format!("dpi_tests={}\n", self.dpi_tests));
         out.push_str(&format!(
             "dpi_domains={}\n",

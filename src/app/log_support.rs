@@ -9,7 +9,6 @@ use super::*;
 pub(super) struct DpiReportHeader {
     pub(super) started: String,
     pub(super) duration_s: f32,
-    pub(super) engine: String,
     pub(super) tests: String,
     pub(super) report_path: Option<PathBuf>,
 }

@@ -1,7 +1,7 @@
 //! DPI detector presentation helpers.
 //!
-//! Localizes official module output, formats native-engine stages/events and
-//! renders result panels, legends and color coding for DPI checks.
+//! Formats native-engine stages/events and renders result panels, legends and
+//! color coding for DPI checks (same status vocabulary as Runnin4ik/dpi-detector).
 use super::*;
 use crate::dpi_native;
 use eframe::egui;
@@ -198,150 +198,14 @@ pub(super) fn dpi_tone_color(p: &Palette, kind: &str) -> Color32 {
         "ok" => p.success,
         "warn" => p.warning,
         "err" => p.error,
+        "fake" | "fakeip" => p.warning,
         _ => p.text_secondary,
     }
 }
 
-pub(super) fn dpi_section_order(key: &str) -> u8 {
-    match key {
-        "summary" => 0,
-        "network" => 1,
-        "dns" => 2,
-        "domains" => 3,
-        "tcp" => 4,
-        "sni" => 5,
-        "telegram" => 6,
-        _ => 7,
-    }
-}
-
-/// Translates known labels/statuses from the official module's Russian report
-/// when the UI language is English. Unknown text is returned unchanged.
-pub(super) fn dpi_localize_official_text(text: &str, ru: bool) -> String {
-    if ru {
-        return text.to_string();
-    }
-    let t = text.trim();
-    if t.is_empty() {
-        return String::new();
-    }
-    let mapped = match t {
-        "DNS доступность" => Some("DNS availability"),
-        "Подмена резолвера" => Some("Resolver substitution"),
-        "FakeIP ответов" => Some("FakeIP responses"),
-        "Подмена ответов" => Some("Answer substitution"),
-        "Домены" => Some("Domains"),
-        "TCP 16-20KB" | "TCP 16–20KB" => Some("TCP 16–20 KB"),
-        "TG Скачивание" => Some("TG Download"),
-        "TG Загрузка" => Some("TG Upload"),
-        "TG Датацентры" => Some("TG Data centers"),
-        "Информация о сети и системе" => Some("Network and system information"),
-        "Внешний IPv4" => Some("External IPv4"),
-        "Внешний IPv6" => Some("External IPv6"),
-        "Системный DNS" => Some("System DNS"),
-        "Активный интерфейс" => Some("Active interface"),
-        "Резолвер роутера" => Some("Router resolver"),
-        "Локальный обход DPI на устройстве" => Some("Local DPI bypass on device"),
-        "ОС" => Some("OS"),
-        "ОБНАРУЖЕНА" | "ОБНАРУЖЕНО" => Some("DETECTED"),
-        "НЕДОСТУПНО" | "НЕДОСТУПНЫ" => Some("BLOCKED"),
-        "ЗАМЕДЛЕНИЕ + ОБРЫВ" | "ЗАМЕДЛЕНИЕ+ОБРЫВ" => Some("SLOW + DROP"),
-        "ЗАМЕДЛЕНИЕ" => Some("SLOW"),
-        "ОБРЫВ" => Some("DROP"),
-        "ОШИБКА" => Some("ERROR"),
-        "ОК" => Some("OK"),
-        "Найден" => Some("Found"),
-        "Не найден" => Some("Not found"),
-        "Ограничение" => Some("Limited"),
-        "недоступен" | "недоступна" | "недоступно" => Some("unavailable"),
-        "ИНФОРМАЦИЯ О DNS РЕЗОЛВЕ:" => Some("DNS RESOLVER INFORMATION:"),
-        "Провайдер подменяет ответы UDP DNS на заглушки или ложные NXDOMAIN/EMPTY/TIMEOUT" => {
-            Some("Your ISP substitutes UDP DNS responses with stubs or fake NXDOMAIN/EMPTY/TIMEOUT")
-        }
-        "Рекомендация: настройте DoH на устройстве/роутере, если еще не сделали этого." => {
-            Some("Recommendation: configure DoH on your device/router if you haven't already.")
-        }
-        "Рекомендация: Настройте DoH на вашем устройстве и роутере" => {
-            Some("Recommendation: configure DoH on your device and router")
-        }
-        "Трафик перехватывается Fake-IP" => Some("Traffic is intercepted by Fake-IP"),
-        "Смешанные результаты проверки" => Some("Mixed check results"),
-        _ => None,
-    };
-    if let Some(m) = mapped {
-        return m.to_string();
-    }
-    if let Some(rest) = t.strip_prefix("Подмена ") {
-        return format!("Spoof {rest}");
-    }
-    if let Some(rest) = t
-        .strip_prefix("НЕДОСТУПНЫ ")
-        .or_else(|| t.strip_prefix("НЕДОСТУПНО "))
-    {
-        return format!("BLOCKED {rest}");
-    }
-    if let Some(rest) = t.strip_prefix("ОК ") {
-        return format!("OK {rest}");
-    }
-    if let Some(rest) = t.strip_prefix("блок. ") {
-        return format!("blocked {rest}");
-    }
-    if let Some(rest) = t.strip_prefix("смеш. ") {
-        return format!("mixed {rest}");
-    }
-    if let Some(rest) = t.strip_prefix("Ваш интернет-провайдер перехватывает DNS-запросы") {
-        return format!("Your ISP intercepts DNS queries{rest}");
-    }
-    if let Some(rest) = t.strip_prefix("У ") {
-        if rest.ends_with("обнаружен DNS FAIL") {
-            if let Some(num) = rest.split_whitespace().next() {
-                return format!("DNS FAIL detected on {num} sites");
-            }
-        }
-    }
-    if let Some(rest) = t
-        .strip_prefix("обнаружен DNS FAIL")
-        .or_else(|| t.strip_prefix("Обнаружен DNS FAIL"))
-    {
-        return format!("DNS FAIL detected{rest}");
-    }
-    if let Some(rest) = t.strip_prefix("Трафик перехватывается Fake-IP") {
-        return format!("Traffic is intercepted by Fake-IP{rest}");
-    }
-    if let Some(rest) = t.strip_prefix("DNS вернул ") {
-        let translated = rest
-            .replace("локальный", "local")
-            .replace("приватный", "private")
-            .replace("адрес", "address");
-        return format!("DNS returned {translated}");
-    }
-    if let Some(rest) = t.strip_prefix("Найдено белых SNI") {
-        return format!("Whitelist SNI found{rest}");
-    }
-    if let Some(rest) = t.strip_prefix("Белые SNI не найдены") {
-        return format!("No whitelist SNI found{rest}");
-    }
-    if let Some(rest) = t.strip_prefix("Ни одна AS не заблокирована") {
-        return format!("No AS is blocked{rest}");
-    }
-    if let Some(rest) = t.strip_prefix("Смешанные результаты") {
-        return format!("Mixed results{rest}");
-    }
-    if let Some(rest) = t.strip_prefix("Рекомендация: ") {
-        return format!("Recommendation: {rest}");
-    }
-    if let Some(rest) = t.strip_prefix("у ") {
-        if rest.contains("UDP") {
-            return rest.to_string();
-        }
-    }
-    t.replace(": таймаут", ": timeout")
-        .replace("выход н/д", "exit n/a")
-}
-
-/// Unified legend for both the native engine and the official module: verdict
-/// badges (same style as the results header and history tiles) and semantic
-/// status groups that include the tokens of both engines.
+/// Legend of verdict badges (same style as the results header and history
+/// tiles) and status groups with the same vocabulary as Runnin4ik/dpi-detector
+/// 4.2.4 (MIT).
 pub(super) fn dpi_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool) {
     egui::Frame::none()
         .fill(p.surface_alt)
@@ -364,9 +228,9 @@ pub(super) fn dpi_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new(if ru {
-                            "одна для нативного движка и официального модуля"
+                            "статусы соответствуют официальному модулю Runnin4ik/dpi-detector 4.2.4"
                         } else {
-                            "shared by the native engine and the official module"
+                            "statuses match the official Runnin4ik/dpi-detector 4.2.4 module"
                         })
                         .font(font_reg(TEXT_CAPTION))
                         .color(p.text_secondary),
@@ -452,175 +316,202 @@ pub(super) fn dpi_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool) {
                 .color(p.text_secondary),
             );
             ui.add_space(6.0);
-            let left: [(&str, Color32, &str); 7] = if ru {
-                [
-                    ("OK", p.success, "Проверка или запрос выполнены успешно."),
+            let groups: Vec<(&str, Vec<(&str, Color32, &str)>)> = if ru {
+                vec![
                     (
-                        "TIMEOUT · TCP RST · REFUSED · EOF · TLS ALERT",
-                        p.error,
-                        "Тайм-аут, сброс, отказ или обрыв соединения.",
+                        "TLS / DPI",
+                        vec![
+                            ("TLS DPI", p.error, "DPI обрывает или манипулирует TLS: EOF, bad record, handshake abort."),
+                            ("TLS MITM", p.error, "Man-in-the-Middle: подменён сертификат (Unknown CA, Cert expired, Hostname mismatch)."),
+                            ("NO CA BUNDLE", p.warning, "В системе отсутствуют корневые сертификаты (CA bundle) для проверки."),
+                            ("TLS BLOCK", p.error, "Блокировка версии TLS или протокола целиком (protocol_version alert)."),
+                            ("TLS RST", p.error, "Активный TCP RST на ClientHello (сброс TLS-хендшейка)."),
+                            ("TLS DROP", p.error, "Таймаут TLS-хендшейка — пакеты молча отброшены (нет RST)."),
+                            ("UNKNOWN", p.text_secondary, "Неизвестная ошибка (в скобках — тип исключения)."),
+                            ("NO TLS1.3", p.error, "Сервер не поддерживает TLS 1.3 (норма для старых серверов)."),
+                        ],
                     ),
                     (
-                        "INJECTED HTTP",
-                        p.error,
-                        "Вместо TLS получен HTTP-ответ — признак подмены или блокировки.",
+                        "TCP / Соединение",
+                        vec![
+                            ("TCP RST", p.error, "Соединение сброшено (TCP RST-пакет от DPI или сервера)."),
+                            ("SYN DROP", p.error, "Таймаут TCP-соединения — SYN отправлен, ответа нет."),
+                            ("ABORT", p.error, "Соединение прервано (ConnectionAborted / BrokenPipe)."),
+                            ("REFUSED", p.error, "TCP-соединение отклонено (ECONNREFUSED)."),
+                            ("TIMEOUT", p.error, "Таймаут: SYN Drop, Read timeout или OS timeout."),
+                            ("NET UNREACH", p.error, "Нет маршрута до сети (ICMP unreachable)."),
+                            ("HOST UNREACH", p.error, "Нет маршрута до хоста."),
+                            ("OS ERR", p.error, "Прочие OS-ошибки (errno)."),
+                        ],
                     ),
                     (
-                        "DNS FAKE · LOCAL IP",
-                        p.warning,
-                        "DNS вернул fake-IP (198.18.0.0/15) или локальный/приватный адрес — возможна подмена.",
+                        "DNS",
+                        vec![
+                            ("DNS FAIL", p.warning, "Домен не разрешился через системный резолвер."),
+                            ("DNS FAKE", p.error, "IP домена совпадает с известной заглушкой провайдера."),
+                            ("LOCAL IP", p.warning, "DNS вернул локальный или приватный адрес (AdGuard/hosts/Pi-hole?)."),
+                            ("TIMEOUT", p.error, "DNS-сервер не ответил в отведённое время."),
+                            ("BLOCKED", p.error, "DoH-сервер заблокирован провайдером (HTTP не прошёл)."),
+                            ("NXDOMAIN", p.error, "Домен не существует по мнению этого сервера."),
+                        ],
                     ),
                     (
-                        "DETECTED",
-                        p.error,
-                        "Обрыв или блокировка (TCP 16–20 КБ, SNI; нативный движок).",
-                    ),
-                    ("REDIR", p.success, "Перенаправление (редирект), не ошибка."),
-                    ("—", p.text_secondary, "Нет данных или значение не применимо."),
-                ]
-            } else {
-                [
-                    ("OK", p.success, "The check or request succeeded."),
-                    (
-                        "TIMEOUT · TCP RST · REFUSED · EOF · TLS ALERT",
-                        p.error,
-                        "Timeout, reset, refusal or connection drop.",
+                        "HTTP / Блокировки",
+                        vec![
+                            ("BLOCKED", p.error, "HTTP 451 — недоступно по юридическим причинам."),
+                            ("ISP PAGE", p.error, "Resolved IP является заглушкой провайдера (DNS-подмена)."),
+                            ("REDIR (зелёный)", p.success, "Редирект на тот же домен или поддомен — норма."),
+                            ("REDIR (красный)", p.error, "Редирект на чужой домен — подозрительно."),
+                        ],
                     ),
                     (
-                        "INJECTED HTTP",
-                        p.error,
-                        "HTTP response instead of TLS — sign of injection or blocking.",
+                        "TCP 16–20KB тест",
+                        vec![
+                            ("DETECTED", p.error, "Обрыв соединения после отправки 14–36 KB."),
+                            ("OK", p.success, "Все 10 запросов (до 40 КБ) прошли без обрыва."),
+                            ("MIXED", p.warning, "Смешанные результаты — балансировка DPI у провайдера."),
+                        ],
                     ),
                     (
-                        "DNS FAKE · LOCAL IP",
-                        p.warning,
-                        "DNS returned a fake IP (198.18.0.0/15) or a local/private address — possible substitution.",
+                        "Прочее",
+                        vec![
+                            ("OK", p.success, "Сайт доступен (200–4xx без признаков блокировки)."),
+                            ("READ TIMEOUT", p.error, "Сервер принял запрос, но ответ не пришёл вовремя: DPI-обрыв или замедление, потери пакетов или перегрузка сервера."),
+                            ("POOL TIMEOUT", p.error, "Исчерпан пул сокетов — снизьте число параллельных запросов."),
+                            ("—", p.text_secondary, "Нет данных или значение не применимо."),
+                        ],
                     ),
                     (
-                        "DETECTED",
-                        p.error,
-                        "Drop or block detected (TCP 16–20 KB, SNI; native engine).",
-                    ),
-                    ("REDIR", p.success, "Redirect, not an error."),
-                    ("—", p.text_secondary, "No data or not applicable."),
-                ]
-            };
-            let right: [(&str, Color32, &str); 7] = if ru {
-                [
-                    (
-                        "FAIL · DNS FAIL · ОШИБКА · ERROR",
-                        p.error,
-                        "Не пройдено: ошибка или домен не разрешился через DNS.",
-                    ),
-                    (
-                        "TLS DROP · TCP DROP · SYN DROP",
-                        p.error,
-                        "Пакеты отброшены — соединение не установлено или оборвано (официальный модуль).",
-                    ),
-                    (
-                        "ISP PAGE",
-                        p.error,
-                        "Страница-заглушка провайдера (официальный модуль).",
-                    ),
-                    (
-                        "ЗАМЕДЛЕНИЕ · ОБРЫВ · MIXED",
-                        p.warning,
-                        "Замедление или обрыв загрузки, смешанные результаты (MIXED — официальный модуль).",
-                    ),
-                    (
-                        "НЕДОСТУПНО · BLOCKED",
-                        p.error,
-                        "Ресурс, дата-центр или медиа-трафик Telegram недоступны.",
-                    ),
-                    (
-                        "Найден · Не найден · Ограничение",
-                        p.text_secondary,
-                        "Результат поиска белого SNI (официальный модуль).",
-                    ),
-                    (
-                        "",
-                        p.text_secondary,
-                        "Пометка «официальный модуль» — метка встречается только у него; без пометки — общая или нативная.",
+                        "Telegram и белые SNI",
+                        vec![
+                            ("ОК · ЗАМЕДЛЕНИЕ · ОБРЫВ", p.warning, "Скорость медиа-трафика Telegram: норма, замедление, обрыв загрузки или выгрузки."),
+                            ("НЕДОСТУПНО · ОШИБКА · ЧАСТИЧНО", p.error, "Медиа-трафик Telegram недоступен, проверка не выполнена или ответила только часть дата-центров."),
+                            ("Найден · Не найден · Бан/рейт-лимит", p.text_secondary, "Результат поиска белого SNI для AS; пометка «бан после» — рабочий SNI найден, но далее AS начал отклонять соединения."),
+                        ],
                     ),
                 ]
             } else {
-                [
+                vec![
                     (
-                        "FAIL · DNS FAIL · ERROR",
-                        p.error,
-                        "Failed: error or the domain did not resolve via DNS.",
+                        "TLS / DPI",
+                        vec![
+                            ("TLS DPI", p.error, "DPI breaks or manipulates TLS: EOF, bad record, handshake abort."),
+                            ("TLS MITM", p.error, "Man-in-the-Middle: substituted certificate (Unknown CA, Cert expired, Hostname mismatch)."),
+                            ("NO CA BUNDLE", p.warning, "No root certificates (CA bundle) in the system for verification."),
+                            ("TLS BLOCK", p.error, "A TLS version or the whole protocol is blocked (protocol_version alert)."),
+                            ("TLS RST", p.error, "Active TCP RST on ClientHello (TLS handshake reset)."),
+                            ("TLS DROP", p.error, "TLS handshake timeout — packets are silently dropped (no RST)."),
+                            ("UNKNOWN", p.text_secondary, "Unknown error (exception type in parentheses)."),
+                            ("NO TLS1.3", p.error, "Server does not support TLS 1.3 (normal for old servers)."),
+                        ],
                     ),
                     (
-                        "TLS DROP · TCP DROP · SYN DROP",
-                        p.error,
-                        "Packets dropped — connection not established or interrupted (official module).",
-                    ),
-                    ("ISP PAGE", p.error, "ISP stub page (official module)."),
-                    (
-                        "SLOW · DROP · MIXED",
-                        p.warning,
-                        "Slowdown or download drop, mixed results (MIXED — official module).",
-                    ),
-                    (
-                        "BLOCKED",
-                        p.error,
-                        "The resource, data center or Telegram media traffic is unavailable.",
+                        "TCP / Connection",
+                        vec![
+                            ("TCP RST", p.error, "Connection reset (TCP RST packet from DPI or server)."),
+                            ("SYN DROP", p.error, "TCP connection timeout — SYN sent, no reply."),
+                            ("ABORT", p.error, "Connection aborted (ConnectionAborted / BrokenPipe)."),
+                            ("REFUSED", p.error, "TCP connection refused (ECONNREFUSED)."),
+                            ("TIMEOUT", p.error, "Timeout: SYN drop, read timeout or OS timeout."),
+                            ("NET UNREACH", p.error, "No route to network (ICMP unreachable)."),
+                            ("HOST UNREACH", p.error, "No route to host."),
+                            ("OS ERR", p.error, "Other OS errors (errno)."),
+                        ],
                     ),
                     (
-                        "Found · Not found · Limited",
-                        p.text_secondary,
-                        "Whitelist SNI search result (official module).",
+                        "DNS",
+                        vec![
+                            ("DNS FAIL", p.warning, "The domain did not resolve via the system resolver."),
+                            ("DNS FAKE", p.error, "The domain IP matches a known provider stub."),
+                            ("LOCAL IP", p.warning, "DNS returned a local or private address (AdGuard/hosts/Pi-hole?)."),
+                            ("TIMEOUT", p.error, "The DNS server did not respond in time."),
+                            ("BLOCKED", p.error, "The DoH server is blocked by the provider (HTTP failed)."),
+                            ("NXDOMAIN", p.error, "The domain does not exist according to this server."),
+                        ],
                     ),
                     (
-                        "",
-                        p.text_secondary,
-                        "“Official module” marks tokens that only the official module produces; the rest are shared or native-only.",
+                        "HTTP / Blocking",
+                        vec![
+                            ("BLOCKED", p.error, "HTTP 451 — unavailable for legal reasons."),
+                            ("ISP PAGE", p.error, "The resolved IP is a provider stub (DNS substitution)."),
+                            ("REDIR (green)", p.success, "Redirect to the same domain or subdomain — normal."),
+                            ("REDIR (red)", p.error, "Redirect to a foreign domain — suspicious."),
+                        ],
+                    ),
+                    (
+                        "TCP 16–20KB test",
+                        vec![
+                            ("DETECTED", p.error, "Connection drop after sending 14–36 KB."),
+                            ("OK", p.success, "All 10 requests (up to 40 KB) completed without a drop."),
+                            ("MIXED", p.warning, "Mixed results — DPI load balancing at the provider."),
+                        ],
+                    ),
+                    (
+                        "Misc",
+                        vec![
+                            ("OK", p.success, "Site is available (200–4xx without blocking signs)."),
+                            ("READ TIMEOUT", p.error, "The server accepted the request but no response arrived in time: DPI drop or slowdown, packet loss or server overload."),
+                            ("POOL TIMEOUT", p.error, "Socket pool exhausted — reduce concurrency."),
+                            ("—", p.text_secondary, "No data or not applicable."),
+                        ],
+                    ),
+                    (
+                        "Telegram and whitelist SNI",
+                        vec![
+                            ("OK · SLOW · DROP", p.warning, "Telegram media speed: normal, slow, stalled download or upload."),
+                            ("BLOCKED · ERROR · PARTIAL", p.error, "Telegram media traffic is blocked, the check failed, or only some data centers answered."),
+                            ("Found · Not found · Ban/rate limit", p.text_secondary, "Whitelist SNI search result for an AS; “ban after” marks a working SNI found before the AS started rejecting connections."),
+                        ],
                     ),
                 ]
             };
             let sgap = 14.0;
             let scol_w = ((ui.available_width() - sgap) / 2.0).max(150.0);
-            for i in 0..left.len() {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    for c in 0..2 {
-                        if c == 1 {
-                            ui.add_space(sgap);
-                        }
-                        let (tokens, color, desc) = if c == 0 { left[i] } else { right[i] };
-                        let is_note = tokens.is_empty();
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(scol_w, 0.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_width(scol_w);
-                                if !is_note {
+            for (title, items) in &groups {
+                ui.label(
+                    RichText::new(*title)
+                        .font(font_semi(11.5))
+                        .color(p.accent),
+                );
+                ui.add_space(3.0);
+                for chunk in items.chunks(2) {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        for (i, (tokens, color, desc)) in chunk.iter().enumerate() {
+                            if i > 0 {
+                                ui.add_space(sgap);
+                            }
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(scol_w, 0.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.set_width(scol_w);
                                     ui.add(
                                         egui::Label::new(
-                                            RichText::new(tokens)
-                                                .font(font_semi(12.5))
-                                                .color(color),
+                                            RichText::new(*tokens)
+                                                .font(font_semi(12.0))
+                                                .color(*color),
                                         )
                                         .wrap(),
                                     );
-                                    ui.add_space(1.0);
-                                }
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(desc)
-                                            .font(font_reg(if is_note { 11.5 } else { 12.0 }))
-                                            .color(p.text_secondary),
-                                    )
-                                    .wrap(),
-                                );
-                            },
-                        );
-                    }
-                });
-                ui.add_space(6.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(*desc)
+                                                .font(font_reg(11.5))
+                                                .color(p.text_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                },
+                            );
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
+                ui.add_space(4.0);
             }
         });
-}
+    }
 
 pub(super) fn log_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool, kind: LogLegendKind) {
     let err = c(0xFF, 0x6B, 0x6B);
@@ -636,7 +527,7 @@ pub(super) fn log_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool, kind: LogL
                 ("DNS FAKE / TCP RST", err, "Признак подмены DNS или сброса соединения."),
                 ("WARN / ALERT / LOCAL IP / ПОДМЕНА / ЗАМЕДЛЕНИЕ", warn, "Предупреждения, подозрительные DNS-ответы, замедление."),
                 ("OK / ✓ / ЗАВЕРШЕНО / УСПЕШНО / ВЫПОЛНЕНО", ok, "Успешные проверки и завершённые операции."),
-                ("Обычные строки", raw, "Информационный вывод нативного движка и официального модуля."),
+                ("Обычные строки", raw, "Информационный вывод движка DPI-детектора."),
                 ("── дата · событие ──", p.text_secondary, "Строки начала и завершения сессии проверки."),
                 ("Метки на полосе прокрутки", accent, "Отметки дат начала сессий; при наведении показывается дата."),
             ]);
@@ -646,7 +537,7 @@ pub(super) fn log_legend_ui(ui: &mut egui::Ui, p: &Palette, ru: bool, kind: LogL
                 ("DNS FAKE / TCP RST", err, "Sign of DNS substitution or connection reset."),
                 ("WARN / ALERT / LOCAL IP / ПОДМЕНА / ЗАМЕДЛЕНИЕ", warn, "Warnings, suspicious DNS answers, slowdown."),
                 ("OK / ✓ / ЗАВЕРШЕНО / УСПЕШНО / ВЫПОЛНЕНО", ok, "Successful checks and completed operations."),
-                ("Regular lines", raw, "Informational output of the native engine and official module."),
+                ("Regular lines", raw, "Informational output of the DPI detector engine."),
                 ("── date · event ──", p.text_secondary, "Start and finish lines of a check session."),
                 ("Scrollbar marks", accent, "Session date marks; hover a mark to see the date."),
             ]);
@@ -980,11 +871,21 @@ pub(super) fn native_event_text(ev: &dpi_native::NativeEvent, ru: bool) -> Strin
             ok,
             total,
             blocked,
+            mixed,
             elapsed_ms,
-        } => format!(
-            "TCP 16–20 KB: OK {ok}/{total} | DETECTED {blocked} | {:.1} s",
-            *elapsed_ms as f64 / 1000.0
-        ),
+        } => {
+            if ru {
+                format!(
+                    "TCP 16–20 KB: OK {ok}/{total} | блок. {blocked} | смеш. {mixed} | {:.1} s",
+                    *elapsed_ms as f64 / 1000.0
+                )
+            } else {
+                format!(
+                    "TCP 16–20 KB: OK {ok}/{total} | blocked {blocked} | mixed {mixed} | {:.1} s",
+                    *elapsed_ms as f64 / 1000.0
+                )
+            }
+        }
         NativeEvent::TcpRow {
             id,
             asn,
@@ -993,8 +894,27 @@ pub(super) fn native_event_text(ev: &dpi_native::NativeEvent, ru: bool) -> Strin
             status,
             detail,
         } => format!("{id} {asn} {provider} {ip}: {status} ({detail})"),
-        NativeEvent::SniRow { asn, ip, found } => {
-            format!("SNI {asn} ({ip}): {}", found.join(", "))
+        NativeEvent::SniRow {
+            asn,
+            ip,
+            found,
+            ban,
+            detail,
+        } => {
+            let names = if found.is_empty() {
+                if ru { "—" } else { "—" }.to_string()
+            } else {
+                found.join(", ")
+            };
+            if *ban {
+                if ru {
+                    format!("SNI {asn} ({ip}): {names} · бан: {detail}")
+                } else {
+                    format!("SNI {asn} ({ip}): {names} · ban: {detail}")
+                }
+            } else {
+                format!("SNI {asn} ({ip}): {names}")
+            }
         }
         NativeEvent::TelegramDc { ok, total } => {
             if ru {
@@ -1040,80 +960,273 @@ pub(super) fn dpi_native_report_text(
     ));
     if let Some(info) = &rep.net {
         s.push_str("== Network and system ==\n");
-        s.push_str(&format!("IPv4: {}\n", info.ipv4.as_deref().unwrap_or("-")));
-        s.push_str(&format!("IPv6: {}\n", info.ipv6.as_deref().unwrap_or("-")));
-        s.push_str(&format!("DNS: {}\n", info.dns.join(", ")));
-        s.push_str(&format!("Bypass/VPN: {}\n\n", info.bypass.join(", ")));
+        let ip_line = |label: &str, ii: &dpi_native::IpInfo, fallback: &Option<String>| {
+            let ip = ii.ip.clone().or_else(|| fallback.clone());
+            let mut parts: Vec<String> = Vec::new();
+            parts.push(format!("{label}: {}", ip.as_deref().unwrap_or("-")));
+            if ii.timed_out {
+                parts.push("timeout".into());
+            }
+            if let Some(sn) = &ii.subnet {
+                parts.push(format!("Subnet: {sn}"));
+            }
+            if let Some(ms) = ii.ttlb_ms {
+                parts.push(format!("TTLB: {ms} ms"));
+            }
+            if let Some(a) = &ii.asn {
+                parts.push(format!("ASN: AS{a}"));
+            }
+            if let Some(o) = &ii.org {
+                if !o.is_empty() {
+                    parts.push(format!("Org: {o}"));
+                }
+            }
+            if let Some(c) = &ii.cc {
+                if !c.is_empty() {
+                    parts.push(format!("Location: {c}"));
+                }
+            }
+            parts.join(" | ")
+        };
+        match &info.v4 {
+            Some(v4) => s.push_str(&ip_line("IPv4", v4, &info.ipv4)),
+            None => s.push_str(&format!("IPv4: {}", info.ipv4.as_deref().unwrap_or("-"))),
+        }
+        s.push('\n');
+        match &info.v6 {
+            Some(v6) => s.push_str(&ip_line("IPv6", v6, &info.ipv6)),
+            None => s.push_str(&format!("IPv6: {}", info.ipv6.as_deref().unwrap_or("-"))),
+        }
+        s.push('\n');
+        if info.no_public_ip {
+            s.push_str("No public IP: true\n");
+        }
+        let sys = &info.system;
+        if let Some(os) = &sys.os {
+            s.push_str(&format!("OS: {os}\n"));
+        }
+        let mark_doh = |ip: &str| -> String {
+            if sys.doh.iter().any(|d| d == ip) {
+                format!("{ip}(DoH)")
+            } else {
+                ip.to_string()
+            }
+        };
+        if !sys.active.is_empty() {
+            let ips: Vec<String> = sys.active.iter().map(|(ip, _)| mark_doh(ip)).collect();
+            let tail = sys
+                .active_name
+                .as_ref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default();
+            s.push_str(&format!("System DNS: {}{tail}\n", ips.join(", ")));
+        } else if !info.dns.is_empty() {
+            s.push_str(&format!("System DNS: {}\n", info.dns.join(", ")));
+        }
+        if let (Some(name), Some(ip)) = (&sys.active_name, &sys.active_ip) {
+            s.push_str(&format!("Active interface: {ip} ({name})\n"));
+        }
+        for (ip, name) in &sys.other_static {
+            s.push_str(&format!("Inactive DNS: {} ({name})\n", mark_doh(ip)));
+        }
+        if let Some(up) = &sys.upstream {
+            let label = sys
+                .upstream_label
+                .as_deref()
+                .unwrap_or("Router resolver");
+            s.push_str(&format!("{label}: {up}\n"));
+        }
+        s.push_str(&format!(
+            "Bypass/VPN: {}\n\n",
+            if info.bypass.is_empty() {
+                "-".to_string()
+            } else {
+                info.bypass.join(", ")
+            }
+        ));
     }
     if let Some(dns) = &rep.dns {
         s.push_str(&format!(
             "== DNS ==\nUDP {}/{} · DoH {}/{} · DoT {}/{}\n",
             dns.udp_ok, dns.udp_total, dns.doh_ok, dns.doh_total, dns.dot_ok, dns.dot_total
         ));
+        s.push_str(&format!(
+            "Resolver hijack: {} ({} of {})\n",
+            if dns.hijacked_brands.is_empty() {
+                "-".to_string()
+            } else {
+                dns.hijacked_brands.join(", ")
+            },
+            dns.hijacked_brands.len(),
+            dns.resolvers_total
+        ));
+        s.push_str(&format!(
+            "Answer substitution: {} of {} UDP resolvers (FakeIP: {}, other: {})\n",
+            dns.subst_sub,
+            dns.subst_total,
+            dns.fakeip_sub,
+            dns.subst_sub.saturating_sub(dns.fakeip_sub)
+        ));
+        if let Some(stub) = &dns.top_stub {
+            s.push_str(&format!(
+                "Top stub IP: {stub}{}\n",
+                if dns.top_stub_fakeip { " (FakeIP)" } else { "" }
+            ));
+        }
         for h in &dns.hijack {
             s.push_str(&format!("HIJACK: {h}\n"));
         }
-        for r in &dns.rows {
+        let cells_txt = |cells: &[dpi_native::DnsCell]| -> String {
+            if cells.is_empty() {
+                "-".to_string()
+            } else {
+                cells
+                    .iter()
+                    .map(|c| format!("{} [{}]", c.text, c.kind))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            }
+        };
+        for r in &dns.providers {
+            let egress: Vec<String> = r.egress.iter().map(|c| c.text.clone()).collect();
             s.push_str(&format!(
-                "{} {} {} [{}] {} {}\n",
-                r.kind,
+                "{} | DoH: {} | DoT: {} | UDP: {} | Egress: {} | Substitution: {}\n",
                 r.name,
-                r.target,
-                if r.ok { "OK" } else { "FAIL" },
-                r.detail,
-                ""
+                cells_txt(&r.doh),
+                cells_txt(&r.dot),
+                cells_txt(&r.udp),
+                if egress.is_empty() { "-".to_string() } else { egress.join(" / ") },
+                cells_txt(&r.subst)
             ));
+        }
+        if !dns.allowed.is_empty() {
+            s.push_str(&format!("Allowed domains: {}\n", dns.allowed.join(", ")));
+        }
+        if !dns.forbidden.is_empty() {
+            s.push_str(&format!("Check domains: {}\n", dns.forbidden.join(", ")));
         }
         s.push('\n');
     }
     if let Some(dom) = &rep.domains {
         s.push_str(&format!(
-            "== Domains ==\nTotal: {} · HTTP {}/{} · TLS1.2 {}/{} · TLS1.3 {}/{} · blocked {}\n",
-            dom.total, dom.http_ok, dom.total, dom.tls12_ok, dom.total, dom.tls13_ok, dom.total, dom.blocked
+            "== Domains ==\nTotal: {} · HTTP {}/{} · TLS1.2 {}/{} · TLS1.3 {}/{} · blocked {} · DNS FAIL {} · no IPv6 {}\n",
+            dom.total, dom.http_ok, dom.total, dom.tls12_ok, dom.total, dom.tls13_ok, dom.total,
+            dom.blocked, dom.dns_fail, dom.no_ipv6_count
         ));
         for r in &dom.rows {
+            let detail = if r.detail.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" | {}", r.detail.replace('\n', " / "))
+            };
             s.push_str(&format!(
-                "{} [{}] HTTP={} TLS1.2={} TLS1.3={}\n",
-                r.domain, r.ip, r.http, r.tls12, r.tls13
+                "{} [{}] HTTP={}({}) TLS1.2={}({}) TLS1.3={}({}){}\n",
+                r.domain, r.ip, r.http, r.http_kind, r.tls12, r.tls12_kind, r.tls13,
+                r.tls13_kind, detail
             ));
+        }
+        if dom.fakeip_stub_count > 0
+            || !dom.isp_stubs.is_empty()
+            || !dom.local_stubs.is_empty()
+            || dom.real_dns_fail > 0
+        {
+            s.push_str(&format!("DNS notes: FakeIP {} domains", dom.fakeip_stub_count));
+            if !dom.isp_stubs.is_empty() {
+                let list: Vec<String> = dom
+                    .isp_stubs
+                    .iter()
+                    .map(|(ip, n)| format!("{ip} x{n}"))
+                    .collect();
+                s.push_str(&format!(" · ISP stubs: {}", list.join(", ")));
+            }
+            if !dom.local_stubs.is_empty() {
+                let list: Vec<String> = dom
+                    .local_stubs
+                    .iter()
+                    .map(|(ip, n)| format!("{ip} x{n}"))
+                    .collect();
+                s.push_str(&format!(" · local IPs: {}", list.join(", ")));
+            }
+            s.push_str(&format!(" · DNS FAIL {} sites", dom.real_dns_fail));
+            s.push('\n');
         }
         s.push('\n');
     }
     if let Some(tcp) = &rep.tcp16 {
         s.push_str(&format!(
-            "== TCP 16-20KB ==\nOK {}/{} · drops {} · {:.1} s\n",
-            tcp.ok, tcp.total, tcp.blocked, tcp.elapsed_ms as f64 / 1000.0
+            "== TCP 16-20KB ==\nOK {}/{} · blocked {} · mixed {} · {:.1} s\n",
+            tcp.ok, tcp.total, tcp.blocked, tcp.mixed, tcp.elapsed_ms as f64 / 1000.0
         ));
         for r in &tcp.rows {
             s.push_str(&format!(
-                "{} {} {} {}:{} [{}] {}\n",
-                r.id, r.asn, r.provider, r.ip, r.port, r.status, r.detail
+                "{} {} {} {}:{} [{}] {} ({})\n",
+                r.id, r.asn, r.provider, r.ip, r.port, r.status, r.kind, r.detail
             ));
         }
         s.push('\n');
     }
     if let Some(sni) = &rep.sni {
-        s.push_str("== Whitelist SNI ==\n");
+        s.push_str(&format!(
+            "== Whitelist SNI ==\nDetected AS: {} · found AS: {} · SNI list: {} · no blocked AS: {}\n",
+            sni.detected_as, sni.found_as, sni.sni_total, sni.no_blocked_as
+        ));
         for g in &sni.groups {
-            s.push_str(&format!("{} ({}): {}\n", g.asn, g.ip, g.found.join(", ")));
+            let mut found_txt = if g.found.is_empty() {
+                "-".to_string()
+            } else {
+                g.found
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| match g.found_notes.get(i).filter(|x| !x.trim().is_empty()) {
+                        Some(note) => format!("{n} {note}"),
+                        None => n.clone(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            if g.ban_after {
+                found_txt.push_str(&format!(" | ban after: {}", g.ban_detail));
+            }
+            s.push_str(&format!(
+                "{} {} ({}): [{}] {}\n",
+                g.provider, g.asn, g.ip, g.status, found_txt
+            ));
         }
         s.push('\n');
     }
     if let Some(tg) = &rep.telegram {
         s.push_str(&format!(
-            "== Telegram ==\nVerdict: {}\nDC: {}/{}\nDownload: {} · {:.0} B/s · {} bytes · {:.1} s\nUpload: {} · {:.0} B/s · {} bytes · {:.1} s\n",
-            tg.verdict,
-            tg.dc_ok,
-            tg.dc_total,
-            tg.download.status,
-            tg.download.avg_bps,
-            tg.download.bytes,
-            tg.download.duration_s,
-            tg.upload.status,
-            tg.upload.avg_bps,
-            tg.upload.bytes,
-            tg.upload.duration_s
+            "== Telegram ==\nVerdict: {}\nDC: {}/{}\n",
+            tg.verdict, tg.dc_ok, tg.dc_total
         ));
+        for d in &tg.dc_rows {
+            match d.ms {
+                Some(ms) if d.reachable => {
+                    s.push_str(&format!("DC {} ({}): {} ms\n", d.name, d.ip, ms))
+                }
+                _ => s.push_str(&format!(
+                    "DC {} ({}): {}\n",
+                    d.name,
+                    d.ip,
+                    if d.reachable { "reachable" } else { "-" }
+                )),
+            }
+        }
+        let speed_line = |label: &str, x: &dpi_native::TgSpeed| -> String {
+            format!(
+                "{label}: {} · avg {:.0} B/s · peak {:.0} B/s · {} bytes · {:.1} s{}\n",
+                x.status,
+                x.avg_bps,
+                x.peak_bps,
+                x.bytes,
+                x.duration_s,
+                x.drop_at_sec
+                    .map(|v| format!(" · drop at {v}s"))
+                    .unwrap_or_default()
+            )
+        };
+        s.push_str(&speed_line("Download", &tg.download));
+        s.push_str(&speed_line("Upload", &tg.upload));
     }
     s
 }

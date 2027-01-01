@@ -47,11 +47,9 @@ pub struct ReportInput {
     pub bypass_running: bool,
     pub service: String,
     pub driver: String,
-    pub tg_engine: String,
     /// Official tg-ws-proxy version, if the module is installed.
     pub tg_component: Option<String>,
     pub tg_native_running: bool,
-    pub dpi_engine: String,
     /// Official dpi-detector version, if the module is installed.
     pub dpi_component: Option<String>,
     /// Human-readable lines of the latest DPI check (empty when never run).
@@ -548,8 +546,7 @@ pub fn build_report(
         let _ = writeln!(raw, "\n## Components");
         let _ = writeln!(
             raw,
-            "- Telegram proxy: engine {} · official module: {} · built-in engine: {}",
-            non_empty(&input.tg_engine, "unknown"),
+            "- Telegram proxy: built-in engine · official module: {} · built-in proxy: {}",
             input
                 .tg_component
                 .as_deref()
@@ -559,8 +556,7 @@ pub fn build_report(
         );
         let _ = writeln!(
             raw,
-            "- DPI detector: engine {} · official module: {}",
-            non_empty(&input.dpi_engine, "unknown"),
+            "- DPI detector: built-in engine · official module: {}",
             input
                 .dpi_component
                 .as_deref()
@@ -714,10 +710,8 @@ mod tests {
             bypass_running: true,
             service: "running".into(),
             driver: "normal".into(),
-            tg_engine: "native".into(),
             tg_component: Some("1.6.2".into()),
             tg_native_running: true,
-            dpi_engine: "native".into(),
             dpi_component: None,
             dpi_summary: vec!["last check: 2027-01-01 17:40:00 · verdict: BLOCKED".into()],
             settings_lines: vec!["theme=Moon".into(), "lang=ru".into()],
@@ -735,7 +729,7 @@ mod tests {
         assert!(out.text.starts_with("# ZapretDeck support report"));
         assert!(out.text.contains("- ZapretDeck: 1.1.1"));
         assert!(out.text.contains("strategy: general (BEST) · bypass: running · service: running"));
-        assert!(out.text.contains("DPI detector: engine native · official module: not installed"));
+        assert!(out.text.contains("DPI detector: built-in engine · official module: not installed"));
         assert!(out.text.contains("theme=Moon"));
         assert!(out.text.contains("### app (last 4 lines)"));
         assert!(out.text.contains("request to youtube.com failed"));

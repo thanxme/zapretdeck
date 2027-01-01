@@ -566,14 +566,6 @@ impl App {
                 }
             }
             WizardCmd::StartNativeProxy => {
-                // Keep the engine setting in sync with what the wizard starts:
-                // the default is "official", so without this the Telegram proxy
-                // page would still show the official client after enabling the
-                // built-in proxy here.
-                if self.settings.tgproxy_engine != "native" {
-                    self.settings.tgproxy_engine = "native".to_string();
-                    self.save_settings();
-                }
                 let res = self.tgproxy_native_start();
                 if let Some(w) = self.wizard.as_mut() {
                     w.proxy_result = Some(res);

@@ -2599,7 +2599,7 @@ dependencies = [
 
 [[package]]
 name = "zapretdeck"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "eframe",
  "jpeg-decoder",

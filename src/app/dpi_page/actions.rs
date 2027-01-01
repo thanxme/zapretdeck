@@ -325,32 +325,6 @@ impl App {
         self.progress_cancel = None;
     }
 
-    pub(in crate::app) fn dpi_spawn_check_update(&mut self) {
-        if self.dpi_busy
-            || self.dpi_running
-            || self.busy
-            || self.shared.dpi_op_busy.load(Ordering::SeqCst)
-        {
-            return;
-        }
-        let label = self.lv(
-            "Проверка обновлений DPI-детектора…",
-            "Checking DPI detector updates…",
-        );
-        self.dpi_begin_module_op(
-            label,
-            ProgressStage::DpiModule(ModulePhase::CheckUpdate),
-        );
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let result = dpi::fetch_latest();
-            let _ = tx.send(Msg::DpiCheckDone {
-                result,
-                manual: true,
-            });
-        });
-    }
-
     pub(in crate::app) fn dpi_spawn_install(&mut self) {
         if self.dpi_busy
             || self.dpi_running
@@ -367,7 +341,7 @@ impl App {
             label,
             ProgressStage::DpiModule(ModulePhase::CheckUpdate),
         );
-        let keep = self.settings.dpi_keep_backups;
+        let keep = 3u32;
         let tx = self.tx.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.progress_cancel = Some(cancel.clone());
@@ -377,38 +351,7 @@ impl App {
             };
             let result = dpi::install_latest_with_progress(keep, &mut progress, &cancel)
                 .map(|(info, backup)| (info.version, backup));
-            let _ = tx.send(Msg::DpiInstallDone {
-                result,
-                auto: false,
-            });
-        });
-    }
-
-    pub(in crate::app) fn dpi_spawn_rollback(&mut self, path: PathBuf) {
-        if self.dpi_busy
-            || self.dpi_running
-            || self.busy
-            || self.shared.dpi_op_busy.load(Ordering::SeqCst)
-        {
-            return;
-        }
-        let label = self.lv(
-            "Откат версии официального модуля…",
-            "Rolling back the official module…",
-        );
-        self.dpi_begin_module_op(
-            label,
-            ProgressStage::DpiModule(ModulePhase::Rollback),
-        );
-        let keep = self.settings.dpi_keep_backups;
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let mut progress = |token: &'static str, frac: Option<f32>| {
-                send_dpi_progress(&tx, token, frac);
-            };
-            let result = dpi::rollback_to_backup_with_progress(&path, keep, &mut progress)
-                .map(|i| i.version);
-            let _ = tx.send(Msg::DpiRollbackDone(result));
+            let _ = tx.send(Msg::DpiInstallDone { result });
         });
     }
 
@@ -432,32 +375,6 @@ impl App {
             };
             let result = dpi::remove_module_with_progress(&mut progress);
             let _ = tx.send(Msg::DpiRemoveDone(result));
-        });
-    }
-
-    pub(in crate::app) fn dpi_spawn_integrity(&mut self) {
-        if self.dpi_busy
-            || self.dpi_running
-            || self.busy
-            || self.shared.dpi_op_busy.load(Ordering::SeqCst)
-        {
-            return;
-        }
-        let label = self.lv(
-            "Проверка целостности официального модуля…",
-            "Checking official module integrity…",
-        );
-        self.dpi_begin_module_op(
-            label,
-            ProgressStage::DpiModule(ModulePhase::Integrity),
-        );
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let mut progress = |token: &'static str, frac: Option<f32>| {
-                send_dpi_progress(&tx, token, frac);
-            };
-            let result = dpi::check_integrity_with_progress(&mut progress);
-            let _ = tx.send(Msg::DpiIntegrityDone(result));
         });
     }
 

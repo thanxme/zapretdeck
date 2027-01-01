@@ -57,6 +57,11 @@ impl App {
                 let ru = self.settings.lang == "ru";
                 let had_service = st.service != "not_installed";
                 self.stop_bypass_had_service = had_service;
+                // The user stopped the bypass on purpose: the watchdog goes
+                // Idle and never starts it again until the user starts it.
+                self.shared
+                    .watchdog_user_stopped
+                    .store(true, Ordering::SeqCst);
                 self.spawn(
                     self.lv("Остановка обхода", "Stopping bypass"),
                     OpKind::StopBypass,
@@ -161,6 +166,7 @@ impl App {
                 self.changelog_open = true;
             }
             Action::StartWizard => self.start_wizard(),
+            Action::OpenTransfer => self.open_transfer_wizard(),
             Action::ManagerCheck => self.start_manager_check(true),
             Action::ManagerInstall => {
                 let state = self.manager_update_state;
@@ -428,17 +434,6 @@ impl App {
             }
             Action::DpiRun => self.dpi_start_run(),
             Action::DpiStop => self.dpi_stop_run(),
-            Action::DpiOpenRepo => {
-                if !dpi::open_url(dpi::REPO_URL) {
-                    self.notify(
-                        NoticeKind::Error,
-                        self.lv(
-                            "Не удалось открыть ссылку GitHub.",
-                            "Could not open the GitHub link.",
-                        ),
-                    );
-                }
-            }
             Action::DpiOpenFolder => {
                 let dir = dpi::reports_dir();
                 let _ = std::fs::create_dir_all(&dir);
@@ -446,7 +441,6 @@ impl App {
                     .arg(&dir)
                     .spawn();
             }
-            Action::DpiCheckUpdate => self.dpi_spawn_check_update(),
             Action::DpiInstallLatest => self.dpi_spawn_install(),
             Action::DpiRemove => {
                 if self.dpi_busy || self.dpi_running || self.busy {
@@ -512,6 +506,10 @@ impl App {
             Action::DpiSelectHistory(id) => {
                 self.dpi_history_filter.clear();
                 self.dpi_select_history(&id);
+                self.dpi_fix.dismissed.clear();
+                self.dpi_fix.confirm_doh = false;
+                self.dpi_fix.wizard = None;
+                self.dpi_fix.pending_wizard_step = None;
             }
             Action::DpiOpenLastReport => {
                 self.dpi_open_last_report();
@@ -519,41 +517,29 @@ impl App {
             Action::DpiOpenModule => {
                 self.open_dpi_module_modal();
             }
-            Action::DpiCheckIntegrity => self.dpi_spawn_integrity(),
-            Action::DpiDeleteBackup(path) => {
-                if self.dpi_busy || self.dpi_running || self.busy {
-                    return;
-                }
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.display().to_string());
-                self.modal = Some(Modal {
-                    title: self
-                        .lv("Удалить резервную копию?", "Delete backup copy?")
-                        .to_string(),
-                    body: self
-                        .lv(
-                            &format!(
-                                "Резервная копия {name} будет удалена. Текущая версия официального модуля не изменится."
-                            ),
-                            &format!(
-                                "Backup copy {name} will be deleted. The current official module version will not change."
-                            ),
-                        )
-                        .to_string(),
-                    cmds: vec![
-                        (
-                            self.lv("Удалить", "Delete").to_string(),
-                            ModalCmd::DpiDeleteBackupConfirm(path),
-                        ),
-                        (self.lv("Отмена", "Cancel").to_string(), ModalCmd::Close),
-                    ],
-                });
+            Action::DpiApplyDoh(adapter, resolver) => {
+                self.dpi_fix_apply_doh(adapter, resolver);
             }
-            Action::DpiRollback(path) => {
-                self.dpi_spawn_rollback(path);
+            Action::DpiRevertDns(id) => self.dpi_fix_revert(id),
+            Action::DpiOpenDnsSettings => {
+                let adapter = self
+                    .dpi_fix
+                    .ctx
+                    .as_ref()
+                    .and_then(|c| c.dns.adapter.clone());
+                core::open_dns_settings(adapter.as_ref());
             }
+            Action::DpiOpenNetworkSettings => core::open_network_settings(),
+            Action::DpiOpenHostsFile => {
+                let _ = std::process::Command::new("notepad.exe")
+                    .arg(core::hosts_file_path())
+                    .spawn();
+            }
+            Action::DpiOpenHostsRestore => self.open_hosts_restore_dialog(),
+            Action::DpiOpenProcesses => self.dpi_show_processes_modal(),
+            Action::DpiStartBypass => self.dpi_start_bypass_fix(),
+            Action::DpiPickStrategy => self.dpi_pick_strategy_fix(),
+            Action::DpiRelaunchAdmin => self.dpi_relaunch_admin_fix(),
             Action::TgProxyDownload => {
                 if self.shared.tgproxy_busy.load(Ordering::SeqCst) {
                     return;
@@ -704,153 +690,6 @@ impl App {
                     );
                 }
             }
-            Action::TgProxyOpenReleases => {
-                if !tgproxy::open_url(tgproxy::RELEASES_URL) {
-                    self.notify(
-                        NoticeKind::Error,
-                        self.lv(
-                            "Не удалось открыть ссылку в браузере.",
-                            "Could not open the link in the browser.",
-                        ),
-                    );
-                }
-            }
-            Action::TgProxyCheckUpdate => {
-                if !self.tg_present {
-                    return;
-                }
-                let label = self.lv(
-                    "Проверка обновлений tg-ws-proxy…",
-                    "Checking tg-ws-proxy updates…",
-                );
-                if !self.tgproxy_begin_busy(&label) {
-                    return;
-                }
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    let result = tgproxy::fetch_latest();
-                    let _ = tx.send(Msg::TgProxyChecked {
-                        result,
-                        manual: true,
-                    });
-                });
-            }
-            Action::TgProxyUpdate => {
-                let Some(release) = self.tg_remote.clone() else {
-                    return;
-                };
-                let installed = self
-                    .tg_installed
-                    .as_ref()
-                    .map(|i| i.version.clone())
-                    .unwrap_or_default();
-                if !tgproxy::is_newer(&installed, &release.version) {
-                    return;
-                }
-                self.modal = Some(Modal {
-                    title: self
-                        .lv("Обновление tg-ws-proxy", "Update tg-ws-proxy")
-                        .to_string(),
-                    body: if self.settings.lang == "ru" {
-                        format!(
-                            "Установить версию tg-ws-proxy {}?\n\nПеред обновлением текущая версия {} сохраняется в резервные. Скачанный файл будет проверен по SHA-256 из релиза GitHub. Если новая версия не запустится или не устроит, можно вернуть предыдущую версию в разделе «Официальный клиент».\n\nПредупреждение: обновление стороннего компонента может привести к несовместимости или поломке.",
-                            release.version,
-                            if installed.is_empty() { "?" } else { &installed }
-                        )
-                    } else {
-                        format!(
-                            "Install tg-ws-proxy {}?\n\nThe current version {} is saved as a backup first. The downloaded file is verified against the GitHub release SHA-256. If the new version fails to start or does not suit you, restore the previous version in “Official client”.\n\nWarning: updating the third-party component may cause incompatibility or breakage.",
-                            release.version,
-                            if installed.is_empty() { "?" } else { &installed }
-                        )
-                    },
-                    cmds: vec![
-                        (
-                            self.lv("Обновить", "Update"),
-                            ModalCmd::TgProxyUpdateConfirm,
-                        ),
-                        (self.lv("Отмена", "Cancel"), ModalCmd::Close),
-                    ],
-                });
-            }
-            Action::TgProxyCheckIntegrity => {
-                if !self.tg_present {
-                    return;
-                }
-                let label = self.lv(
-                    "Проверка целостности tg-ws-proxy…",
-                    "Checking tg-ws-proxy integrity…",
-                );
-                if !self.tgproxy_begin_module_op(
-                    &label,
-                    ProgressStage::TgClient(ModulePhase::Integrity),
-                ) {
-                    return;
-                }
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    let mut progress =
-                        |token: &'static str, frac: Option<f32>| {
-                            send_tg_progress(&tx, token, frac);
-                        };
-                    let result = tgproxy::check_integrity_with_progress(&mut progress);
-                    let _ = tx.send(Msg::TgProxyIntegrityDone(result));
-                });
-            }
-            Action::TgProxyRestore(path) => {
-                if self.tgproxy_wait_if_busy() {
-                    return;
-                }
-                let label = self.lv(
-                    "Восстановление версии tg-ws-proxy…",
-                    "Restoring tg-ws-proxy version…",
-                );
-                if !self.tgproxy_begin_module_op(
-                    &label,
-                    ProgressStage::TgClient(ModulePhase::Rollback),
-                ) {
-                    return;
-                }
-                let lang = self.settings.lang.clone();
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    let mut progress =
-                        |token: &'static str, frac: Option<f32>| {
-                            send_tg_progress(&tx, token, frac);
-                        };
-                    let result =
-                        tgproxy::rollback_to_backup_with_progress(&path, &lang, &mut progress);
-                    let _ = tx.send(Msg::TgProxyRollbackDone(result));
-                });
-            }
-            Action::TgProxyDeleteBackup(path) => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.display().to_string());
-                self.modal = Some(Modal {
-                    title: self
-                        .lv("Удалить резервную копию?", "Delete backup copy?")
-                        .to_string(),
-                    body: self
-                        .lv(
-                            &format!(
-                                "Резервная копия {name} будет удалена. Текущая версия официального клиента не изменится."
-                            ),
-                            &format!(
-                                "Backup copy {name} will be deleted. The current official client version will not change."
-                            ),
-                        )
-                        .to_string(),
-                    cmds: vec![
-                        (
-                            self.lv("Удалить", "Delete").to_string(),
-                            ModalCmd::TgProxyDeleteBackupConfirm(path),
-                        ),
-                        (self.lv("Отмена", "Cancel").to_string(), ModalCmd::Close),
-                    ],
-                });
-            }
             Action::TgProxyRemove => {
                 if self.shared.tgproxy_busy.load(Ordering::SeqCst) {
                     return;
@@ -957,32 +796,6 @@ impl App {
                     ],
                 });
             }
-            Action::TgProxyRepair => {
-                if self.shared.tgproxy_busy.load(Ordering::SeqCst) {
-                    return;
-                }
-                self.modal = Some(Modal {
-                    title: self
-                        .lv(
-                            "Переустановка официального клиента",
-                            "Reinstall official client",
-                        )
-                        .to_string(),
-                    body: self
-                        .lv(
-                            "Скачать последний релиз TgWsProxy_windows.exe с GitHub и заменить файлы официального клиента? Файл будет проверен по SHA-256 из релиза GitHub, а целостность — пересчитана. Повреждённый или неизвестный файл не сохраняется в резервные версии.\n\nЕсли клиент запущен, он будет остановлен и перезапущен после установки.",
-                            "Download the latest TgWsProxy_windows.exe release from GitHub and replace the official client files? The file is verified against the GitHub release SHA-256 and integrity is recalculated. A damaged or unknown file is not saved as a backup version.\n\nIf the client is running, it will be stopped and restarted after installation.",
-                        )
-                        .to_string(),
-                    cmds: vec![
-                        (
-                            self.lv("Переустановить", "Reinstall"),
-                            ModalCmd::TgProxyReinstallConfirm,
-                        ),
-                        (self.lv("Отмена", "Cancel"), ModalCmd::Close),
-                    ],
-                });
-            }
         }
     }
 
@@ -1077,6 +890,9 @@ impl App {
             return;
         }
         let st = core::read_status(&self.env);
+        self.shared
+            .watchdog_user_stopped
+            .store(false, Ordering::SeqCst);
         if st.service != "not_installed" {
             // No question popup: like the WPF primary action, pressing "Run
             // manually" with an installed (stopped) service removes it and
@@ -1163,6 +979,9 @@ impl App {
     pub(super) fn spawn_install(&mut self, name: String, stop_first: bool) {
         let label = format!("{}: {name}", self.l("Установка службы", "Install service"));
         self.last_install = Some(name.clone());
+        self.shared
+            .watchdog_user_stopped
+            .store(false, Ordering::SeqCst);
         let ru = self.settings.lang == "ru";
         self.spawn(label, OpKind::Install, move |env, tx, cancel| {
             let code = {
@@ -1271,30 +1090,6 @@ impl App {
             }
             ModalCmd::DpiRemoveConfirm => self.dpi_spawn_remove(),
             ModalCmd::DpiClearReportsConfirm => self.dpi_clear_reports_and_history(),
-            ModalCmd::DpiDeleteBackupConfirm(path) => {
-                match dpi::delete_backup(&path) {
-                    Ok(()) => {
-                        self.dpi_backups = dpi::list_backups();
-                        if self.dpi_restore_selected.as_ref() == Some(&path) {
-                            self.dpi_restore_selected = None;
-                        }
-                        self.push_dpi_log(&format!(
-                            "[INFO] DPI Detector backup deleted: {}",
-                            path.display()
-                        ));
-                        self.notify(
-                            NoticeKind::Success,
-                            self.lv(
-                                "Резервная копия официального модуля удалена.",
-                                "Official module backup copy deleted.",
-                            ),
-                        );
-                    }
-                    Err(e) => {
-                        self.notify(NoticeKind::Error, self.dpi_error_text(&e));
-                    }
-                }
-            }
             ModalCmd::DpiShowModuleFile => {
                 let exe = dpi::exe_path();
                 if exe.is_file() {
@@ -1357,6 +1152,9 @@ impl App {
             ModalCmd::RunAfterStopService(name) => {
                 self.notify_best_selection(&name, false, false);
                 self.last_manual = Some(name.clone());
+                self.shared
+                    .watchdog_user_stopped
+                    .store(false, Ordering::SeqCst);
                 let label = format!("{}: {name}", self.l("Запуск", "Run"));
                 let ru = self.settings.lang == "ru";
                 self.spawn(label, OpKind::Manual, move |env, tx, cancel| {
@@ -1377,6 +1175,11 @@ impl App {
                 });
             }
             ModalCmd::SwitchService(name) => self.switch_to_service(name),
+            ModalCmd::RememberNetwork(name) => {
+                if let Some(net) = self.net_current.clone() {
+                    self.remember_network_strategy(&net, &name, true);
+                }
+            }
             ModalCmd::ApplyUpdate(remote) => self.start_update(remote),
             ModalCmd::ManagerDownloadApply => {
                 if let Some(rel) = self.manager_remote.clone() {
@@ -1391,13 +1194,7 @@ impl App {
             }
             ModalCmd::RollbackUpdate(path) => self.start_rollback(path),
             ModalCmd::DownloadZapret => self.download_zapret(),
-            ModalCmd::TgProxyDownloadConfirm => self.tgproxy_spawn_install_latest(false, false),
-            ModalCmd::TgProxyReinstallConfirm => self.tgproxy_spawn_install_latest(false, true),
-            ModalCmd::TgProxyUpdateConfirm => {
-                if let Some(release) = self.tg_remote.clone() {
-                    self.tgproxy_spawn_install_release(release, false);
-                }
-            }
+            ModalCmd::TgProxyDownloadConfirm => self.tgproxy_spawn_install_latest(),
             ModalCmd::TgProxyRemoveConfirm => {
                 if self.tgproxy_wait_if_busy() {
                     return;
@@ -1468,31 +1265,6 @@ impl App {
             }
             ModalCmd::TgProxyStopExternalConfirm => {
                 self.tgproxy_spawn_action(TgProxyAction::StopExternal);
-            }
-            ModalCmd::TgProxyDeleteBackupConfirm(path) => {
-                match tgproxy::delete_backup(&path) {
-                    Ok(()) => {
-                        self.tg_backups = tgproxy::list_backups();
-                        if self.tg_restore_selected.as_ref() == Some(&path) {
-                            self.tg_restore_selected = None;
-                        }
-                        self.push_tg_log(&format!(
-                            "[INFO] tg-ws-proxy backup deleted: {}",
-                            path.display()
-                        ));
-                        self.notify(
-                            NoticeKind::Success,
-                            self.lv(
-                                "Резервная копия официального клиента удалена.",
-                                "Official client backup copy deleted.",
-                            ),
-                        );
-                    }
-                    Err(e) => {
-                        let msg = self.tgproxy_error_text(&e);
-                        self.notify(NoticeKind::Error, msg);
-                    }
-                }
             }
             ModalCmd::TgProxyShowModuleFile => {
                 let exe = tgproxy::exe_path();

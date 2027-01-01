@@ -903,20 +903,50 @@ impl App {
                     });
                 });
 
+                let t_setup = self.lv("Настройка и обслуживание", "Setup and maintenance");
                 let t_wizard = self.lv("Мастер настройки", "Setup wizard");
                 let t_wizard_desc = self.lv(
                     "Пошаговая настройка: папка zapret, проверка окружения, выбор стратегии, включение обхода, Telegram-прокси и автозапуск. Мастер можно пройти заново в любой момент.",
                     "Step-by-step setup: zapret folder, environment check, strategy selection, enabling the bypass, Telegram proxy and autostart. You can re-run the wizard at any time.",
                 );
                 let b_wizard = self.lv("Запустить мастер настройки", "Run setup wizard");
+                let t_transfer = self.lv("Профиль и поддержка", "Profile and support");
+                let t_transfer_desc = self.lv(
+                    "Сохранить или импортировать настройки, пользовательские списки и выбранную стратегию одним JSON-файлом; подготовить отчёт для форума или issue без путей, имени ПК и секретов. Всё локально: отчёт никуда не отправляется автоматически.",
+                    "Save or import application settings, user lists and the selected strategy in one JSON file; prepare a report for a forum or issue without paths, PC name or secrets. Everything is local: the report is never sent automatically.",
+                );
+                let b_transfer = self.lv(
+                    "Открыть мастер переноса и отчёта",
+                    "Open transfer and report wizard",
+                );
                 self.nav_anchor(ui, "app_settings_wizard");
                 ui.add_space(12.0);
-                draw_category(ui, &p, &t_wizard);
+                draw_category(ui, &p, &t_setup);
                 draw_card(ui, &p, |ui| {
+                    ui.label(
+                        RichText::new(t_wizard.as_str())
+                            .font(font_semi(TEXT_CARD))
+                            .color(p.text),
+                    );
+                    ui.add_space(4.0);
                     draw_muted(ui, &p, &t_wizard_desc);
                     ui.add_space(10.0);
                     if draw_btn(ui, &p, &b_wizard, BtnKind::Normal, true) {
                         action = Some(Action::StartWizard);
+                    }
+                });
+                ui.add_space(10.0);
+                draw_card(ui, &p, |ui| {
+                    ui.label(
+                        RichText::new(t_transfer.as_str())
+                            .font(font_semi(TEXT_CARD))
+                            .color(p.text),
+                    );
+                    ui.add_space(4.0);
+                    draw_muted(ui, &p, &t_transfer_desc);
+                    ui.add_space(10.0);
+                    if draw_btn(ui, &p, &b_transfer, BtnKind::Normal, true) {
+                        action = Some(Action::OpenTransfer);
                     }
                 });
 

@@ -84,11 +84,6 @@ pub(crate) fn copy_dir_with(
     Ok(())
 }
 
-pub(crate) fn copy_dir(src: &Path, dst: &Path, skip_app: bool) -> std::io::Result<()> {
-    let mut noop = || {};
-    copy_dir_with(src, dst, skip_app, &mut noop)
-}
-
 pub(crate) fn is_app_file(path: &Path) -> bool {
     let name = path
         .file_name()

@@ -57,7 +57,7 @@ pub fn matches_query(t: &Topic, query: &str, ru: bool) -> bool {
     q.split_whitespace().all(|word| haystack.contains(word))
 }
 
-static TOPICS: [Topic; 11] = [
+static TOPICS: [Topic; 13] = [
     Topic {
         id: "quick_start",
         category_ru: "Основы",
@@ -70,7 +70,7 @@ ZapretDeck — менеджер для Windows, который объединя�
 ## Первый запуск
 - Менеджер работает с папкой zapret, в которой лежит файл ZapretDeck.exe. Если файлы zapret не найдены, Главное предложит скачать официальный архив.
 - Для запуска службы Windows и работы драйвера WinDivert нужны права администратора. Без них доступны чтение состояния, нативный Telegram-прокси, DPI-детектор и часть настроек.
-- При первом запуске открывается мастер настройки: папка zapret → проверка окружения → выбор стратегии → включение обхода → Telegram-прокси (по желанию) → «Интерфейс и запуск» (тема, автозапуск, ярлык). Мастер можно пропустить и запустить заново в «Настройки приложения → Мастер настройки».
+- При первом запуске открывается мастер настройки: папка zapret → проверка окружения → выбор стратегии → включение обхода → Telegram-прокси (по желанию) → «Интерфейс и запуск» (тема, автозапуск, ярлык). Мастер можно пропустить и запустить заново в «Настройки приложения → Настройка и обслуживание».\n- На первом экране мастер проверяет, доступно ли обновление zapret, и показывает кнопку «Профиль и отчёт для поддержки…»: она открывает мастер «Настройка и обслуживание» (сохранить или импортировать профиль, подготовить отчёт для поддержки).
 - Язык RU/EN и тема переключаются в верхней панели. Доступны четыре темы: стандартные нейтральные «Светлая» и «Тёмная» и тематические с фоновыми артами «Лунная принцесса» (тёмная) и «Тушь и красный» (светлая); выбрать тему можно карточками с превью в разделе «Настройки приложения → Интерфейс» или на последнем шаге мастера. Значок солнца/луны переключает светлую и тёмную тему внутри выбранного семейства. Масштаб интерфейса 100–150% находится в разделе «Настройки приложения → Интерфейс».
 - Левое меню сворачивается в узкую панель иконок и разворачивается обратно кнопкой с тремя полосками в левом верхнем углу; состояние запоминается.
 
@@ -80,9 +80,10 @@ ZapretDeck — менеджер для Windows, который объединя�
 - Списки — добавьте свои домены в обход или исключения, если нужных сайтов нет в официальных списках.
 - Telegram-прокси — отдельный локальный MTProto-прокси для Telegram Desktop, если Telegram работает нестабильно.
 - DPI-детектор — проверьте, что именно ограничивает провайдер: DNS, домены, TCP, SNI или доступ к Telegram.
-- В левом меню расположены разделы: Главное, Стратегии, Подбор стратегии, Списки, Настройки zapret, Telegram-прокси и DPI-детектор. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Подразделы открываются чипами в верхней части страницы.
+- В левом меню расположены разделы: Главное, Сторож соединения, Стратегии, Подбор стратегии, Списки, Настройки zapret, Telegram-прокси и DPI-детектор. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Подразделы открываются чипами в верхней части страницы.
+- Сторож соединения — фоновые проверки, автоперезапуск обхода и (по желанию) подбор новой стратегии; вынесен в отдельный пункт левого меню сразу под «Главное».
 - Настройки zapret — журнал zapret, обновления и бэкапы, целостность файлов, скрытие WinDivert и расположение zapret.
-- Настройки приложения — запуск и окно, интерфейс, журнал приложения, обновление ZapretDeck, сброс и удаление данных.
+- Настройки приложения — запуск и окно, интерфейс, журнал приложения, обновление ZapretDeck, настройка и обслуживание (мастер настройки, перенос профиля и отчёт для поддержки), сброс и удаление данных.
 
 ## Где хранятся данные
 - Настройки, уведомления, история обновлений, журналы и резервные копии списков: %APPDATA%\ZapretDeck.
@@ -101,7 +102,7 @@ ZapretDeck is a Windows manager that brings together control of DPI bypass throu
 ## First launch
 - The manager works with a zapret folder containing ZapretDeck.exe. If zapret files are not found, Overview offers to download the official archive.
 - Administrator rights are required to install/run the Windows service and manage the WinDivert driver. Without them, status reading, the native Telegram proxy, the DPI detector and some settings remain available.
-- The setup wizard opens on first launch: zapret folder → environment check → strategy selection → enabling the bypass → Telegram proxy (optional) → “Appearance and startup” (theme, autostart, shortcut). The wizard can be skipped and re-run in “App settings → Setup wizard”.
+- The setup wizard opens on first launch: zapret folder → environment check → strategy selection → enabling the bypass → Telegram proxy (optional) → “Appearance and startup” (theme, autostart, shortcut). The wizard can be skipped and re-run in “App settings → Setup and maintenance”.\n- On its first screen the wizard checks whether a newer zapret release is available and shows the “Profile and support report…” button, which opens the “Setup and maintenance” wizard (save or import a profile, prepare a support report).
 - The RU/EN language and the theme are switched in the top bar. Four themes are available: the standard neutral “Light” and “Dark” and the themed artwork skins “Moon Princess” (dark) and “Ink & Red” (light); pick one with the preview cards in “App settings → Interface” or on the last step of the wizard. The sun/moon icon swaps light and dark inside the selected family. Interface scale 100–150% is in “App settings → Interface”.
 - The left menu collapses into a narrow icon rail and expands back with the three-line button in the top-left corner; the state is remembered.
 
@@ -112,8 +113,10 @@ ZapretDeck is a Windows manager that brings together control of DPI bypass throu
 - Telegram proxy — a separate local MTProto proxy for Telegram Desktop when Telegram is unstable.
 - DPI detector — find out what exactly your provider limits: DNS, domains, TCP, SNI or access to Telegram.
 - The left menu contains Overview, Strategies, Strategy finder, Lists, zapret settings, Telegram proxy and DPI detector. App settings and a compact zapret folder path row are pinned at the bottom. Subsections open with chips at the top of each page.
+- Connection watchdog — background checks, automatic bypass restart and optional strategy reselect; lives in the top-level “Connection watchdog” page right under Overview.
+- Сторож соединения — фоновые проверки, автоперезапуск обхода и (по желанию) подбор новой стратегии; вынесен в отдельный пункт левого меню сразу под «Главное».
 - zapret settings — zapret log, updates and backups, file integrity, WinDivert hiding and zapret location.
-- App settings — launch and window, interface, application log, ZapretDeck update, reset and data removal.
+- App settings — launch and window, interface, application log, ZapretDeck update, setup and maintenance (setup wizard, profile transfer and support report), reset and data removal.
 
 ## Where data is stored
 - Settings, notifications, update history, logs and list backups: %APPDATA%\ZapretDeck.
@@ -208,11 +211,19 @@ zapret is a set of Windows tools that intercepts packets through the WinDivert d
 - Остановить обход можно кнопкой «Остановить обход» в разделе «Главное» или на странице «Стратегии». Она останавливает и службу, и отдельный процесс winws.
 - При смене стратегии, режима IPSet, игрового фильтра, YouTube WS-фильтра или списков запущенный обход перезапускается автоматически.
 
+## Память стратегий по сетям
+- Приложение определяет текущую сеть: Wi-Fi по имени сети (SSID), Ethernet и раздачу с телефона — по адаптеру и шлюзу; VPN и виртуальные адаптеры не учитываются.
+- На странице «Стратегии» карточка «Сеть» показывает текущую сеть и закреплённую за ней стратегию. Выделите стратегию в списке и нажмите «Запомнить выбранную», чтобы закрепить её за этой сетью; «Открепить» снимает закрепление, «Все сети…» открывает список сохранённых сетей (переименование, смена стратегии, удаление).
+- Переключатель «Переключать стратегию при смене сети» включает автопереключение: если при подключении к сети с закреплённой стратегией обход запущен (службой или вручную) и работает другая стратегия, он переключится на закреплённую тем же способом. Остановленный обход при смене сети не запускается; переключение откладывается, пока идут тесты, обновления или открыт диалог.
+- Лучшая стратегия, найденная автоматическим подбором (по расписанию или по триггеру мониторинга), сохраняется для текущей сети. В окне результатов ручного теста есть кнопка «Запомнить для сети …».
+- Имена сетей и соответствия хранятся только на этом компьютере в %APPDATA%\ZapretDeck\network-strategies.json и никуда не отправляются; в общий журнал приложения имена сетей не записываются.
+
 ## Подбор стратегии
 Раздел «Подбор стратегии» помогает найти рабочую стратегию для вашего подключения.
 - Тесты проверяют доступность сайтов и признаки DPI-ограничений для разных стратегий. Во время теста обход временно останавливается, поэтому не запускайте тесты во время игр, созвонов и важных загрузок.
 - Доступны «Общий тест» (HTTP + DPI), «HTTP-тест» и «DPI-тест». Результаты сохраняются в utils\test results, а история прогонов — в журнале тестов.
-- Автоподбор стратегий может запускаться по расписанию и применять лучшую найденную стратегию. Если для вашей версии zapret тесты не поддерживаются, раздел скрыт.
+- Автоподбор стратегий может запускаться по расписанию (каждые 1, 3, 6, 12 или 24 часа) или по триггеру мониторинга сторожа; в обоих случаях он применяет лучшую найденную стратегию. Режим выбирается в списке «Когда запускать».
+- Триггер мониторинга смотрит историю сторожа за 24 часа: подбор запускается, когда доступность ниже 99 % (не менее 30 проверок) или набралось 3 сбоя. «Следить за соединением» и «Вести историю мониторинга» при включении триггера включаются автоматически (выключение любого из них выключает автоподбор по триггеру); нужны запущенный обход и обычный режим наблюдения (без паузы и починки). Повторно — не чаще раза в 12 часов; любой автоматический общий тест (в том числе подбор сторожа) тоже начинает этот 12-часовой отсчёт. Во время теста обход останавливается, поэтому он не запускается, если идёт другой тест, обновление или открыт диалог. Если для вашей версии zapret тесты не поддерживаются, раздел скрыт.
 - Лучший результат применяется тем же способом, которым работал обход до теста: служба остаётся службой, ручной запуск — ручным. Если обход не был запущен, лучшая стратегия устанавливается как служба.
 - Очистка результатов удаляет отчёты test_results_*.txt и журнал прогонов; по умолчанию файлы перемещаются в корзину и могут быть восстановлены.
 
@@ -234,11 +245,19 @@ A strategy is a .bat file with winws launch parameters: bypass methods, ports, l
 - Stop the bypass with “Stop bypass” in the “Overview” section or on the “Strategies” page. It stops both the service and a standalone winws process.
 - Changing the strategy, IPSet mode, game filter, YouTube WS filter or lists restarts a running bypass automatically.
 
+## Per-network strategy memory
+- The app detects the current network: Wi-Fi by its name (SSID), Ethernet and phone tethering by adapter and gateway; VPNs and virtual adapters are ignored.
+- On the “Strategies” page the “Network” card shows the current network and the strategy pinned to it. Select a strategy in the list and press “Remember selected” to pin it to this network; “Unpin” removes the pin and “All networks…” opens the list of saved networks (rename, change strategy, delete).
+- The “Switch strategy when the network changes” toggle enables automatic switching: when a network with a pinned strategy is connected and the bypass is running (as a service or manually) with another strategy, it switches to the pinned one the same way. A stopped bypass is never started by a network change; the switch is deferred while tests, updates or a dialog are in progress.
+- The best strategy found by automatic selection (on a schedule or by the monitoring trigger) is saved for the current network automatically. The manual test result dialog has a “Remember for …” button.
+- Network names and pins are stored on this computer only in %APPDATA%\ZapretDeck\network-strategies.json and are never sent anywhere; network names are not written to the shared application log.
+
 ## Strategy finder
 The “Strategy finder” section helps you find a working strategy for your connection.
 - Tests check website availability and DPI restriction signs for different strategies. The bypass is stopped temporarily during a test, so do not run tests during games, calls or important downloads.
 - “Full test” (HTTP + DPI), “HTTP test” and “DPI test” are available. Results are saved to utils\test results, and the run journal keeps test history.
-- Strategy auto-selection can run on a schedule and apply the best strategy found. If your zapret version does not support tests, the section is hidden.
+- Strategy auto-selection can run on a schedule (every 1, 3, 6, 12 or 24 hours) or by the watchdog monitoring trigger; either way it applies the best strategy found. The mode is chosen in the “When to run” list.
+- The monitoring trigger uses the watchdog history for 24 hours: selection starts when availability is below 99% (at least 30 checks) or 3 checks failed. Turning on the trigger turns on “Watch the connection” and “Keep monitoring history” automatically (turning either of them off turns the trigger-based auto-selection off); the bypass must be running and the watchdog must be in its normal monitoring phase (not paused or repairing). It runs at most once per 12 hours; any automatic full test (including the watchdog reselect) also starts this 12-hour cooldown. A test stops the bypass, so it is postponed while another test, update or dialog is in progress. If your zapret version does not support tests, the section is hidden.
 - The best result is applied the same way the bypass was running before the test: a service stays a service, a manual launch stays manual. If the bypass was not running, the best strategy is installed as a service.
 - Clearing results removes test_results_*.txt reports and the run journal; by default files go to the Recycle Bin and can be restored.
 
@@ -353,11 +372,11 @@ Telegram-прокси в ZapretDeck — локальный MTProto-прокси 
 
 ## Два движка
 - Нативный движок (Rust) встроен в ZapretDeck: работает сразу, не требует установки отдельного клиента, поддерживает основные настройки и журнал.
-- Официальный клиент tg-ws-proxy от Flowseal (GitHub, лицензия MIT): скачивается по кнопке в %APPDATA%\ZapretDeck\tgws. Его можно обновлять, переустанавливать, откатывать и удалять в разделе «Официальный клиент». При запуске он создаёт собственный значок в трее.
-- Выбор движка находится в подразделе «Подключение». Подраздел «Официальный клиент» появляется, когда выбран официальный движок или клиент уже установлен.
+- Официальный клиент tg-ws-proxy от Flowseal (GitHub, лицензия MIT) — отдельное приложение: скачивается по кнопке в %APPDATA%\ZapretDeck\tgws. ZapretDeck только скачивает его, открывает и удаляет; запуск, настройки и обновления — в самом клиенте. При запуске он создаёт собственный значок в трее.
+- Выбор движка находится в разделе «Подключение». Для официального клиента на странице остаётся только этот выбор и кнопки «Скачать и установить», «Открыть официальный модуль» и «Удалить официальный клиент». Если выбран нативный движок и клиент установлен, внизу страницы есть раздел «Официальный клиент» с теми же действиями.
 
 ## Как подключить Telegram
-- Выберите движок, проверьте хост, порт, секрет и DC → IP. Обычно достаточно оставить значения по умолчанию.
+- Для нативного движка выберите его, проверьте хост, порт, секрет и DC → IP. Обычно достаточно оставить значения по умолчанию. Для официального клиента скачайте его, нажмите «Открыть официальный модуль» и настройте прокси в самом клиенте.
 - Нажмите «Запустить». Статус должен стать «работает».
 - Нажмите «Скопировать ссылку» и вставьте её в Telegram Desktop, либо нажмите «Открыть в Telegram». Ссылка имеет вид tg://proxy?server=...&port=...&secret=....
 - В Telegram Desktop также можно открыть Настройки → Продвинутые настройки → Тип соединения → Прокси и добавить MTProto-прокси вручную с теми же хостом, портом и секретом.
@@ -391,11 +410,11 @@ The Telegram proxy in ZapretDeck is a local MTProto proxy for Telegram Desktop. 
 
 ## Two engines
 - The native Rust engine is built into ZapretDeck: it works immediately, needs no separate client and supports the main settings and logging.
-- The official tg-ws-proxy client by Flowseal (GitHub, MIT license) is downloaded by button into %APPDATA%\ZapretDeck\tgws. It can be updated, reinstalled, rolled back and removed in “Official client”. When started, it creates its own tray icon.
-- The engine is selected in the “Connection” subsection. The “Official client” subsection appears when the official engine is selected or the client is already installed.
+- The official tg-ws-proxy client by Flowseal (GitHub, MIT license) is a separate application downloaded by button into %APPDATA%\ZapretDeck\tgws. ZapretDeck only downloads, opens and removes it; launching, settings and updates are handled by the client itself. When started, it creates its own tray icon.
+- The engine is selected in the “Connection” section. For the official client the page keeps only this choice and the “Download and install”, “Open official module” and “Remove official client” buttons. When the native engine is selected and the client is installed, the “Official client” section at the bottom of the page offers the same actions.
 
 ## Connecting Telegram
-- Choose the engine and check the host, port, secret and DC → IP. Defaults usually work.
+- For the native engine, select it and check the host, port, secret and DC → IP. Defaults usually work. For the official client, download it, press “Open official module” and configure the proxy in the client itself.
 - Press “Start”. The status should become “running”.
 - Press “Copy link” and paste it into Telegram Desktop, or press “Open in Telegram”. The link looks like tg://proxy?server=...&port=...&secret=....
 - In Telegram Desktop you can also open Settings → Advanced settings → Connection type → Proxy and add an MTProto proxy manually with the same host, port and secret.
@@ -433,17 +452,17 @@ DPI-детектор помогает понять, как провайдер о
 - DNS: доступность UDP DNS, DoH и DoT, признаки подмены DNS-ответов (DNS hijack).
 - Домены: доступность по HTTP, TLS 1.2 и TLS 1.3, признаки блокировок.
 - TCP 16–20 KB: проверка прохождения крупных пакетов и признаков DPI-ограничения.
-- Подбор белых SNI: поиск рабочих SNI для провайдеров с обнаруженными обрывами (может занять несколько минут).
+- Подбор белых SNI: поиск рабочих SNI для провайдеров с обнаруженными обрывами. Перебор идёт не менее чем в 32 параллельных проверки (или больше, если задано больше в «Параллельных запросах»), а уже найденные рабочие SNI проверяются первыми для следующих провайдеров; это обычно занимает секунды–десятки секунд на провайдера.
 - Telegram: доступность дата-центров Telegram, скорость загрузки и отправки тестовых данных.
 Набор проверок зависит от движка и выбранных тестов.
 
 ## Два движка
 - Нативный движок на Rust встроен в приложение: работает без установки, выполняет проверки самостоятельно и показывает результаты в интерфейсе.
-- Официальный модуль DPI-детектор Runnin4ik/dpi-detector — консольная программа с интерактивным меню (нужна Windows 10 1809 или новее). Она скачивается с GitHub по кнопке и проверяется по SHA-256; её можно обновлять, переустанавливать, откатывать и удалять в подразделе «Официальный модуль». ZapretDeck запускает модуль в отдельном окне консоли, сохраняет отчёты и историю проверок, а подробный вывод показывает в «Журнале DPI-детектора».
-- Нативный движок работает и без официального модуля; движок выбирается в подразделе «Проверка». Подраздел «Официальный модуль» появляется, когда выбран официальный движок или модуль уже установлен.
+- Официальный модуль DPI-детектор Runnin4ik/dpi-detector — консольная программа с интерактивным меню (нужна Windows 10 1809 или новее). ZapretDeck скачивает её с GitHub по кнопке (с проверкой SHA-256), открывает и удаляет; запуск проверок и настройки — в самом модуле. Для официального модуля на странице остаются только выбор движка и кнопки «Скачать и установить», «Открыть официальный модуль» и «Удалить официальный модуль».
+- Нативный движок работает и без официального модуля; движок выбирается в разделе «Проверка». Если выбран нативный движок и модуль установлен, внизу страницы есть раздел «Официальный модуль» с теми же действиями.
 
 ## Как запускать
-- Откройте раздел «DPI-детектор», выберите движок и проверки (тесты).
+- Для нативного движка откройте раздел «DPI-детектор», выберите проверки (тесты).
 - При необходимости укажите свои домены, прокси, таймауты подключения и чтения, параллельность, IPv6, подробный журнал.
 - Нажмите «Запустить проверку». Во время проверки идёт сетевой трафик: не запускайте её во время игр и созвонов и учитывайте ограничения вашего интернета.
 - Остановить проверку можно кнопкой «Остановить проверку».
@@ -453,7 +472,23 @@ DPI-детектор помогает понять, как провайдер о
 - DNS hijack означает, что DNS-ответы подменяются; для обхода может понадобиться DoH/DoT или доверенный DNS.
 - Недоступные домены, SNI или TCP-пакеты указывают на ограничения, для которых нужен работающий обход zapret или другая стратегия.
 - Недоступные DC Telegram говорят о проблемах с Telegram; тогда поможет Telegram-прокси или изменение сети.
-- Отчёты и история сохраняются в данных приложения; можно открыть последний отчёт, очистить отчёты/историю и удалить старые резервные копии модуля.
+- Отчёты и история нативного движка сохраняются в данных приложения; можно открыть последний отчёт и очистить отчёты/историю.
+
+## Что делать: рекомендации и мастер исправлений
+- Под шапкой «Результаты проверки» (нативный движок) появляется карточка «Что делать». В ней — рекомендации по найденным проблемам; у каждой видны важность (действие или предупреждение), строки «Почему» и «Что изменится», источник в отчёте и кнопки исправления.
+- Рекомендации: включить DoH при подмене DNS или недоступности UDP DNS; запустить обход или подобрать стратегию при недоступных доменах, обрывах TCP 16–20 KB или найденных рабочих SNI; открыть Telegram‑прокси при проблемах Telegram; обновить hosts при устаревшем списке или конфликтующих записях youtube.com; посмотреть список процессов при запущенных WARP/VPN/прокси (ZapretDeck не закрывает чужие процессы — только показывает их); перезапустить приложение с правами администратора, если их не хватает.
+- Системные изменения (DNS, hosts) выполняются только после подтверждения с точным списком «было → станет» и предупреждением о рисках. Для WARP/VPN и ручного DNS автоматического исправления нет.
+- Кнопка «Провести по шагам…» открывает «Мастер исправлений»: слева список шагов (выполнено, текущий, пропущен), справа причина, что изменится, пометка об обратимости и кнопки «Применить» / «Пропустить шаг» / «Назад» / «Далее». Любой шаг можно пропустить; внизу показываются применённые шаги с кнопкой «Отменить».
+- После исправлений нажмите «Повторить проверку»: карточка и журнал сравнят результат «до/после». Запись «Журнал действий» с кнопкой «Вернуть» доступна из карточки, из мастера и из нижней панели.
+
+## DoH: выбор резолвера и защита от опасных действий
+- Для подмены DNS приложение предлагает включить зашифрованный DNS (DoH). Резолвер выбирается в списке: «Авто (доступный)» (проверяет резолверы и выбирает первый доступный), Cloudflare, Google, Quad9, AdGuard DNS или «Свой сервер…» (IPv4/IPv6 и HTTPS‑адрес DoH, кнопка «Проверить»). Рядом показывается доступность UDP/53 и DoH у выбранного резолвера.
+- Автоматическая смена DNS доступна только в Windows 11 и Windows Server 2022 (встроенный DoH в Windows 10 отсутствует). На других версиях предлагается открыть параметры DNS в Windows и настроить вручную или включить защищённый DNS в браузере.
+- Смена DNS не предлагается автоматически, если компьютер в домене, активен VPN/туннель или DNS уже задан вручную (Pi‑hole, AdGuard Home, корпоративные серверы): приложение объясняет причину и не трогает настройки.
+- Перед изменением в журнал действий сохраняется резервная копия (адаптер, прежние серверы, DHCP или статика, IPv4/IPv6), затем настройки применяются через WinAPI SetInterfaceDnsSettings (без netsh и PowerShell). После применения проверяется связь и доступность DoH‑сервера; если интернет не заработал, прежние настройки возвращаются автоматически.
+- Пока изменение DNS активно, новое изменение не применяется. Кнопки «Вернуть DNS» есть в карточке, в жёлтой плашке «Есть изменения DNS» и в «Журнале действий». Аварийная кнопка «Сбросить DNS к DHCP…» в журнале возвращает автоматические DNS активному адаптеру, даже если бэкап потерян; там же приведена инструкция для ручного возврата в параметрах Windows.
+- Сброс настроек и удаление данных приложения недоступны, пока есть активное изменение DNS: сначала верните DNS. Если приложение удалено без отката, верните DNS вручную в параметрах Windows (Сеть и Интернет → адаптер → Назначение DNS‑сервера → Изменить → Автоматически (DHCP)).
+- Журнал действий (%APPDATA%\ZapretDeck\actions.log) хранится только локально и никуда не отправляется.
 
 ## Ограничения
 - Детектор оценивает доступность и косвенные признаки, а не даёт гарантированный диагноз. Результат зависит от провайдера, времени суток, выбранных доменов и сети.
@@ -468,17 +503,17 @@ The DPI detector helps you understand how your provider handles your traffic and
 - DNS: UDP DNS, DoH and DoT availability, signs of DNS response substitution (DNS hijack).
 - Domains: availability over HTTP, TLS 1.2 and TLS 1.3, blocking signs.
 - TCP 16–20 KB: large packet passage and DPI restriction signs.
-- Whitelist SNI selection: finds working SNI values for providers with detected drops (may take a few minutes).
+- Whitelist SNI selection: finds working SNI values for providers with detected drops. The scan runs at least 32 parallel probes (or more if “Concurrent requests” is set higher), and values that already worked are tried first for the next providers; this usually takes seconds to tens of seconds per provider.
 - Telegram: Telegram data center availability, test download and upload speed.
 The exact check set depends on the engine and selected tests.
 
 ## Two engines
 - The native Rust engine is built in: it works without installation, runs checks itself and shows results in the UI.
-- The official DPI detector module Runnin4ik/dpi-detector is a console program with an interactive menu (Windows 10 1809 or newer is required). It is downloaded from GitHub by button and verified by SHA-256; it can be updated, reinstalled, rolled back and removed in the “Official module” subsection. ZapretDeck launches it in a separate console window, saves reports and check history, and shows detailed output in the “DPI detector log”.
-- The native engine works without the official module; the engine is selected in the “Checks” subsection. The “Official module” subsection appears when the official engine is selected or the module is already installed.
+- The official DPI detector module Runnin4ik/dpi-detector is a console program with an interactive menu (Windows 10 1809 or newer is required). ZapretDeck downloads it from GitHub by button (with SHA-256 verification), opens and removes it; running checks and settings are handled by the module itself. For the official module the page keeps only the engine choice and the “Download and install”, “Open official module” and “Remove official module” buttons.
+- The native engine works without the official module; the engine is selected in the “Checks” section. When the native engine is selected and the module is installed, the “Official module” section at the bottom of the page offers the same actions.
 
 ## Running checks
-- Open the “DPI detector” section, choose the engine and checks (tests).
+- For the native engine, open the “DPI detector” section and choose checks (tests).
 - Optionally set custom domains, proxy, connect/read timeouts, concurrency, IPv6, verbose logging.
 - Press “Run check”. Checks generate network traffic: do not run them during games or calls and keep your internet limits in mind.
 - Stop a check with the “Stop check” button.
@@ -488,7 +523,23 @@ The exact check set depends on the engine and selected tests.
 - DNS hijack means DNS responses are substituted; DoH/DoT or a trusted DNS may be needed.
 - Unavailable domains, SNI or TCP packets point to restrictions that need a working zapret bypass or another strategy.
 - Unavailable Telegram DCs point to Telegram problems; the Telegram proxy or a network change can help.
-- Reports and history are stored in app data; you can open the last report, clear reports/history and delete old module backups.
+- Reports and history of the native engine are stored in app data; you can open the last report and clear reports/history.
+
+## What to do: recommendations and fix wizard
+- Under the “Check results” header (native engine) a “What to do” card shows recommendations for detected problems. Each one has a severity tag (action or warning), “Why” and “What changes” lines, a source in the report and fix buttons.
+- Recommendations: enable DoH for DNS substitution or unavailable UDP DNS; start the bypass or pick a strategy for unavailable domains, TCP 16–20 KB drops or found working SNI values; open the Telegram proxy for Telegram problems; update hosts when the list is outdated or contains conflicting youtube.com entries; open the process list when WARP/VPN/proxy tools are running (ZapretDeck does not close other processes, it only lists them); restart the app as administrator when rights are missing.
+- System changes (DNS, hosts) happen only after confirmation with the exact “before → after” values and a risk warning. WARP/VPN and manually configured DNS are never changed automatically.
+- “Walk through the steps…” opens the “Fix wizard”: steps on the left (done, current, skipped), and on the right the reason, what changes, a reversibility note and “Apply” / “Skip this step” / “Back” / “Next” buttons. Any step can be skipped; applied steps are shown at the bottom with “Undo”.
+- After fixing, press “Repeat check”: the card and the action log compare before and after. The “Action log” entry with a “Restore” button is available from the card, the wizard and the bottom bar.
+
+## DoH: resolver choice and safety
+- For DNS substitution the app offers to enable encrypted DNS (DoH). The resolver is selected from a list: “Auto (available)” (tests resolvers and picks the first working one), Cloudflare, Google, Quad9, AdGuard DNS or “Custom server…” (IPv4/IPv6 and an HTTPS DoH URL, “Test” button). UDP/53 and DoH availability are shown next to it.
+- Automatic DNS changes are available only on Windows 11 and Windows Server 2022 (built-in DoH does not exist in Windows 10). On other versions the app offers to open Windows DNS settings for manual setup or suggests secure DNS in the browser.
+- Automatic DNS changes are not offered when the computer is domain-joined, a VPN/tunnel is active, or DNS is already configured manually (Pi‑hole, AdGuard Home, corporate servers): the app explains why and leaves settings untouched.
+- Before a change, a backup (adapter, previous servers, DHCP or static, IPv4/IPv6) is saved to the action log; settings are applied via the WinAPI SetInterfaceDnsSettings (no netsh or PowerShell). After applying, connectivity and DoH endpoint availability are verified; if the internet does not work, previous settings are restored automatically.
+- While a DNS change is active no new one is applied. “Restore DNS” buttons are available in the card, the yellow “Active DNS changes” banner and the “Action log”. The emergency “Reset DNS to DHCP…” button in the log restores automatic DNS for the active adapter even if the backup is lost; manual Windows instructions are shown there too.
+- Reset settings and delete app data are blocked while a DNS change is active: restore DNS first. If the app was removed without restoring, undo it manually in Windows Settings (Network & Internet → adapter → DNS server assignment → Edit → Automatic (DHCP)).
+- The action log (%APPDATA%\ZapretDeck\actions.log) is stored locally and never uploaded.
 
 ## Limitations
 - The detector evaluates availability and indirect signs rather than giving a guaranteed diagnosis. Results depend on your provider, time of day, selected domains and network.
@@ -631,10 +682,10 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
         title_ru: "Настройки приложения",
         title_en: "App settings",
         body_ru: r#"# Меню и разделы
-- В левом меню расположены разделы: Главное, Стратегии, Подбор стратегии, Списки, Настройки zapret, Telegram-прокси и DPI-детектор. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Нажатие на строку или на значок папки открывает папку zapret; полный путь и кнопка также есть в разделе «Настройки zapret → Расположение zapret».
+- В левом меню расположены разделы: Главное, Сторож соединения, Стратегии, Подбор стратегии, Списки, Настройки zapret, Telegram-прокси и DPI-детектор. Внизу закреплены «Настройки приложения» и компактная строка с путём к папке zapret. Нажатие на строку или на значок папки открывает папку zapret; полный путь и кнопка также есть в разделе «Настройки zapret → Расположение zapret».
 - Подразделы страниц переключаются чипами в верхней части страницы: у Telegram-прокси это «Подключение», «Настройки прокси» и «Журнал Telegram-прокси», у DPI-детектора — «Проверка», «Настройки DPI-детектора» и «Журнал DPI-детектора». Чип «Официальный клиент» или «Официальный модуль» появляется, когда выбран соответствующий официальный движок или компонент уже установлен.
 - Пункты меню отмечены иконками. Кнопка с тремя полосками слева вверху сворачивает меню в панель иконок и разворачивает обратно; у иконок есть подсказки.
-- В «Настройках приложения» подразделы переключаются компактными чипами вверху страницы: Запуск и окно, Интерфейс, Журнал приложения, Обновление ZapretDeck, Сброс и удаление данных.
+- В «Настройках приложения» подразделы переключаются компактными чипами вверху страницы: Запуск и окно, Интерфейс, Журнал приложения, Обновление ZapretDeck, Настройка и обслуживание, Сброс и удаление данных.
 
 ## Верхняя панель
 - Рядом с названием показана версия ZapretDeck. Бейдж «zapret v…» открывает папку zapret; при наведении показывается подсказка «Открыть папку zapret».
@@ -671,10 +722,10 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - «Удалить данные приложения» удаляет данные приложения в %APPDATA%\ZapretDeck (кроме папки backups), закрывает приложение и больше не сохраняет настройки. Файлы zapret не затрагиваются. Флажок «Удалить также бэкапы и ярлык с рабочего стола» дополнительно удаляет все бэкапы (zapret, ZapretDeck и компонентов) и ярлык. Сброс и удаление данных недоступны, пока включено «Скрывать WinDivert от античитов».
 "#,
         body_en: r#"# Menu and sections
-- The left menu contains Overview, Strategies, Strategy finder, Lists, zapret settings, Telegram proxy and DPI detector. App settings and a compact zapret folder path row are pinned at the bottom of the menu. Clicking the row or the folder icon opens the zapret folder; the full path and button are also available in “zapret settings → zapret location”.
+- The left menu contains Overview, Connection watchdog, Strategies, Strategy finder, Lists, zapret settings, Telegram proxy and DPI detector. App settings and a compact zapret folder path row are pinned at the bottom of the menu. Clicking the row or the folder icon opens the zapret folder; the full path and button are also available in “zapret settings → zapret location”.
 - Page subsections switch with chips at the top of the page: Telegram proxy has Connection, Proxy settings and Telegram proxy log; DPI detector has Checks, DPI detector settings and DPI detector log. The “Official client” or “Official module” chip appears when the corresponding official engine is selected or the component is already installed.
 - Menu entries have icons. The three-line button in the top-left corner collapses the menu into an icon rail and expands it back; icons have tooltips.
-- App settings subsections switch with compact chips at the top of the page: Launch and window, Interface, Application log, ZapretDeck update, Reset and data removal.
+- App settings subsections switch with compact chips at the top of the page: Launch and window, Interface, Application log, ZapretDeck update, Setup and maintenance, Reset and data removal.
 
 ## Top bar
 - The ZapretDeck version is shown next to the app name. The “zapret v…” badge opens the zapret folder; hovering shows the “Open zapret folder” tooltip.
@@ -710,7 +761,99 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - “Reset settings” removes app data in %APPDATA%\ZapretDeck (settings, notifications, update history, test journal, the zapret and application logs together with their log files, integrity results, Telegram proxy config, DPI detector reports and history, downloaded official components and list backups), temporary files and update staging folders; disables autostart and restarts the app. zapret files, zapret/ZapretDeck/component backups (the backups folder) and the shortcut are not touched. Reset and data removal are unavailable while “Hide WinDivert from anti-cheats” is on — turn hiding off first.
 - “Delete application data” removes app data in %APPDATA%\ZapretDeck (except the backups folder), closes the app and stops saving settings. zapret files are not touched. The “Also delete backups and the desktop shortcut” checkbox additionally removes all backups (zapret, ZapretDeck and components) and the shortcut. Reset and data removal are unavailable while “Hide WinDivert from anti-cheats” is on — turn hiding off first.
 "#,
-    },    Topic {
+    },
+    Topic {
+        id: "watchdog",
+        category_ru: "Возможности",
+        category_en: "Features",
+        title_ru: "Сторож соединения",
+        title_en: "Connection watchdog",
+        body_ru: r#"# Сторож соединения
+## Как проверяется соединение
+- Раз в выбранный интервал (30, 60, 120 или 300 секунд; по умолчанию 60) сторож параллельно отправляет короткие HTTPS-запросы ко всем включённым целям и проверяет доступность шлюза по ARP, чтобы отличить проблему обхода от проблемы роутера или провайдера. Запросы идут через WinHTTP, тело ответа не скачивается, таймаут 4 секунды; успех — любой ответ HTTP ниже 400.
+- Встроенные цели: интернет — Cloudflare (cp.cloudflare.com) и Google (www.gstatic.com); сервисы обхода — YouTube (www.youtube.com), Discord (discord.com) и Telegram (web.telegram.org).
+- 3 неудачные проверки подряд переводят сторожа в режим починки. 2 успешные проверки подряд возвращают обычный режим и сбрасывают счётчики.
+- «Задержка» в мониторинге — это среднее время HTTPS-запроса (DNS + TCP + TLS + HTTP) по ответившим целям, а не ICMP ping. Время шлюза измеряется отдельно (ARP).
+- Пока обход остановлен вами, сторож не проверяет соединение и ничего не запускает. Проверки также откладываются во время тестов стратегий, обновлений, операций со списками, DPI-детектором, Telegram-прокси и при открытых диалогах.
+## Правило успеха
+Правило настраивается в карточке «Правило успеха» на странице сторожа. Режим выбирается списком «Режим проверки»: «Строгий (рекомендуется)», «Мягкий» или «Свой…». Шлюз (ARP) проверяется всегда и не зависит от правила; если шлюз недоступен, HTTPS-цели пропускаются.
+- **Строгий (рекомендуется, по умолчанию):** интернет — ответила хотя бы одна из включённых базовых целей; YouTube и Discord (встроенные) обязательны — должны отвечать обе; остальные сервисы обхода (Telegram и свои) — дополнительные: если ответило меньше их большинства, проверка остаётся успешной, но помечается жёлтым «с замечанием».
+- **Мягкий:** интернет — хотя бы одна базовая цель; сервисы обхода — строгое большинство всех включённых (как было раньше). Провал большинства — сбой проверки.
+- **Свой…:** открывает конструктор. В нём задаются: условие по интернету («≥ 1 из включённых» или «все включённые»), обязательные сервисы обхода (флажки: все выбранные должны отвечать; можно выбрать Telegram или свои цели), порог для остальных дополнительных сервисов (большинство включённых, хотя бы один или не учитывать) и поведение при недоступном интернете («вне обхода — не перезапускать обход (пауза)» или «считать сбоем обхода»). Внизу конструктора показана итоговая формула правила, кнопка «Сбросить по умолчанию» возвращает значения строгого режима. Кнопка «Изменить…» рядом со списком режима открывает конструктор повторно.
+- Обязательные сервисы нельзя выключить тумблером в списке целей (вместо него замок); чтобы выключить цель, снимите её роль в правиле или смените режим. Нельзя выключить и последнюю включённую базовую цель. При сохранении правила обязательные цели включаются автоматически.
+- «Вне обхода»: если интернет недоступен (не отвечает шлюз или не выполнено условие по базовым целям), сторож не перезапускает обход и не подбирает стратегию — после 3 таких проверок ставится пауза 30 минут. «Считать сбоем обхода»: такие проверки идут в общий счётчик неудач и запускают обычную починку.
+## Цели проверки
+- Всего можно включить до 50 HTTPS-целей: 5 встроенных и до 45 своих. Число включённых целей показано в карточке «Правило успеха» и в списке целей; в списке есть поиск по названию и хосту.
+- Встроенные цели можно выключать тумблером, кроме обязательных по правилу: выключенная цель не проверяется. Название, адрес и группа встроенных целей не меняются; кнопка «Сбросить встроенные» возвращает их все во включённое состояние.
+- Свои цели добавляются кнопкой «Добавить цель»: название до 48 символов, адрес только https:// (до 512 символов; домен можно указать без пути, он дополнится до https://example.com/), группа — «Базовая цель — интернет» или «Сервис обхода». Свои цели можно изменить и удалить, дубликаты адресов запрещены. Своя цель из группы «Сервис обхода» становится обязательной, только если её отметить в конструкторе правила.
+- В диалоге цели кнопка «Проверить адрес» один раз проверяет адрес по HTTPS и показывает время ответа или ошибку (HTTP-код, нет ответа за 4 секунды).
+- Список целей хранится локально в %APPDATA%\ZapretDeck\watchdog-targets.json. Полные адреса своих целей никуда не отправляются и не попадают ни в журнал приложения, ни в историю мониторинга: там используются только имена хостов и названия целей.
+## Починка
+- Если обход перестал работать (процесс winws/winws2 или служба «zapret» остановились), сторож сразу перезапускает его тем же способом: службу — службой, ручной запуск — тем же .bat. Остановленный вами обход не запускается.
+- Перезапуск выполняется до 3 попыток: сразу, затем через 15 секунд, 1 минуту и 5 минут перед подбором стратегии или паузой.
+- Если перезапуск не помог и включён переключатель «Подбирать новую стратегию, если перезапуск не помог», сторож запускает общий тест стратегий zapret, применяет лучшую и сохраняет её за текущей сетью. Для сети с закреплённой стратегией автоподбор не запускается: сторож только перезапускает обход и сообщает о проблеме.
+- Если ни перезапуск, ни подбор не помогли, сторож ставит паузу 30 минут (после неудачного подбора — 60 минут) и не повторяет попытки до её окончания. Смена сети снимает паузу и сбрасывает счётчики. Не более 3 инцидентов в час.
+- Действия сторожа записываются в журнал приложения с меткой [WATCHDOG] только при переходах состояний; имена сетей в журнал не попадают. Уведомления показываются тостом, в истории уведомлений и всплывающим сообщением в трее, если окно не в фокусе.
+## Настройки
+- «Следить за соединением» — главный переключатель (по умолчанию включён).
+- «Интервал проверки» — 30, 60, 120 или 300 секунд. Проверка использует WinHTTP и не запускает внешние утилиты.
+- «Перезапускать обход при сбое» — включено по умолчанию.
+- «Подбирать новую стратегию, если перезапуск не помог» — выключено по умолчанию: тест занимает несколько минут и меняет стратегию.
+- «Вести историю мониторинга» — включено по умолчанию. Хранит 5-минутные срезы за 7 дней (с разбивкой по целям), последние 300 проверок и 50 инцидентов в %APPDATA%\ZapretDeck\watchdog-history.json (около 250–350 КБ). Имена сетей и полные URL в файл не пишутся; для своих целей в срезах и проверках сохраняются только имена хостов.
+- Кнопка «Проверить сейчас» запускает внеочередную проверку, если обход запущен и сторож не на паузе.
+- Если в «Подборе стратегии» включён автоподбор по триггеру мониторинга, «Следить за соединением» и «Вести историю мониторинга» включаются автоматически; выключение любого из них выключает автоподбор по триггеру.
+## Мониторинг
+- Карточка «Мониторинг соединения» на странице сторожа показывает доступность за 24 часа, число проверок, неудачных, перезапусков и подборов, средний ответ, ленту из 48 получасовых столбиков и последние 10 проверок.
+- Кнопка «Подробнее…» открывает окно с вкладками «Обзор», «Проверки» и «Инциденты» и периодом 1 час / 24 часа / 7 дней. Вверху «Обзора» — показатели за период.
+- «Доступность по целям» в «Обзоре» имеет два вида, переключаемых кнопками в шапке блока. **«Тепловая карта»** (по умолчанию): строки — включённые цели (сначала обязательные, затем интернет и дополнительные; проблемные — выше), столбцы — интервалы периода (12 пятиминутных за час, 48 получасовых за сутки, 28 шестичасовых за неделю); цвет клетки — всё хорошо, часть проверок не прошла, сбой или нет данных. Есть фильтр «Все / Проблемные», поиск и сортировка «сначала проблемные»; строки прокручиваются внутри блока. Под картой — график задержки и статистика выбранной цели (клик по строке), кнопка «Открыть разбор проверок» открывает последнюю проверку с её сбоем. **«По целям»**: линии задержки для выбранных целей (до 8, плюс шлюз) — цветные чипы с крестиком, кнопка «+ Добавить цель» с поиском по названию и хосту, проблемные цели добавляются на график автоматически при входе в вид; при добавлении цели со сбоями список подсказывает их первыми.
+- В «Проверках» можно отфильтровать все, ошибки или действия: в строке — время, итог («успех», «с замечанием» или «сбой»), счётчики по группам правила (интернет, обязательные, дополнительные), шлюз, способ запуска и стратегия, средний ответ, действие сторожа и «Разбор». Раскрытая проверка показывает три карточки равной высоты: «Цели проверки» (сводка по группам и прокручиваемый список всех включённых целей с ответом каждой), «Состояние обхода» (способ запуска, стратегия, процесс, сеть, факт сбоя) и «Решение сторожа» (действие, строка правила с итогами групп, запись в журнал); на узком окне карточки идут друг под другом. Таблица проверок подстраивается под ширину окна и не прокручивается по горизонтали.
+- «Открыть журнал» переходит в «Настройки приложения → Журнал приложения» и прокручивает страницу к журналу.
+- Нагрузка: до 50 коротких HTTPS-запросов раз в интервал (по одному на включённую цель, около 3–5 КБ каждый) и одна ARP-проверка шлюза; при паузе проверок нет. Дополнительных сетевых запросов мониторинг не создаёт.
+"#,
+        body_en: r#"# Connection watchdog
+## How the connection is checked
+- Every selected interval (30, 60, 120 or 300 seconds; 60 by default) the watchdog sends short HTTPS requests to all enabled targets in parallel and checks the gateway via ARP, to distinguish a bypass problem from a router or provider problem. Requests use WinHTTP, the response body is not downloaded, the timeout is 4 seconds; any HTTP status below 400 counts as success.
+- Built-in targets: internet — Cloudflare (cp.cloudflare.com) and Google (www.gstatic.com); bypass services — YouTube (www.youtube.com), Discord (discord.com) and Telegram (web.telegram.org).
+- 3 failed checks in a row start the repair mode. 2 successful checks in a row return to normal mode and reset the counters.
+- “Latency” in monitoring is the average HTTPS request time (DNS + TCP + TLS + HTTP) over the targets that answered, not an ICMP ping. The gateway time is measured separately (ARP).
+- While the bypass is stopped by you, the watchdog does not check the connection and never starts the bypass. Checks are also postponed during strategy tests, updates, list operations, DPI detector or Telegram proxy operations and while dialogs are open.
+## Success rule
+The rule is configured in the “Success rule” card on the watchdog page. The mode is chosen in the “Check mode” list: “Strict (recommended)”, “Soft” or “Custom…”. The gateway (ARP) is always checked and is not controlled by the rule; when it is unreachable, HTTPS targets are skipped.
+- **Strict (recommended, default):** internet — at least one enabled base target answered; YouTube and Discord (built-in) are required — both must answer; the remaining bypass services (Telegram and custom ones) are optional: if fewer than their majority answered, the check still succeeds but is marked with a yellow “warning”.
+- **Soft:** internet — at least one base target; bypass services — a strict majority of all enabled ones (the previous rule). A failed majority fails the check.
+- **Custom…:** opens the constructor. It sets the internet condition (“≥ 1 of enabled” or “all enabled”), required bypass services (checkboxes: every selected one must answer; Telegram or custom targets can be selected), the threshold for the remaining optional services (majority of enabled, at least one, or do not count) and the behavior when the internet is unavailable (“outside the bypass — do not restart the bypass (pause)” or “count as a bypass failure”). The constructor shows the resulting formula at the bottom; “Reset to defaults” restores the strict values. The “Edit…” button next to the mode list reopens the constructor.
+- Required services cannot be switched off with a toggle in the target list (a padlock is shown instead); remove their role in the rule or change the mode to disable them. The last enabled base target cannot be switched off either. When a rule is saved, required targets are enabled automatically.
+- “Outside the bypass”: when the internet is unavailable (the gateway does not answer or the base-target condition is not met), the watchdog does not restart the bypass or reselect a strategy — after 3 such checks it pauses for 30 minutes. “Count as a bypass failure”: such checks go into the common failure streak and start the normal repair.
+## Check targets
+- Up to 50 HTTPS targets can be enabled in total: 5 built-in and up to 45 custom. The enabled target count is shown in the “Success rule” card and in the target list; the list has a search by name and host.
+- Built-in targets can be disabled with a toggle, except those required by the rule: a disabled target is not checked. Their name, address and group are fixed; “Reset built-ins” turns all of them back on.
+- Custom targets are added with “Add target”: a name up to 48 characters, an https:// only address (up to 512 characters; the host may be given without a path and is completed to https://example.com/), and a group — “Base target — internet” or “Bypass service”. Custom targets can be edited and deleted; duplicate addresses are rejected. A custom bypass service becomes required only when it is selected in the rule constructor.
+- In the target dialog “Check address” performs a single HTTPS request and shows the response time or the error (HTTP status, no response within 4 seconds).
+- The target list is stored locally in %APPDATA%\ZapretDeck\watchdog-targets.json. Full custom addresses are never uploaded and never reach the application log or the monitoring history: only host names and target names are kept there.
+## Repair
+- If the bypass stops working (the winws/winws2 process or the “zapret” service went down), the watchdog restarts it immediately using the same method: a service as a service, a manual launch with the same .bat file. A bypass stopped by you is never started.
+- Up to 3 restart attempts are made: immediately, then after 15 seconds, 1 minute and 5 minutes before strategy reselect or a pause.
+- If the restart did not help and “Reselect a strategy if the restart did not help” is enabled, the watchdog runs the regular zapret strategy test, applies the best strategy and remembers it for the current network. For a network with a pinned strategy the reselect is never started: the watchdog only restarts the bypass and reports the problem.
+- If neither restart nor reselect helped, the watchdog pauses for 30 minutes (60 minutes after a failed reselect) and does not retry until the pause ends. Changing the network clears the pause and counters. At most 3 incidents per hour.
+- Watchdog actions are written to the application log with the [WATCHDOG] tag only on state transitions; network names never go to the log. Notifications appear as a toast, in the notification history and as a tray balloon when the window is not focused.
+## Settings
+- “Watch the connection” is the master toggle (on by default).
+- “Check interval” — 30, 60, 120 or 300 seconds. Checks use WinHTTP and do not start external tools.
+- “Restart the bypass on failure” — on by default.
+- “Reselect a strategy if the restart did not help” — off by default: a test takes several minutes and changes the strategy.
+- “Keep monitoring history” — on by default. Keeps 5-minute slices for 7 days (with per-target breakdown), the last 300 checks and 50 incidents in %APPDATA%\ZapretDeck\watchdog-history.json (about 250–350 KB). Network names and full URLs are not written there; for custom targets only host names are kept in slices and checks.
+- The “Check now” button runs an extra check when the bypass is running and the watchdog is not paused.
+- If strategy auto-selection by the monitoring trigger is enabled in “Strategy finder”, “Watch the connection” and “Keep monitoring history” are turned on automatically; turning either of them off turns the trigger-based auto-selection off.
+## Monitoring
+- The “Connection monitoring” card on the watchdog page shows 24-hour availability, checks, failures, restarts and reselects, average response, a 48 half-hour bar strip and the last 10 checks.
+- “Details…” opens a window with Overview, Checks and Incidents tabs and the 1 hour / 24 hours / 7 days period. The top of Overview shows the period metrics.
+- “Target availability” in Overview has two views switched by the buttons in the block header. **Heatmap** (default): rows are enabled targets (required first, then internet and optional; problems on top), columns are period intervals (12 five-minute for 1 hour, 48 half-hour for 24 hours, 28 six-hour for 7 days); a cell is green when everything was fine, yellow when some checks failed, red on a failure and grey without data. There is an “All / Problems” filter, search and “problems first” sorting; rows scroll inside the block. Below the map are the latency chart and statistics of the selected target (click a row); “Open check details” jumps to the latest check where it failed. **By target**: latency lines for selected targets (up to 8 plus the gateway) — coloured chips with a remove cross, “+ Add target” with search by name and host; problem targets are added automatically when entering the view, and the add list suggests failures first.
+- Checks can be filtered to all, failures or actions and expanded: the row shows time, result (“ok”, “warning” or “failed”), per-group counters of the rule (internet, required, optional), gateway, launch method and strategy, average response, watchdog action and “Open”. The expanded check shows three equal-height cards: “Probe targets” (group summary and a scrollable list of all enabled targets with each answer), “Bypass state” (launch method, strategy, process, network, failure) and “Watchdog decision” (action, rule line with group results, log entry); on a narrow window they stack vertically. The checks table adapts to the window width and never scrolls horizontally.
+- “Open log” goes to “App settings → Application log” and scrolls the page to the log.
+- Load: up to 50 short HTTPS requests per interval (one per enabled target, about 3–5 KB each) and one ARP gateway check; no checks while paused. Monitoring makes no additional network requests.
+"#,
+    },
+    Topic {
         id: "troubleshooting",
         category_ru: "Помощь",
         category_en: "Help",
@@ -742,11 +885,11 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Проверьте секрет, ссылку tg://proxy, DC → IP, CF Proxy fallback и доступность интернета/Cloudflare.
 - Посмотрите журнал Telegram-прокси (режимы «События» и «Весь вывод»).
 - Остановите и снова запустите прокси, затем заново скопируйте ссылку в Telegram.
-- Если не работает официальный клиент, проверьте его целостность и обновите/переустановите в разделе «Официальный клиент».
+- Если не работает официальный клиент, проверьте его в самом приложении tg-ws-proxy; ZapretDeck может только скачать, открыть или удалить его.
 
 # DPI-детектор не запускается или показывает ошибки
 - Проверьте интернет и доступность GitHub/серверов проверок.
-- Для официального модуля DPI-детектор проверьте целостность и при необходимости обновите или переустановите его.
+- Если официальный модуль DPI-детектор не запускается, откройте его кнопкой «Открыть официальный модуль»; при необходимости удалите и скачайте заново.
 - Нативный движок работает без официального модуля; переключитесь на него, если модуль не установлен.
 - Уменьшите число параллельных проверок или увеличьте таймауты, если сеть медленная.
 - Учтите, что некоторые проверки могут быть недоступны у вашего провайдера или в вашем регионе.
@@ -801,11 +944,11 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - Check the secret, tg://proxy link, DC → IP, CF Proxy fallback and internet/Cloudflare availability.
 - Check the Telegram proxy log (“Events” and “All output” modes).
 - Stop and start the proxy again, then copy the link into Telegram again.
-- If the official client does not work, check its integrity and update/reinstall it in “Official client”.
+- If the official client does not work, check it in the tg-ws-proxy application itself; ZapretDeck can only download, open or remove it.
 
 # The DPI detector does not start or reports errors
 - Check the internet and GitHub/check server availability.
-- For the official DPI detector module, check integrity and update or reinstall it if needed.
+- If the official DPI detector module does not start, open it with “Open official module”; if needed, remove and download it again.
 - The native engine works without the official module; switch to it if the module is not installed.
 - Reduce concurrency or increase timeouts on a slow network.
 - Some checks may be unavailable with your provider or in your region.
@@ -900,6 +1043,56 @@ The section lives in the ZAPRET group of the left menu. It contains zapret-relat
 - To remove the app completely, delete the zapret folder manually after stopping the bypass.
 "#,
     },
+    Topic {
+        id: "profile_report",
+        category_ru: "Настройки",
+        category_en: "Settings",
+        title_ru: "Настройка и обслуживание: профиль и отчёт для поддержки",
+        title_en: "Setup and maintenance: profile and support report",
+        body_ru: r#"# Настройка и обслуживание
+- Раздел «Настройки приложения → Настройка и обслуживание» объединяет мастер настройки и мастер переноса и отчёта. Второй мастер также открывается с первого экрана мастера настройки кнопкой «Профиль и отчёт для поддержки…».
+- Мастер «Настройка и обслуживание» состоит из шагов: «Что сделать?» → «Состав» → «Проверка» → «Готово». Любой шаг можно отменить до применения; окно закрывается по Esc или крестику без изменений.
+
+## Сохранить профиль
+- Профиль — один JSON-файл (schema 1). В него можно включить настройки приложения (только переносимые, без путей и размеров окна), пользовательские списки list-general-user.txt, list-exclude-user.txt и ipset-exclude-user.txt, выбранную стратегию и режим запуска, настройки Telegram-прокси (адрес, DC → IP, домены, буфер, пул).
+- Секрет Telegram-прокси по умолчанию не включается; отдельный флажок записывает его в файл открытым текстом — включайте только для доверенного файла.
+- В профиль не входят пароли, абсолютные пути, история обновлений, кэши, отчёты, размеры окна, состояние мастера и автозапуск.
+- Файл сохраняется только по кнопке «Сохранить профиль…» через системный диалог Windows (имя вида zapretdeck-profile-ГГГГ-ММ-ДД.json).
+
+## Импортировать профиль
+- Выберите JSON-файл кнопкой «Выбрать файл…». Файл проверяется сразу: схема, значения настроек, списки, имя стратегии, настройки Telegram-прокси. Неизвестные поля игнорируются.
+- На шаге «Проверка» показывается, что изменится: настройки, списки (сколько строк было и станет), стратегия и режим запуска, настройки Telegram-прокси, а также предупреждения. Ничего не меняется до кнопки «Применить импорт».
+- Перед применением текущее состояние сохраняется в %APPDATA%\ZapretDeck\backups\profile-<дата> (settings.ini, lists, tgproxy.json, meta.txt); хранятся последние 5 копий. Затем применяются настройки, списки, выбранная стратегия (если такая стратегия есть в папке zapret) и настройки Telegram-прокси; пароли и абсолютные пути из файла не применяются.
+- Импорт не изменяет файлы zapret, драйверы, службу Windows и Telegram-клиент, не запускает скачивания и не устанавливает службу. Секрет Telegram-прокси заменяется только если он есть в файле.
+
+## Отчёт для поддержки
+- Отчёт — это Markdown-сводка для GitHub issue или форума: версии ZapretDeck, zapret и Windows, права администратора, режим обхода и стратегия, состояние WinDivert, установленные компоненты (tg-ws-proxy, dpi-detector), сводка последней проверки DPI-детектора, переносимые настройки и последние 200 строк журналов приложения, zapret, Telegram-прокси и DPI-детектора.
+- Состав отчёта настраивается: можно отключить журналы, настройки, сводку DPI-детектора или компоненты. Отчёт всегда сначала открывается в предпросмотре.
+- Перед показом заменяются пути %USERPROFILE%, %APPDATA%, %LOCALAPPDATA%, %TEMP%, папка zapret и рабочий стол, имя пользователя и имя компьютера; вырезаются секрет и ссылка Telegram-прокси, токены, пароли и длинные hex-строки.
+- Домены и IP-адреса сайтов из журналов не удаляются: если они найдены, показывается предупреждение. Отчёт копируется в буфер обмена или сохраняется в файл .md только по кнопке и никуда не отправляется автоматически.
+"#,
+        body_en: r#"# Setup and maintenance
+- The “App settings → Setup and maintenance” section combines the setup wizard and the transfer and report wizard. The latter also opens from the first screen of the setup wizard with the “Profile and support report…” button.
+- The “Setup and maintenance” wizard has the steps: “What to do?” → “Contents” → “Review” → “Done”. You can cancel any step before applying; Esc or the close button closes the window without changes.
+
+## Save profile
+- A profile is one JSON file (schema 1). It can include the application settings (portable ones only, without paths and window size), the user lists list-general-user.txt, list-exclude-user.txt and ipset-exclude-user.txt, the selected strategy and run mode, and the Telegram proxy settings (address, DC → IP, domains, buffer, pool).
+- The Telegram proxy secret is not included by default; a separate checkbox writes it into the file in clear text — enable it only for a trusted file.
+- The profile never includes passwords, absolute paths, update history, caches, reports, window size, the wizard state or autostart.
+
+## Import profile
+- Choose a JSON file with “Choose file…”. The file is validated immediately: schema, setting values, lists, strategy name and Telegram proxy settings. Unknown fields are ignored.
+- The “Review” step shows what will change: settings, lists (entry counts before and after), strategy and run mode, Telegram proxy settings, and warnings. Nothing changes until “Apply import” is pressed.
+- Before applying, the current state is saved to %APPDATA%\ZapretDeck\backups\profile-<date> (settings.ini, lists, tgproxy.json, meta.txt); the last 5 copies are kept. Then the settings, lists, selected strategy (only if installed in the zapret folder) and Telegram proxy settings are applied; passwords and absolute paths from the file are never applied.
+- Importing does not change zapret files, drivers, the Windows service or the Telegram client, starts no downloads and installs no service. The Telegram proxy secret is replaced only if the file contains one.
+
+## Support report
+- The report is a Markdown summary for a GitHub issue or a forum: ZapretDeck, zapret and Windows versions, administrator rights, bypass mode and strategy, WinDivert state, installed components (tg-ws-proxy, dpi-detector), the latest DPI detector check summary, portable settings and the last 200 lines of the application, zapret, Telegram proxy and DPI detector logs.
+- The report contents are configurable: logs, settings, DPI summary and components can be turned off. The report is always previewed first.
+- Before the preview, %USERPROFILE%, %APPDATA%, %LOCALAPPDATA%, %TEMP%, the zapret folder and the desktop path, the user name and the computer name are replaced; the Telegram proxy secret and link, tokens, passwords and long hex strings are redacted.
+- Website domains and IP addresses from logs are not removed: when any are found, a warning is shown. The report is copied to the clipboard or saved to a .md file only by button and is never sent automatically.
+"#,
+    },
 ];
 
 #[cfg(test)]
@@ -909,10 +1102,11 @@ mod tests {
 
     #[test]
     fn topics_are_complete_and_unique() {
-        assert_eq!(topics().len(), 11);
+        assert_eq!(topics().len(), 13);
         let ids: Vec<&str> = topics().iter().map(|t| t.id).collect();
         assert!(ids.contains(&"zapret_settings"));
         assert!(ids.contains(&"app_settings"));
+        assert!(ids.contains(&"watchdog"));
         assert!(!ids.contains(&"settings_ui"));
         let mut ids = HashSet::new();
         for t in topics() {

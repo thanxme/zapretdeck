@@ -47,6 +47,9 @@ impl App {
         let zapret_ver = core::local_version(&env);
         let profile = core::ZapretProfile::detect(&env);
         let shared = Shared::new(&settings, profile.has_tests);
+        let wd_snapshot = core::lock(&shared.watchdog_snapshot).clone();
+        let wd_history_cache = core::lock(&shared.watchdog_history).clone();
+        let wd_history_gen = shared.watchdog_history_gen.load(Ordering::SeqCst);
         // App-level settings are the source of truth for the toggles; the
         // zapret utils flag is only a mirror kept in sync below.
         let manager_updates_off = settings.manager_update_mode == "off";
@@ -74,6 +77,10 @@ impl App {
         // the first file in the list, so the Strategies page matches Overview.
         let initial_selected = match_running_strategy(&strategies, status.strategy.as_deref())
             .or_else(|| strategies.first().cloned());
+        // Per-network strategy memory: the saved map is read synchronously;
+        // the current network is detected by the background poller within a
+        // couple of seconds (GetAdaptersAddresses + WLAN/ARP must not block UI).
+        let net_store = core::load_net_strategies();
 
         let mut app = App {
             game_mode: status.game_mode,
@@ -194,8 +201,6 @@ impl App {
             fakes_discord: None,
             fakes_game: None,
             backup_dialog: None,
-            dpi_restore_selected: None,
-            tg_restore_selected: None,
             integrity: saved_integrity,
             integrity_error: false,
             integrity_dialog_open: false,
@@ -224,20 +229,13 @@ impl App {
             tg_present: false,
             tg_installed: None,
             tg_status: tgproxy::ProcessStatus::Stopped,
-            tg_integrity: None,
-            tg_remote: None,
-            tg_remote_error: None,
-            tg_backups: Vec::new(),
             tg_busy_label: None,
             tg_last_poll: None,
-            tg_notified_version: None,
             tg_config_error: false,
             tg_basic_error: None,
             tg_advanced_error: None,
             tg_import_candidate: None,
-            tg_failed_version: None,
             tg_advanced_open: false,
-            tg_official_open: false,
             native_proxy: None,
             tg_handshake_warned: false,
             tg_host: String::new(),
@@ -258,10 +256,6 @@ impl App {
             tg_verbose: false,
             dpi_present: false,
             dpi_installed: None,
-            dpi_remote: None,
-            dpi_remote_error: None,
-            dpi_backups: Vec::new(),
-            dpi_integrity: None,
             dpi_busy: false,
             dpi_busy_label: None,
             dpi_last_poll: None,
@@ -292,8 +286,6 @@ impl App {
             dpi_tg_ul_frac: 0.0,
             dpi_auto_ui_busy: false,
             dpi_domains_open,
-            dpi_notified_version: None,
-            dpi_official_open: false,
             dpi_advanced_open: false,
             dpi_concurrency_edit,
             dpi_official_log: Vec::new(),
@@ -324,9 +316,22 @@ impl App {
             changelog_prev_open: false,
             wizard: None,
             wizard_pending_test: false,
+            transfer: None,
             window_focused: !background,
             window_rounded: false,
             theme_bg: theme_bg::ThemeBg::default(),
+            net_current: None,
+            net_enabled: net_store.enabled,
+            net_entries: net_store.entries_sorted(),
+            net_dialog: None,
+            wd_snapshot,
+            wd_history_cache,
+            wd_history_gen,
+            wd_detail: None,
+            wd_target_dialog: None,
+            wd_rule_dialog: None,
+            wd_target_search: String::new(),
+            dpi_fix: DpiFixState::new(),
             gf_tcp_min,
             gf_tcp_max,
             gf_udp_min,

@@ -234,6 +234,7 @@ impl App {
         match core::update_hosts_append(content) {
             Ok(n) => {
                 self.hosts_list = core::ListStatus::UpToDate;
+                self.dpi_fix.ctx_dirty = true;
                 self.push_zapret_log(&format!("[HOSTS] added {n} entries"));
                 let text = if ru {
                     let m10 = n % 10;
@@ -272,6 +273,7 @@ impl App {
         match core::update_hosts_replace(content) {
             Ok(n) => {
                 self.hosts_list = core::ListStatus::UpToDate;
+                self.dpi_fix.ctx_dirty = true;
                 self.push_zapret_log(&format!("[HOSTS] replaced ({n} entries)"));
                 let text = if ru {
                     format!(
@@ -310,6 +312,7 @@ impl App {
                 } else {
                     core::ListStatus::UpToDate
                 };
+                self.dpi_fix.ctx_dirty = true;
                 self.push_zapret_log(&format!("[HOSTS] restored from {}", backup.label));
                 let text = if ru {
                     format!(
@@ -332,6 +335,30 @@ impl App {
 
     /// Manual hosts install: the downloaded entries go to Notepad and the real
     /// hosts file is revealed in Explorer.
+    pub(super) fn open_hosts_restore_dialog(&mut self) {
+        let backups = core::list_hosts_backups();
+        if backups.is_empty() {
+            self.notify(
+                NoticeKind::Info,
+                self.lv(
+                    "Резервных копий файла hosts пока нет.",
+                    "There are no hosts file backups yet.",
+                ),
+            );
+            return;
+        }
+        self.hosts_dialog_gen = self.hosts_dialog_gen.wrapping_add(1);
+        self.hosts_dialog = Some(HostsDialog {
+            content: String::new(),
+            new_lines: Vec::new(),
+            stats: core::hosts_stats(),
+            backups,
+            screen: HostsDialogScreen::Restore,
+            restore_sel: 0,
+            restore_back: HostsDialogScreen::Update,
+        });
+    }
+
     pub(super) fn open_hosts_manual(&mut self, content: String) {
         let temp = core::temp_root().join(format!("zapret-hosts-{}.txt", std::process::id()));
         if std::fs::write(&temp, content.as_bytes()).is_ok() {
@@ -947,8 +974,17 @@ impl App {
         }
         if self.settings.auto_select && res.mode == "auto" && self.profile.has_tests {
             self.shared.auto_enabled.store(true, Ordering::SeqCst);
-            *core::lock(&self.shared.next_run) = Instant::now() + Duration::from_secs(5);
-            self.push_zapret_log("[AUTO] Strategy auto-selection scheduled after the update.");
+            self.shared
+                .auto_trigger
+                .store(self.settings.auto_select_mode == "trigger", Ordering::SeqCst);
+            if self.settings.auto_select_mode == "trigger" {
+                self.push_zapret_log(
+                    "[AUTO] Strategy auto-selection stays in trigger mode after the update.",
+                );
+            } else {
+                *core::lock(&self.shared.next_run) = Instant::now() + Duration::from_secs(5);
+                self.push_zapret_log("[AUTO] Strategy auto-selection scheduled after the update.");
+            }
         }
     }
 
@@ -1117,7 +1153,6 @@ impl App {
             && !self.shared.lists_running.load(Ordering::SeqCst)
             && !self.shared.tgproxy_busy.load(Ordering::SeqCst)
             && !self.shared.dpi_op_busy.load(Ordering::SeqCst)
-            && !self.shared.dpi_update_running.load(Ordering::SeqCst)
             && !self.shared.apply_claimed.load(Ordering::SeqCst)
     }
 

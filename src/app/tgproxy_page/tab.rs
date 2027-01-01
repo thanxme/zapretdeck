@@ -3,7 +3,6 @@ use super::*;
 impl App {
     pub(in crate::app) fn tgproxy_tab(&mut self, ui: &mut egui::Ui) {
         let p = Palette::for_theme(&self.settings.theme);
-        let ru = self.settings.lang == "ru";
         let mut action: Option<Action> = None;
         let mut hint_popup: Option<String> = None;
         let busy = self.shared.tgproxy_busy.load(Ordering::SeqCst);
@@ -33,18 +32,7 @@ impl App {
         };
         let external_running = external_info.is_some();
         let import_candidate = self.tg_import_candidate.clone();
-        let failed_version = self.tg_failed_version.clone();
-        let controls_available = engine_native || present;
-        let integrity = self.tg_integrity.clone();
-        let remote = self.tg_remote.clone();
-        let remote_error = self.remote_error_text();
-        let backups = self.tg_backups.clone();
         let config_error = self.tg_config_error;
-        let mut tg_update_mode = self.settings.tgproxy_update_mode.clone();
-        let mut tg_update_hours = self.settings.tgproxy_update_hours.max(1);
-        let mut tg_update_startup = self.settings.tgproxy_update_on_startup;
-        let mut tg_keep_backups = self.settings.tgproxy_keep_backups.clamp(1, 10);
-        let mut official_open = self.tg_official_open;
         let busy_label = self.tg_busy_label.clone().unwrap_or_else(|| {
             self.lv(
                 "Выполняется операция с tg-ws-proxy…",
@@ -103,17 +91,8 @@ impl App {
             "Локальный MTProto-прокси для Telegram Desktop, передающий трафик через WebSocket. В ZapretDeck встроен нативный движок на Rust; дополнительно можно скачать официальный клиент tg-ws-proxy от Flowseal (GitHub, MIT). Это отдельное решение, не входящее в zapret.",
             "Local MTProto proxy for Telegram Desktop that forwards traffic over WebSocket. ZapretDeck includes a built-in native Rust engine; optionally you can download the official tg-ws-proxy client by Flowseal (GitHub, MIT). It is a separate solution, not part of zapret.",
         );
-        let t_attr = self.lv(
-            "Официальный клиент tg-ws-proxy распространяется под лицензией MIT; исходный код: github.com/Flowseal/tg-ws-proxy. Он скачивается по решению пользователя в %APPDATA%\\ZapretDeck\\tgws и может быть удалён в любой момент.",
-            "The official tg-ws-proxy client is distributed under the MIT license; source code: github.com/Flowseal/tg-ws-proxy. It is downloaded by user choice into %APPDATA%\\ZapretDeck\\tgws and can be removed at any time.",
-        );
-        let t_warn = self.lv(
-            "Предупреждение: обновление стороннего компонента может привести к несовместимости или поломке. Перед обновлением сохраняется предыдущая версия — её можно вернуть в разделе «Официальный клиент».",
-            "Warning: updating the third-party component may cause incompatibility or breakage. The previous version is saved before updating and can be restored in “Official client”.",
-        );
         let b_download = self.lv("Скачать и установить", "Download and install");
         let b_open_official_module = self.lv("Открыть официальный модуль", "Open official module");
-        let b_open_releases = self.lv("Открыть релизы", "Open releases");
         let b_start = self.lv("Запустить", "Start");
         let b_stop = self.lv("Остановить", "Stop");
         let b_restart = self.lv("Перезапустить", "Restart");
@@ -122,22 +101,10 @@ impl App {
         let b_save = self.lv("Сохранить основные настройки", "Save basic settings");
         let b_apply_advanced = self.lv("Применить дополнительные", "Apply advanced");
         let b_regen = self.lv("Сгенерировать", "Generate");
-        let b_integrity = self.lv("Проверить целостность", "Check integrity");
-        let b_check_updates = self.lv("Проверить обновления", "Check for updates");
-        let b_update = self.lv("Обновить", "Update");
         let b_remove = self.lv("Удалить официальный клиент", "Remove official client");
         let b_stop_external = self.lv("Остановить другой TgWsProxy…", "Stop the other TgWsProxy…");
         let b_import = self.lv("Импортировать настройки…", "Import settings…");
-        let b_repair = self.lv("Переустановить официальный клиент…", "Reinstall the official client…");
 
-        let present_txt = if present {
-            self.lv("Официальный клиент установлен.", "The official client is installed.")
-        } else {
-            self.lv(
-                "Официальный клиент tg-ws-proxy не установлен. Скачайте его, чтобы использовать этот вариант; нативный движок работает без него.",
-                "The official tg-ws-proxy client is not installed. Download it to use this option; the native engine works without it.",
-            )
-        };
         let (status_txt, status_color) = if engine_native {
             if native_running {
                 (self.l("работает", "running").to_string(), p.success)
@@ -174,10 +141,6 @@ impl App {
         let addr_txt = format!("{}:{}", saved_cfg.host, saved_cfg.port);
         let secret_txt = saved_cfg.secret.clone();
         let link_row = format!("{}: {}", self.lv("Ссылка", "Link"), link);
-        let note_tray = self.lv(
-            "При запуске tg-ws-proxy создаёт собственный значок в системном трее — это отдельное приложение.",
-            "When started, tg-ws-proxy creates its own system tray icon — it is a separate application.",
-        );
         let note_external = self.lv(
             "Обнаружен запущенный TgWsProxy не из папки ZapretDeck. Остановите его, чтобы освободить порт и избежать конфликта с выбранным движком.",
             "A TgWsProxy instance not from the ZapretDeck folder is running. Stop it to free the port and avoid a conflict with the selected engine.",
@@ -185,10 +148,6 @@ impl App {
         let note_import = self.lv(
             "Найдены настройки другого tg-ws-proxy, отличающиеся от настроек ZapretDeck. Их можно импортировать: хост, порт, секрет, DC → IP и остальные общие параметры.",
             "Settings of another tg-ws-proxy that differ from ZapretDeck settings were found. You can import host, port, secret, DC → IP and other shared options.",
-        );
-        let repair_note = self.lv(
-            "Переустановка скачивает последний релиз с GitHub, проверяет SHA-256 и заменяет файлы официального клиента. Используйте её, если файл изменён, повреждён или отсутствует. Повреждённый файл не сохраняется в резервные версии.",
-            "Reinstall downloads the latest GitHub release, verifies SHA-256 and replaces the official client files. Use it if the file is modified, damaged or missing. A damaged file is not saved as a backup version.",
         );
         let note_config_bad = self.lv(
             "Файл config.json повреждён и будет заменён настройками по умолчанию при сохранении.",
@@ -278,16 +237,20 @@ impl App {
             "The built-in native Rust engine needs no download and supports the same routes as the official client. Switching engines restarts a running proxy.",
         );
         let official_engine_note = self.lv(
-            "Официальный клиент Flowseal — отдельное приложение tg-ws-proxy со своим значком в трее. Скачивается по решению пользователя; обновлениями управляет ZapretDeck с бэкапом и откатом. При переключении движка запущенный прокси перезапускается.",
-            "The Flowseal official client is a separate tg-ws-proxy application with its own tray icon. It is downloaded by user choice; updates are managed by ZapretDeck with backup and rollback. Switching engines restarts a running proxy.",
+            "Официальный клиент tg-ws-proxy (Flowseal, MIT) — отдельное приложение: ZapretDeck скачивает его в %APPDATA%\\ZapretDeck\\tgws, открывает и удаляет; запуск, настройки и обновления — в самом клиенте.",
+            "The official tg-ws-proxy client (Flowseal, MIT) is a separate application: ZapretDeck downloads it into %APPDATA%\\ZapretDeck\\tgws, opens and removes it; launching, settings and updates are handled by the client itself.",
         );
         let module_missing_official = self.lv(
-            "Официальный клиент tg-ws-proxy не установлен. Его можно скачать с GitHub по своему решению — нативный движок работает без него.",
-            "The official tg-ws-proxy client is not installed. You can download it from GitHub by your own decision — the native engine works without it.",
+            "Официальный клиент tg-ws-proxy не установлен.",
+            "The official tg-ws-proxy client is not installed.",
         );
-        let settings_unavailable_txt = self.lv(
-            "Настройки прокси недоступны, пока официальный клиент не установлен. Установите его во вкладке «Подключение» или выберите нативный движок.",
-            "Proxy settings are unavailable until the official client is installed. Install it on the “Connection” tab or choose the native engine.",
+        let official_installed_txt = self.lv(
+            "Официальный клиент установлен",
+            "Official client installed",
+        );
+        let download_hint = self.lv(
+            "Загрузка с GitHub (Flowseal/tg-ws-proxy) · проверка SHA-256 · папка %APPDATA%\\ZapretDeck\\tgws.",
+            "Download from GitHub (Flowseal/tg-ws-proxy) · SHA-256 check · folder %APPDATA%\\ZapretDeck\\tgws.",
         );
         let native_note = self.lv(
             "Нативный движок работает внутри ZapretDeck, обновляется вместе с приложением и не требует отдельного значка в трее или проверки целостности. Если Telegram уже настроен на другой прокси, откройте ссылку заново или импортируйте его настройки — секрет должен совпадать.",
@@ -328,221 +291,8 @@ impl App {
             "Официальный клиент tg-ws-proxy",
             "Official tg-ws-proxy client",
         );
-        let official_under_native_note = self.lv(
-            "Не используется нативным движком. Автообновления официального клиента продолжают работать по расписанию. Управление клиентом (целостность, обновление, откат, удаление) скрыто.",
-            "Not used by the native engine. Official client auto-updates continue on schedule. Client management (integrity, update, rollback, removal) is hidden.",
-        );
-        let t_show_official_mgmt = self.lv(
-            "Показать управление официальным клиентом",
-            "Show official client management",
-        );
-        let t_check = self.lv("Целостность", "Integrity");
-        let t_update = self.lv("Обновления", "Updates");
-        let t_tg_upd_settings = self.lv(
-            "Расписание проверок и бэкапы",
-            "Check schedule and backups",
-        );
-        let t_upd_mode = self.lv("Режим обновлений", "Update mode");
-        let t_upd_mode_hint = self.lv(
-            "Настройки относятся только к официальному клиенту tg-ws-proxy и не зависят от обновлений zapret. Проверка выполняется при установленном официальном клиенте, независимо от выбранного движка. Автообновление скачивает и устанавливает новые версии с проверкой SHA-256, резервной копией и перезапуском.",
-            "These settings apply only to the official tg-ws-proxy client and are independent from zapret updates. Checks run while the official client is installed, regardless of the selected engine. Auto-update downloads and installs new versions with SHA-256 verification, a backup and a restart.",
-        );
-        let tg_mode_off = self.lv("Выключено", "Off");
-        let tg_mode_notify = self.lv("Только уведомлять", "Notify only");
-        let tg_mode_auto = self.lv("Автообновление", "Auto-update");
-        let t_upd_sched = self.lv("Расписание проверки обновлений", "Update check schedule");
-        let tg_every_hour = self.lv("Раз в час", "Every hour");
-        let tg_every_3 = self.lv("Раз в 3 часа", "Every 3 hours");
-        let tg_every_6 = self.lv("Раз в 6 часов", "Every 6 hours");
-        let tg_every_12 = self.lv("Раз в 12 часов", "Every 12 hours");
-        let tg_every_day = self.lv("Раз в сутки", "Every day");
-        let t_upd_startup = self.lv("Проверять обновления при запуске", "Check for updates at startup");
-        let l_next_tg = self.lv("Следующая проверка", "Next check");
-        let t_tg_keep = self.lv("Хранить бэкапов", "Backups to keep");
-        let tg_backup_note = self.lv(
-            "Перед обновлением, переустановкой и откатом официального клиента предыдущая версия сохраняется автоматически; старые копии сверх лимита удаляются.",
-            "Before updating, reinstalling or rolling back the official client, the previous version is saved automatically; old copies beyond the limit are removed.",
-        );
-        let tg_upd_note = if tg_update_mode == "auto" {
-            self.lv(
-                "Автообновление включено: новые версии официального клиента устанавливаются автоматически по расписанию, даже если выбран нативный движок (при установленном официальном клиенте).",
-                "Auto-update is on: new official client versions are installed automatically on schedule, even when the native engine is selected (if the official client is installed).",
-            )
-        } else if tg_update_mode == "notify" {
-            self.lv(
-                "Только уведомления: ZapretDeck проверяет обновления официального клиента и сообщает о новой версии; установка выполняется вручную.",
-                "Notifications only: ZapretDeck checks for official client updates and reports a new version; installation is manual.",
-            )
-        } else {
-            self.lv(
-                "Автоматические проверки обновлений официального клиента выключены. Ручная проверка доступна в карточке «Обновления».",
-                "Automatic official client update checks are off. Manual checking is available in the “Updates” card.",
-            )
-        };
-        let tg_next_text = if tg_update_mode != "off" {
-            let t = *core::lock(&self.shared.next_tgproxy_check);
-            let left = t.saturating_duration_since(Instant::now());
-            format!(
-                "{:02}:{:02}:{:02}",
-                left.as_secs() / 3600,
-                (left.as_secs() % 3600) / 60,
-                left.as_secs() % 60
-            )
-        } else {
-            self.lv("не запланирована", "not scheduled").to_string()
-        };
-        let tg_update_status_text = match tg_update_mode.as_str() {
-            "auto" => {
-                if ru {
-                    format!(
-                        "Автообновление официального клиента включено. Следующая проверка: {tg_next_text}"
-                    )
-                } else {
-                    format!(
-                        "Official client auto-update is on. Next check: {tg_next_text}"
-                    )
-                }
-            }
-            "notify" => {
-                if ru {
-                    format!(
-                        "Проверка обновлений официального клиента включена (только уведомления). Следующая проверка: {tg_next_text}"
-                    )
-                } else {
-                    format!(
-                        "Official client update checks are on (notify only). Next check: {tg_next_text}"
-                    )
-                }
-            }
-            _ => {
-                if ru {
-                    "Автообновление официального клиента выключено.".to_string()
-                } else {
-                    "Official client auto-update is off.".to_string()
-                }
-            }
-        };
-        let t_repair = self.lv(
-            "Переустановка официального клиента",
-            "Reinstall official client",
-        );
-        let t_rollback = self.lv(
-            "Возврат предыдущей версии",
-            "Restore previous version",
-        );
-        let t_remove = self.lv("Удаление официального клиента", "Remove official client");
         let t_addr_card = self.lv("Адрес и секрет", "Address and secret");
-        let l_last_check = self.lv("Последняя проверка:", "Last check:");
-        let l_expected = "SHA-256:";
-        let l_actual = self.lv("Фактический SHA-256:", "Actual SHA-256:");
 
-        let connection_integrity_warn = integrity
-            .as_ref()
-            .filter(|r| r.has_issues())
-            .map(|r| self.tgproxy_integrity_issue_text(r))
-            .unwrap_or_default();
-        let (int_txt, int_color) = match &integrity {
-            None => (
-                self.l("не проверялась", "not checked").to_string(),
-                p.text_secondary,
-            ),
-            Some(r) if r.is_ok() => (
-                self.l("без отличий", "no differences").to_string(),
-                p.success,
-            ),
-            Some(r) => match r.status.as_str() {
-                "modified" => (
-                    self.l("файл изменён", "file modified").to_string(),
-                    p.error,
-                ),
-                "missing_exe" | "missing" => (
-                    self.l("файл отсутствует", "file is missing").to_string(),
-                    p.error,
-                ),
-                "missing_meta" => (
-                    self.l("нет метаданных", "metadata is missing").to_string(),
-                    p.error,
-                ),
-                "unreadable" => (
-                    self.l("ошибка чтения", "read error").to_string(),
-                    p.error,
-                ),
-                _ => (
-                    self.l("ошибка проверки", "check failed").to_string(),
-                    p.warning,
-                ),
-            },
-        };
-        let update_managed_note = self.lv(
-            "Встроенное самообновление tg-ws-proxy отключено: обновлениями управляет ZapretDeck с проверкой SHA-256, резервной копией и возможностью отката.",
-            "The built-in tg-ws-proxy self-update is disabled: updates are managed by ZapretDeck with SHA-256 verification, a backup and rollback.",
-        );
-        let (upd_txt, upd_color) = match &remote {
-            Some(r) => {
-                let has_update = installed
-                    .as_ref()
-                    .map(|i| tgproxy::is_newer(&i.version, &r.version))
-                    .unwrap_or(false);
-                if has_update {
-                    (
-                        if ru {
-                            format!("доступна версия {}", r.version)
-                        } else {
-                            format!("version {} is available", r.version)
-                        },
-                        p.warning,
-                    )
-                } else {
-                    (
-                        self.lv("актуальная версия", "up to date").to_string(),
-                        p.success,
-                    )
-                }
-            }
-            None => {
-                if let Some(err) = &remote_error {
-                    (err.clone(), p.error)
-                } else {
-                    (
-                        self.l("не проверялась", "not checked").to_string(),
-                        p.text_secondary,
-                    )
-                }
-            }
-        };
-        let has_remote_update = remote
-            .as_ref()
-            .map(|r| {
-                installed
-                    .as_ref()
-                    .map(|i| tgproxy::is_newer(&i.version, &r.version))
-                    .unwrap_or(false)
-            })
-            .unwrap_or(false);
-        let remote_version = remote.as_ref().map(|r| r.version.clone()).unwrap_or_default();
-        let rollback_note = if backups.is_empty() {
-            self.lv(
-                "Резервных версий пока нет. Перед обновлением предыдущая версия сохраняется автоматически.",
-                "No backup versions yet. The previous version is saved automatically before an update.",
-            )
-        } else {
-            let newest = &backups[0];
-            if ru {
-                format!(
-                    "Доступно резервных версий: {}. Последняя: v{} ({}).",
-                    backups.len(),
-                    newest.version,
-                    newest.saved_at
-                )
-            } else {
-                format!(
-                    "Backup versions available: {}. Latest: v{} ({}).",
-                    backups.len(),
-                    newest.version,
-                    newest.saved_at
-                )
-            }
-        };
         let remove_note = self.lv(
             "Удаляет официальный клиент tg-ws-proxy, все его резервные версии, журнал и отчёт целостности из %APPDATA%\\ZapretDeck\\tgws. Общие настройки Telegram-прокси сохраняются для нативного движка. Если официальный клиент запущен, он будет остановлен. Файлы zapret не затрагиваются.",
             "Removes the official tg-ws-proxy client, all its backup versions, log and integrity report from %APPDATA%\\ZapretDeck\\tgws. Shared Telegram proxy settings are kept for the native engine. If the official client is running, it will be stopped. zapret files are not touched.",
@@ -576,43 +326,72 @@ impl App {
                 }
             });
             ui.add_space(6.0);
-            draw_muted(
-                ui,
-                &p,
-                if engine == "native" {
-                    &native_engine_note
-                } else {
-                    &official_engine_note
-                },
-            );
+            if engine == "native" {
+                draw_muted(ui, &p, &native_engine_note);
+            } else {
+                draw_muted(ui, &p, &official_engine_note);
+            }
             if engine == "official" {
-                ui.add_space(6.0);
-                draw_muted(ui, &p, &t_attr);
+                draw_separator(ui, &p, 12.0, 12.0);
                 if present {
-                    ui.add_space(4.0);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(t_warn.as_str())
-                                .size(TEXT_MUTED)
-                                .color(p.warning),
-                        )
-                        .wrap(),
-                    );
+                    ui.horizontal(|ui| {
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
+                        ui.painter().circle_filled(r.center(), 4.0, p.success);
+                        ui.label(
+                            RichText::new(official_installed_txt.as_str())
+                                .font(font_reg(TEXT_BODY))
+                                .color(p.text),
+                        );
+                        if let Some(info) = installed.as_ref() {
+                            ui.add_space(4.0);
+                            egui::Frame::none()
+                                .fill(p.accent_soft)
+                                .stroke(Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 90)))
+                                .rounding(Rounding::same(5.0))
+                                .inner_margin(Margin::symmetric(7.0, 1.5))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(format!("v{}", info.version))
+                                            .font(font_semi(TEXT_CAPTION))
+                                            .color(p.accent),
+                                    );
+                                });
+                        }
+                    });
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if draw_btn(
+                            ui,
+                            &p,
+                            &b_open_official_module,
+                            BtnKind::Primary,
+                            true,
+                        ) {
+                            action = Some(Action::TgProxyOpenModule);
+                        }
+                        ui.add_space(10.0);
+                        if draw_btn(ui, &p, &b_remove, BtnKind::Danger, !busy) {
+                            action = Some(Action::TgProxyRemove);
+                        }
+                    });
+                    ui.add_space(8.0);
+                    draw_muted(ui, &p, &remove_note);
                 } else {
+                    ui.label(
+                        RichText::new(module_missing_official.as_str())
+                            .font(font_reg(TEXT_MUTED))
+                            .color(p.warning),
+                    );
                     ui.add_space(8.0);
-                    draw_muted(ui, &p, &module_missing_official);
-                    ui.add_space(8.0);
-                    if draw_btn(ui, &p, &b_download, BtnKind::Normal, !busy) {
+                    if draw_btn(ui, &p, &b_download, BtnKind::Primary, !busy) {
                         action = Some(Action::TgProxyDownload);
                     }
+                    ui.add_space(8.0);
+                    draw_muted(ui, &p, &download_hint);
                 }
             }
-            if present {
-                ui.add_space(8.0);
-                if draw_btn(ui, &p, &b_open_official_module, BtnKind::Normal, true) {
-                    action = Some(Action::TgProxyOpenModule);
-                }
-            }
+            if engine_native {
             draw_separator(ui, &p, 12.0, 12.0);
             if let Some(path) = &import_candidate {
                 ui.add(
@@ -638,7 +417,6 @@ impl App {
                 }
             }
             ui.add_space(10.0);
-            if controls_available {
                 let kv_col = kv_column_width(
                     ui,
                     &p,
@@ -770,19 +548,6 @@ impl App {
                         .wrap(),
                     );
                 }
-                if engine == "official" && !connection_integrity_warn.is_empty() {
-                    ui.add_space(6.0);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(format!(
-                                "{t_check}: {connection_integrity_warn}"
-                            ))
-                            .size(TEXT_MUTED)
-                            .color(p.error),
-                        )
-                        .wrap(),
-                    );
-                }
                 ui.add_space(12.0);
                 let w3 = ((ui.available_width() - 16.0) / 3.0).max(90.0);
                 ui.horizontal(|ui| {
@@ -855,15 +620,7 @@ impl App {
                         );
                     });
                 ui.add_space(10.0);
-                draw_muted(
-                    ui,
-                    &p,
-                    if engine == "native" {
-                        &native_note
-                    } else {
-                        &note_tray
-                    },
-                );
+                draw_muted(ui, &p, &native_note);
             }
             if busy {
                 ui.add_space(10.0);
@@ -879,14 +636,10 @@ impl App {
             }
         });
 
+        if engine_native {
         self.nav_anchor(ui, "tgproxy_settings");
         ui.add_space(12.0);
         draw_category(ui, &p, &t_settings);
-        if !controls_available {
-            draw_card(ui, &p, |ui| {
-                draw_muted(ui, &p, &settings_unavailable_txt);
-            });
-        } else {
             draw_card(ui, &p, |ui| {
                 draw_card_title(ui, &p, &t_addr_card);
                 centered_row(ui, 34.0, |ui| {
@@ -1133,7 +886,6 @@ impl App {
                 draw_muted(ui, &p, &advanced_apply_note);
             }
             });
-        }
 
         let t_log_cat = self.lv("Журнал Telegram-прокси", "Telegram proxy log");
         self.nav_anchor(ui, "tgproxy_log");
@@ -1143,322 +895,52 @@ impl App {
             self.tgproxy_log_section(ui, &p, &mut hint_popup, &mut action);
         });
 
-        if !engine_native || present {
-        self.nav_anchor(ui, "tgproxy_integrity");
-        ui.add_space(12.0);
-        draw_category(ui, &p, &t_integrity_upd);
-        if engine_native && present {
+        if present {
+            self.nav_anchor(ui, "tgproxy_integrity");
+            ui.add_space(12.0);
+            draw_category(ui, &p, &t_integrity_upd);
             draw_card(ui, &p, |ui| {
                 draw_card_title(ui, &p, &official_module_heading);
-                draw_muted(ui, &p, &official_under_native_note);
-                ui.add_space(6.0);
-                draw_muted(ui, &p, &tg_update_status_text);
-                ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    let _ = draw_toggle(ui, &p, &mut official_open, &t_show_official_mgmt);
-                });
-            });
-        }
-        let official_visible = !engine_native || official_open;
-
-        if present && official_visible {
-        draw_card(ui, &p, |ui| {
-            draw_card_title(ui, &p, &t_tg_upd_settings);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(t_upd_mode.as_str())
-                        .font(font_semi(TEXT_CARD))
-                        .color(p.text),
-                );
-                ui.add_space(6.0);
-                if draw_hint(ui, &p, &t_upd_mode_hint) {
-                    hint_popup = Some(t_upd_mode_hint.clone());
-                }
-            });
-            ui.add_space(8.0);
-            egui::ComboBox::from_id_salt("tgproxy_update_mode").app_style(&p)
-                .width(260.0)
-                .selected_text(match tg_update_mode.as_str() {
-                    "auto" => tg_mode_auto.clone(),
-                    "notify" => tg_mode_notify.clone(),
-                    _ => tg_mode_off.clone(),
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut tg_update_mode, "off".into(), tg_mode_off.clone());
-                    ui.selectable_value(&mut tg_update_mode, "notify".into(), tg_mode_notify.clone());
-                    ui.selectable_value(&mut tg_update_mode, "auto".into(), tg_mode_auto.clone());
-                });
-            ui.add_space(6.0);
-            draw_muted(ui, &p, &tg_upd_note);
-            if tg_update_mode != "off" {
-                draw_separator(ui, &p, 14.0, 14.0);
-                ui.label(
-                    RichText::new(t_upd_sched.as_str())
-                        .font(font_semi(TEXT_CARD))
-                        .color(p.text),
-                );
-                ui.add_space(8.0);
-                egui::ComboBox::from_id_salt("tgproxy_update_schedule").app_style(&p)
-                    .width(220.0)
-                    .selected_text(match tg_update_hours {
-                        1 => tg_every_hour.clone(),
-                        3 => tg_every_3.clone(),
-                        6 => tg_every_6.clone(),
-                        12 => tg_every_12.clone(),
-                        24 => tg_every_day.clone(),
-                        other => format!(
-                            "{other} {}",
-                            if ru { "ч" } else { "h" }
-                        ),
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut tg_update_hours, 1, tg_every_hour.clone());
-                        ui.selectable_value(&mut tg_update_hours, 3, tg_every_3.clone());
-                        ui.selectable_value(&mut tg_update_hours, 6, tg_every_6.clone());
-                        ui.selectable_value(&mut tg_update_hours, 12, tg_every_12.clone());
-                        ui.selectable_value(&mut tg_update_hours, 24, tg_every_day.clone());
-                    });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let _ = draw_toggle(ui, &p, &mut tg_update_startup, &t_upd_startup);
-                });
-                ui.add_space(6.0);
-                draw_kv(ui, &p, &l_next_tg, &tg_next_text, None, None, None);
-            }
-            draw_separator(ui, &p, 14.0, 14.0);
-            ui.horizontal(|ui| {
-                combo_row(
-                    ui,
-                    &t_tg_keep,
-                    font_reg(TEXT_BODY),
-                    p.text_secondary,
-                    10.0,
-                    |ui| {
-                        egui::ComboBox::from_id_salt("tgproxy_keep_backups").app_style(&p)
-                            .width(70.0)
-                            .selected_text(tg_keep_backups.to_string())
-                            .show_ui(ui, |ui| {
-                                for n in [3u32, 5, 10] {
-                                    ui.selectable_value(
-                                        &mut tg_keep_backups,
-                                        n,
-                                        n.to_string(),
-                                    );
-                                }
-                            })
-                            .response
-                    },
-                );
-            });
-            ui.add_space(6.0);
-            draw_muted(ui, &p, &tg_backup_note);
-        });
-        }
-
-        if !present {
-            if !engine_native {
-                draw_card(ui, &p, |ui| {
-                    draw_muted(ui, &p, &present_txt);
-                });
-            }
-        } else if official_visible {
-            draw_card(ui, &p, |ui| {
-                draw_card_title(ui, &p, &t_check);
-                draw_kv(
-                    ui,
-                    &p,
-                    &t_status,
-                    &int_txt,
-                    Some(int_color),
-                    Some(int_color),
-                    None,
-                );
-                if let Some(r) = &integrity {
-                    if !r.checked_at.is_empty() {
-                        ui.add_space(6.0);
-                        draw_muted(ui, &p, &format!("{l_last_check} {}", r.checked_at));
-                    }
-                    if !r.expected_sha256.is_empty() {
-                        ui.add_space(6.0);
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(format!("{l_expected} {}", r.expected_sha256))
-                                    .font(font_mono(TEXT_MONO_SMALL))
-                                    .color(p.text_secondary),
-                            )
-                            .wrap(),
-                        );
-                    }
-                    if r.status == "modified" && !r.actual_sha256.is_empty() {
+                    let (r, _) =
+                        ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.0, p.success);
+                    ui.label(
+                        RichText::new(official_installed_txt.as_str())
+                            .font(font_reg(TEXT_BODY))
+                            .color(p.text),
+                    );
+                    if let Some(info) = installed.as_ref() {
                         ui.add_space(4.0);
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(format!("{l_actual} {}", r.actual_sha256))
-                                    .font(font_mono(TEXT_MONO_SMALL))
-                                    .color(p.error),
-                            )
-                            .wrap(),
-                        );
+                        egui::Frame::none()
+                            .fill(p.accent_soft)
+                            .stroke(Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 90)))
+                            .rounding(Rounding::same(5.0))
+                            .inner_margin(Margin::symmetric(7.0, 1.5))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(format!("v{}", info.version))
+                                        .font(font_semi(TEXT_CAPTION))
+                                        .color(p.accent),
+                                );
+                            });
                     }
-                    if !r.note.is_empty() {
-                        ui.add_space(4.0);
-                        draw_muted(ui, &p, &r.note);
-                    }
-                }
-                ui.add_space(10.0);
-                if draw_btn(ui, &p, &b_integrity, BtnKind::Normal, !busy) {
-                    action = Some(Action::TgProxyCheckIntegrity);
-                }
-            });
-
-            draw_card(ui, &p, |ui| {
-                draw_card_title(ui, &p, &t_update);
-                draw_muted(ui, &p, &update_managed_note);
-                ui.add_space(10.0);
-                draw_kv(
-                    ui,
-                    &p,
-                    &t_status,
-                    &upd_txt,
-                    Some(upd_color),
-                    Some(upd_color),
-                    None,
-                );
+                });
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if draw_btn(ui, &p, &b_check_updates, BtnKind::Normal, !busy) {
-                        action = Some(Action::TgProxyCheckUpdate);
-                    }
-                    if has_remote_update {
-                        ui.add_space(10.0);
-                        if draw_btn(ui, &p, &b_update, BtnKind::Primary, !busy) {
-                            action = Some(Action::TgProxyUpdate);
-                        }
+                    if draw_btn(ui, &p, &b_open_official_module, BtnKind::Primary, true) {
+                        action = Some(Action::TgProxyOpenModule);
                     }
                     ui.add_space(10.0);
-                    if draw_btn(ui, &p, &b_open_releases, BtnKind::Normal, true) {
-                        action = Some(Action::TgProxyOpenReleases);
+                    if draw_btn(ui, &p, &b_remove, BtnKind::Danger, !busy) {
+                        action = Some(Action::TgProxyRemove);
                     }
                 });
-                if has_remote_update && !remote_version.is_empty() {
-                    ui.add_space(6.0);
-                    draw_muted(
-                        ui,
-                        &p,
-                        &if ru {
-                            format!("Будет установлена версия {remote_version}; текущая версия сохранится в резервных.")
-                        } else {
-                            format!("Version {remote_version} will be installed; the current version will be kept as a backup.")
-                        },
-                    );
-                }
-                if let Some(fv) = &failed_version {
-                    ui.add_space(6.0);
-                    let warn = if ru {
-                        format!(
-                            "Версия {fv} ранее не запустилась, была автоматически восстановлена предыдущая. Автообновление не устанавливает её повторно; можно попробовать установить вручную."
-                        )
-                    } else {
-                        format!(
-                            "Version {fv} previously failed to start and the previous version was restored automatically. Auto-update will not install it again; you can try installing it manually."
-                        )
-                    };
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(warn).size(TEXT_MUTED).color(p.warning),
-                        )
-                        .wrap(),
-                    );
-                }
-                ui.add_space(10.0);
-                draw_separator(ui, &p, 10.0, 10.0);
-                draw_card_title(ui, &p, &t_repair);
-                draw_muted(ui, &p, &repair_note);
                 ui.add_space(8.0);
-                if draw_btn(ui, &p, &b_repair, BtnKind::Normal, !busy) {
-                    action = Some(Action::TgProxyRepair);
-                }
-            });
-
-            draw_card(ui, &p, |ui| {
-                draw_card_title(ui, &p, &t_rollback);
-                draw_muted(ui, &p, &rollback_note);
-                if !backups.is_empty() {
-                    let mut sel = self.tg_restore_selected.clone();
-                    if !backups.iter().any(|b| sel.as_ref() == Some(&b.path)) {
-                        sel = Some(backups[0].path.clone());
-                    }
-                    ui.add_space(10.0);
-                    for backup in backups.clone() {
-                        ui.horizontal(|ui| {
-                            let label = format!(
-                                "v{} — {} · {}",
-                                backup.version,
-                                backup.saved_at,
-                                dpi_native::format_size(backup.size)
-                            );
-                            if draw_radio(
-                                ui,
-                                &p,
-                                sel.as_ref() == Some(&backup.path),
-                                &label,
-                            ) {
-                                sel = Some(backup.path.clone());
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if draw_btn(
-                                        ui,
-                                        &p,
-                                        &self.lv("Удалить", "Delete"),
-                                        BtnKind::Normal,
-                                        !busy,
-                                    ) {
-                                        action = Some(Action::TgProxyDeleteBackup(
-                                            backup.path.clone(),
-                                        ));
-                                    }
-                                },
-                            );
-                        });
-                    }
-                    self.tg_restore_selected = sel.clone();
-                    ui.add_space(8.0);
-                    let w_full = (ui.available_width() - 2.0).max(120.0);
-                    if draw_btn_w(
-                        ui,
-                        &p,
-                        &self.lv("Восстановить", "Restore"),
-                        BtnKind::Primary,
-                        w_full,
-                        !busy && sel.is_some(),
-                    ) {
-                        if let Some(path) = sel {
-                            action = Some(Action::TgProxyRestore(path));
-                        }
-                    }
-                }
-            });
-
-            draw_card(ui, &p, |ui| {
-                draw_card_title(ui, &p, &t_remove);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(remove_note.as_str())
-                            .size(TEXT_MUTED)
-                            .color(p.warning),
-                    )
-                    .wrap(),
-                );
-                ui.add_space(10.0);
-                if draw_btn(ui, &p, &b_remove, BtnKind::Danger, !busy) {
-                    action = Some(Action::TgProxyRemove);
-                }
+                draw_muted(ui, &p, &remove_note);
             });
         }
         }
-
         self.tg_host = host;
         self.tg_port = port_s;
         self.tg_secret = secret;
@@ -1476,7 +958,6 @@ impl App {
         self.tg_no_secure = no_secure;
         self.tg_verbose = verbose;
         self.tg_advanced_open = advanced_open;
-        self.tg_official_open = official_open;
 
         // Advanced switches apply immediately (like toggles in the main
         // zapret settings) and restart a running proxy. Text/numeric advanced
@@ -1531,57 +1012,6 @@ impl App {
                     self.tg_verbose = saved_cfg.verbose;
                 }
             }
-        }
-
-        if tg_update_mode != self.settings.tgproxy_update_mode {
-            let old_mode = self.settings.tgproxy_update_mode.clone();
-            self.settings.tgproxy_update_mode = tg_update_mode.clone();
-            let enabled = tg_update_mode != "off";
-            self.shared
-                .tgproxy_update_check
-                .store(enabled, Ordering::SeqCst);
-            if !enabled {
-                *core::lock(&self.shared.next_tgproxy_check) =
-                    Instant::now() + Duration::from_secs(365 * 24 * 3600);
-            } else if old_mode == "off" {
-                let secs = self.settings.tgproxy_update_hours.max(1) as u64 * 3600;
-                let delay = if self.settings.tgproxy_update_on_startup {
-                    25
-                } else {
-                    secs
-                };
-                *core::lock(&self.shared.next_tgproxy_check) =
-                    Instant::now() + Duration::from_secs(delay);
-            }
-            self.save_settings();
-        }
-        if tg_update_hours != self.settings.tgproxy_update_hours {
-            self.settings.tgproxy_update_hours = tg_update_hours.max(1);
-            let secs = self.settings.tgproxy_update_hours as u64 * 3600;
-            self.shared
-                .tgproxy_update_secs
-                .store(secs, Ordering::SeqCst);
-            if self.settings.tgproxy_update_mode != "off" {
-                *core::lock(&self.shared.next_tgproxy_check) =
-                    Instant::now() + Duration::from_secs(secs);
-            }
-            self.save_settings();
-        }
-        if tg_update_startup != self.settings.tgproxy_update_on_startup {
-            self.settings.tgproxy_update_on_startup = tg_update_startup;
-            if self.settings.tgproxy_update_mode != "off" {
-                let secs = self.settings.tgproxy_update_hours.max(1) as u64 * 3600;
-                let delay = if tg_update_startup { 25 } else { secs };
-                *core::lock(&self.shared.next_tgproxy_check) =
-                    Instant::now() + Duration::from_secs(delay);
-            }
-            self.save_settings();
-        }
-        if tg_keep_backups != self.settings.tgproxy_keep_backups {
-            self.settings.tgproxy_keep_backups = tg_keep_backups.clamp(1, 10);
-            self.save_settings();
-            tgproxy::enforce_backup_limit();
-            self.tg_backups = tgproxy::list_backups();
         }
 
         if engine != self.settings.tgproxy_engine {

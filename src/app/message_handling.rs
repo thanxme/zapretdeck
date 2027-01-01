@@ -4,7 +4,7 @@
 //! test/update/DPI/Telegram results), builds diagnostic popup bodies and advances
 //! toast/timer state each frame. All state changes go through `App`.
 use super::*;
-use crate::{core, dpi, dpi_report, tgproxy, tray, update};
+use crate::{core, dpi, dpi_report, tray, update};
 use eframe::egui;
 mod core_msg;
 mod dpi_msg;
@@ -18,12 +18,8 @@ impl App {
         if matches!(
             &msg,
             Msg::TgProxyInstallDone { .. }
-                | Msg::TgProxyChecked { .. }
                 | Msg::TgProxyActionDone { .. }
-                | Msg::TgProxyRollbackDone(_)
                 | Msg::TgProxyRemoveDone(_)
-                | Msg::TgProxyIntegrityDone(_)
-                | Msg::TgProxyAutoIntegrity(_)
                 | Msg::TgProxyLogLine(_)
                 | Msg::TgProxySwitchDone { .. }
         ) {
@@ -36,12 +32,12 @@ impl App {
                 | Msg::DpiNativeLine(_)
                 | Msg::DpiDone(_)
                 | Msg::DpiOfficialDone { .. }
-                | Msg::DpiAutoUpdate(_)
-                | Msg::DpiCheckDone { .. }
                 | Msg::DpiInstallDone { .. }
-                | Msg::DpiRollbackDone(_)
                 | Msg::DpiRemoveDone(_)
-                | Msg::DpiIntegrityDone(_)
+                | Msg::DpiResolverProbed { .. }
+                | Msg::DpiDnsApplied { .. }
+                | Msg::DpiDnsReverted { .. }
+                | Msg::DpiDnsReset { .. }
         ) {
             self.handle_dpi_msg(msg);
         } else if matches!(

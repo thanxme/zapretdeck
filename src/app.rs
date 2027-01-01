@@ -45,10 +45,12 @@ mod lists_page;
 mod log_support;
 mod logs_ui;
 mod methods;
+mod net_ui;
 mod overview;
 mod settings_page;
 mod strategies;
 mod tgproxy_page;
+mod watchdog_ui;
 
 // Navigation, update dialogs, DPI presentation and background workers.
 mod background;
@@ -59,20 +61,26 @@ mod update_actions;
 mod actions_handler;
 mod message_handling;
 mod render_helpers;
+mod transfer_wizard;
+mod watchdog_worker;
 mod window_impl;
 mod wizard;
 
 // Re-export shared building blocks into the app module root so main code and
 // child modules can use them without long paths.
 use background::*;
+use dpi_page::*;
 use dpi_ui::*;
 use helpers::*;
 use log_support::*;
 use render_helpers::*;
-use wizard::WizardState;
+use transfer_wizard::TransferWizard;
+use wizard::{wizard_update_state, WizardState};
 use nav::*;
+use net_ui::*;
 use theme::*;
 use theme_picker::*;
+use watchdog_ui::*;
 use widgets::*;
 
 // ===================== Application shell state =====================
@@ -124,6 +132,7 @@ const MENU_SUB: f32 = 13.0;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Overview,
+    Watchdog,
     Strategies,
     Finder,
     Lists,
@@ -618,6 +627,8 @@ enum ModalCmd {
     ClearHistory,
     RunAfterStopService(String),
     SwitchService(String),
+    /// Pin the best strategy from the test result dialog to the current network.
+    RememberNetwork(String),
     ApplyUpdate(String),
     ReinstallZapret,
     DownloadZapret,
@@ -636,8 +647,6 @@ enum ModalCmd {
     ExcludeIntegrityFolder(String),
     DpiRemoveConfirm,
     DpiClearReportsConfirm,
-    DpiDeleteBackupConfirm(PathBuf),
-    TgProxyDeleteBackupConfirm(PathBuf),
     DpiShowModuleFile,
     DpiLaunchModule,
     TgProxyShowModuleFile,
@@ -646,8 +655,6 @@ enum ModalCmd {
     ManagerApplyNow,
     ManagerRestore(PathBuf),
     TgProxyDownloadConfirm,
-    TgProxyReinstallConfirm,
-    TgProxyUpdateConfirm,
     TgProxyRemoveConfirm,
     TgProxyImportConfig(PathBuf),
     TgProxyStopExternalConfirm,
@@ -798,6 +805,10 @@ enum DiagAskKind {
 enum Msg {
     Log(String),
     WizardGithubCheck(bool),
+    WizardUpdateCheck {
+        local: String,
+        remote: Result<String, core::NetError>,
+    },
     Progress {
         value: f32,
         stage: ProgressStage,
@@ -810,6 +821,30 @@ enum Msg {
         reply: Sender<bool>,
     },
     Status(core::Status),
+    /// Per-network strategy memory state pushed by the background poller.
+    NetStatus {
+        current: Option<core::NetIdentity>,
+        enabled: bool,
+        entries: Vec<(String, core::NetStrategyEntry)>,
+    },
+    /// A network-triggered strategy switch finished (or failed).
+    NetSwitchDone {
+        network: String,
+        strategy: String,
+        ok: bool,
+        as_service: bool,
+    },
+    /// The strategy pinned for the new network is not installed anymore.
+    NetSwitchMissing {
+        network: String,
+        strategy: String,
+    },
+    /// Watchdog state (phase, last check, pause, network) for the UI.
+    WatchdogUpdate(core::WatchdogSnapshot),
+    /// Watchdog transition worth logging / notifying (never routine checks).
+    WatchdogEvent(core::WEvent),
+    /// Result of the "check address" button in the add-target dialog.
+    WatchdogTargetCheck(Result<u32, String>),
     OpDone {
         label: String,
         code: i32,
@@ -885,20 +920,12 @@ enum Msg {
     },
     TgProxyInstallDone {
         result: Result<tgproxy::InstallOutcome, String>,
-        auto: bool,
-    },
-    TgProxyChecked {
-        result: Result<tgproxy::ReleaseInfo, String>,
-        manual: bool,
     },
     TgProxyActionDone {
         action: TgProxyAction,
         result: Result<(), String>,
     },
-    TgProxyRollbackDone(Result<tgproxy::RollbackOutcome, String>),
     TgProxyRemoveDone(Result<(), String>),
-    TgProxyIntegrityDone(Result<tgproxy::IntegrityReport, String>),
-    TgProxyAutoIntegrity(tgproxy::IntegrityReport),
     TgProxyLogLine(String),
     TgProxySwitchDone {
         target: String,
@@ -922,18 +949,26 @@ enum Msg {
         code: i32,
         error: Option<String>,
     },
-    DpiAutoUpdate(bool),
-    DpiCheckDone {
-        result: Result<dpi::ReleaseInfo, String>,
-        manual: bool,
-    },
     DpiInstallDone {
         result: Result<(String, Option<PathBuf>), String>,
-        auto: bool,
     },
-    DpiRollbackDone(Result<String, String>),
     DpiRemoveDone(Result<(), String>),
-    DpiIntegrityDone(Result<(bool, String, String), String>),
+    /// One resolver preflight finished (preset id or `custom`).
+    DpiResolverProbed {
+        id: String,
+        probe: crate::core::ResolverProbe,
+        custom_sig: Option<String>,
+    },
+    DpiDnsApplied {
+        outcome: crate::core::DnsApplyOutcome,
+    },
+    DpiDnsReverted {
+        record_id: String,
+        result: Result<(), String>,
+    },
+    DpiDnsReset {
+        result: Result<String, String>,
+    },
 }
 
 enum Action {
@@ -956,6 +991,7 @@ enum Action {
     UpdateHistory,
     OpenChangelog,
     StartWizard,
+    OpenTransfer,
     ClearLog,
     ClearZapretLog,
     OpenTgProxyLogFolder,
@@ -975,21 +1011,13 @@ enum Action {
     TgProxyApplyAdvanced,
     TgProxyOpenLink,
     TgProxyCopyLink,
-    TgProxyOpenReleases,
-    TgProxyCheckUpdate,
-    TgProxyUpdate,
-    TgProxyCheckIntegrity,
     TgProxyRemove,
     TgProxyRegenerateSecret,
     TgProxyImportConfig,
     TgProxyStopExternal,
-    TgProxyRepair,
-    TgProxyRestore(PathBuf),
     DpiRun,
     DpiStop,
-    DpiOpenRepo,
     DpiOpenFolder,
-    DpiCheckUpdate,
     DpiInstallLatest,
     DpiRemove,
     DpiClearLog,
@@ -998,11 +1026,18 @@ enum Action {
     DpiSelectHistory(String),
     DpiOpenLastReport,
     DpiOpenModule,
-    DpiCheckIntegrity,
-    DpiRollback(PathBuf),
-    DpiDeleteBackup(PathBuf),
     TgProxyOpenModule,
-    TgProxyDeleteBackup(PathBuf),
+    /// DPI diagnostics fixes (2.4): safe, reversible actions only.
+    DpiApplyDoh(core::ActiveAdapter, core::DohResolver),
+    DpiRevertDns(String),
+    DpiOpenDnsSettings,
+    DpiOpenNetworkSettings,
+    DpiOpenHostsFile,
+    DpiOpenHostsRestore,
+    DpiOpenProcesses,
+    DpiStartBypass,
+    DpiPickStrategy,
+    DpiRelaunchAdmin,
     ManagerCheck,
     ManagerInstall,
     ManagerRestoreBackup,
@@ -1017,6 +1052,11 @@ struct Shared {
     auto_enabled: Arc<AtomicBool>,
     auto_secs: Arc<AtomicU64>,
     next_run: Arc<Mutex<Instant>>,
+    /// Auto-selection mode: false = by schedule (auto_secs), true = by the
+    /// watchdog monitoring trigger.
+    auto_trigger: Arc<AtomicBool>,
+    /// Unix time of the last automatic full strategy test (cooldown).
+    auto_last_ts: Arc<AtomicU64>,
     auto_update: Arc<AtomicBool>,
     update_check: Arc<AtomicBool>,
     update_secs: Arc<AtomicU64>,
@@ -1053,18 +1093,33 @@ struct Shared {
     // Whether the installed zapret has the official test script (`utils\test
     // zapret.ps1`). Auto-selection only runs when tests are available.
     tests_supported: Arc<AtomicBool>,
-    // tg-ws-proxy module: in-flight guard and its own update check timer.
+    // tg-ws-proxy module: in-flight operation guard.
     tgproxy_busy: Arc<AtomicBool>,
-    tgproxy_check_running: Arc<AtomicBool>,
-    tgproxy_update_check: Arc<AtomicBool>,
-    tgproxy_update_secs: Arc<AtomicU64>,
-    next_tgproxy_check: Arc<Mutex<Instant>>,
-    // DPI Detector official module: independent update schedule and guards.
-    dpi_update_check: Arc<AtomicBool>,
-    dpi_update_secs: Arc<AtomicU64>,
-    next_dpi_check: Arc<Mutex<Instant>>,
-    dpi_update_running: Arc<AtomicBool>,
+    // DPI Detector official module operation guard.
     dpi_op_busy: Arc<AtomicBool>,
+    // True while a modal/overlay dialog is open in the UI thread; the network
+    // poller defers automatic strategy switches while it is set.
+    modal_open: Arc<AtomicBool>,
+    // Connection watchdog (2.2): settings mirrors, manual probe request,
+    // thread guard, user-stop intent, reselect handshake and monitoring data.
+    watchdog_enabled: Arc<AtomicBool>,
+    watchdog_interval: Arc<AtomicU64>,
+    watchdog_restart: Arc<AtomicBool>,
+    watchdog_reselect: Arc<AtomicBool>,
+    watchdog_monitor: Arc<AtomicBool>,
+    watchdog_probe_now: Arc<AtomicBool>,
+    watchdog_busy: Arc<AtomicBool>,
+    watchdog_user_stopped: Arc<AtomicBool>,
+    watchdog_reselecting: Arc<AtomicBool>,
+    watchdog_reselect_outcome: Arc<Mutex<Option<core::ReselectOutcome>>>,
+    watchdog_snapshot: Arc<Mutex<core::WatchdogSnapshot>>,
+    watchdog_history: Arc<Mutex<core::WatchdogHistory>>,
+    watchdog_history_gen: Arc<AtomicU64>,
+    /// Current check targets (built-in + custom), persisted to
+    /// `watchdog-targets.json` and shared with the watchdog worker.
+    watchdog_targets: Arc<Mutex<Vec<core::TargetDef>>>,
+    /// Effective success rule (preset or custom), shared with the worker.
+    watchdog_rule: Arc<Mutex<core::SuccessRule>>,
 }
 
 impl Shared {
@@ -1086,28 +1141,6 @@ impl Shared {
                 75
             } else {
                 manager_hours * 3600
-            })
-        } else {
-            now + Duration::from_secs(365 * 24 * 3600)
-        };
-        let tg_hours = settings.tgproxy_update_hours.max(1) as u64;
-        let tg_updates_enabled = settings.tgproxy_update_mode != "off";
-        let next_tgproxy_at = if tg_updates_enabled {
-            now + Duration::from_secs(if settings.tgproxy_update_on_startup {
-                45
-            } else {
-                tg_hours * 3600
-            })
-        } else {
-            now + Duration::from_secs(365 * 24 * 3600)
-        };
-        let dpi_hours = settings.dpi_update_hours.max(1) as u64;
-        let dpi_updates_enabled = settings.dpi_update_mode != "off";
-        let next_dpi_at = if dpi_updates_enabled {
-            now + Duration::from_secs(if settings.dpi_update_on_startup {
-                60
-            } else {
-                dpi_hours * 3600
             })
         } else {
             now + Duration::from_secs(365 * 24 * 3600)
@@ -1136,6 +1169,8 @@ impl Shared {
             auto_enabled: Arc::new(AtomicBool::new(settings.auto_select)),
             auto_secs: Arc::new(AtomicU64::new(auto_secs)),
             next_run: Arc::new(Mutex::new(Instant::now() + Duration::from_secs(auto_secs))),
+            auto_trigger: Arc::new(AtomicBool::new(settings.auto_select_mode == "trigger")),
+            auto_last_ts: Arc::new(AtomicU64::new(settings.auto_select_last_ts)),
             auto_update: Arc::new(AtomicBool::new(settings.auto_update)),
             update_check: Arc::new(AtomicBool::new(settings.update_check)),
             update_secs: Arc::new(AtomicU64::new(update_hours * 3600)),
@@ -1160,15 +1195,23 @@ impl Shared {
             status_poll_active: Arc::new(AtomicBool::new(false)),
             tests_supported: Arc::new(AtomicBool::new(tests_supported)),
             tgproxy_busy: Arc::new(AtomicBool::new(false)),
-            tgproxy_check_running: Arc::new(AtomicBool::new(false)),
-            tgproxy_update_check: Arc::new(AtomicBool::new(tg_updates_enabled)),
-            tgproxy_update_secs: Arc::new(AtomicU64::new(tg_hours * 3600)),
-            next_tgproxy_check: Arc::new(Mutex::new(next_tgproxy_at)),
-            dpi_update_check: Arc::new(AtomicBool::new(dpi_updates_enabled)),
-            dpi_update_secs: Arc::new(AtomicU64::new(dpi_hours * 3600)),
-            next_dpi_check: Arc::new(Mutex::new(next_dpi_at)),
-            dpi_update_running: Arc::new(AtomicBool::new(false)),
             dpi_op_busy: Arc::new(AtomicBool::new(false)),
+            modal_open: Arc::new(AtomicBool::new(false)),
+            watchdog_enabled: Arc::new(AtomicBool::new(settings.watchdog_enabled)),
+            watchdog_interval: Arc::new(AtomicU64::new(settings.watchdog_interval as u64)),
+            watchdog_restart: Arc::new(AtomicBool::new(settings.watchdog_restart)),
+            watchdog_reselect: Arc::new(AtomicBool::new(settings.watchdog_reselect)),
+            watchdog_monitor: Arc::new(AtomicBool::new(settings.watchdog_monitor)),
+            watchdog_probe_now: Arc::new(AtomicBool::new(false)),
+            watchdog_busy: Arc::new(AtomicBool::new(false)),
+            watchdog_user_stopped: Arc::new(AtomicBool::new(false)),
+            watchdog_reselecting: Arc::new(AtomicBool::new(false)),
+            watchdog_reselect_outcome: Arc::new(Mutex::new(None)),
+            watchdog_snapshot: Arc::new(Mutex::new(core::WatchdogSnapshot::default())),
+            watchdog_history: Arc::new(Mutex::new(core::load_watchdog_history())),
+            watchdog_history_gen: Arc::new(AtomicU64::new(0)),
+            watchdog_targets: Arc::new(Mutex::new(core::load_watchdog_targets())),
+            watchdog_rule: Arc::new(Mutex::new(settings.watchdog_success_rule())),
         }
     }
 }
@@ -1520,8 +1563,6 @@ pub struct App {
     hide_at: Option<Instant>,
     // Backups offered by the "Restore from backup" dialog (one row/button each).
     backup_dialog: Option<Vec<PathBuf>>,
-    dpi_restore_selected: Option<PathBuf>,
-    tg_restore_selected: Option<PathBuf>,
     // Last saved integrity check result and its structured dialog.
     integrity: Option<core::FileCheck>,
     integrity_error: bool,
@@ -1557,26 +1598,19 @@ pub struct App {
     lists_restart_needed: bool,
     last_lists_poll: Option<Instant>,
 
-    // Optional tg-ws-proxy client (Flowseal): installed module state, process
-    // status, integrity, backups, update info and settings form.
+    // Optional official tg-ws-proxy client: installed module state, process
+    // status and settings form (only download / open / remove is supported).
     tg_present: bool,
     tg_installed: Option<tgproxy::InstalledInfo>,
     tg_status: tgproxy::ProcessStatus,
-    tg_integrity: Option<tgproxy::IntegrityReport>,
-    tg_remote: Option<tgproxy::ReleaseInfo>,
-    tg_remote_error: Option<String>,
-    tg_backups: Vec<tgproxy::BackupInfo>,
     tg_busy_label: Option<String>,
     tg_last_poll: Option<Instant>,
-    tg_notified_version: Option<String>,
     tg_config_error: bool,
     // Inline validation errors for the Telegram proxy settings form.
     tg_basic_error: Option<String>,
     tg_advanced_error: Option<String>,
     tg_import_candidate: Option<PathBuf>,
-    tg_failed_version: Option<String>,
     tg_advanced_open: bool,
-    tg_official_open: bool,
     native_proxy: Option<nativeproxy::NativeProxy>,
     // True while the current native proxy episode has reported a bad client
     // handshake (Telegram uses a different secret/port) and the warning has
@@ -1602,10 +1636,6 @@ pub struct App {
     // DPI Detector (Runnin4ik/dpi-detector): native engine and official module.
     dpi_present: bool,
     dpi_installed: Option<dpi::InstalledInfo>,
-    dpi_remote: Option<dpi::ReleaseInfo>,
-    dpi_remote_error: Option<String>,
-    dpi_backups: Vec<dpi::BackupInfo>,
-    dpi_integrity: Option<dpi::IntegrityInfo>,
     dpi_busy: bool,
     dpi_busy_label: Option<String>,
     dpi_last_poll: Option<Instant>,
@@ -1636,8 +1666,6 @@ pub struct App {
     dpi_tg_ul_frac: f32,
     dpi_auto_ui_busy: bool,
     dpi_domains_open: bool,
-    dpi_notified_version: Option<String>,
-    dpi_official_open: bool,
     dpi_advanced_open: bool,
     dpi_concurrency_edit: u32,
     dpi_official_log: Vec<String>,
@@ -1679,11 +1707,37 @@ pub struct App {
     // True while the strategy test was started from the wizard: the next
     // TestDone fills the wizard result instead of opening the usual dialog.
     wizard_pending_test: bool,
+    // "Setup and maintenance" wizard (2.5): profile export/import and the
+    // support report. Opened from the setup wizard's first screen and from
+    // Application settings.
+    transfer: Option<TransferWizard>,
     window_focused: bool,
     window_rounded: bool,
     // Embedded background artworks for the two themed skins (decoded lazily
     // and reused by the theme preview cards).
     theme_bg: theme_bg::ThemeBg,
+
+    // Per-network strategy memory (2.3): current network, global auto-switch
+    // toggle, saved entries (newest first) and the "Saved networks" dialog.
+    net_current: Option<core::NetIdentity>,
+    net_enabled: bool,
+    net_entries: Vec<(String, core::NetStrategyEntry)>,
+    net_dialog: Option<NetDialogState>,
+
+    // Connection watchdog (2.2): last state pushed by the worker, cached
+    // monitoring history (reloaded when its generation changes) and the
+    // detailed monitoring modal.
+    wd_snapshot: core::WatchdogSnapshot,
+    wd_history_cache: core::WatchdogHistory,
+    wd_history_gen: u64,
+    wd_detail: Option<WatchdogDetailState>,
+    wd_target_dialog: Option<WatchdogTargetDialogState>,
+    wd_rule_dialog: Option<WatchdogRuleDialogState>,
+    wd_target_search: String,
+
+    // DPI diagnostics with safe actions (2.4): recommendations, resolver
+    // probes, DoH apply/revert, local action journal and the fix wizard.
+    dpi_fix: DpiFixState,
 
     // Port fields are kept as editable strings so typing is not wiped by the
     // per-frame redraw (like the WPF TextBoxes, which are loaded once).

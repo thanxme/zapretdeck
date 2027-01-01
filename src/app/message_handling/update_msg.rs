@@ -25,6 +25,14 @@ impl App {
                     test_mode_label(mode)
                 ));
                 if auto {
+                    // Any automatic full test (scheduled, triggered or started
+                    // by the watchdog) starts the 12-hour trigger cooldown.
+                    let ts = core::unix_now();
+                    self.shared.auto_last_ts.store(ts, Ordering::SeqCst);
+                    if self.settings.auto_select_last_ts != ts {
+                        self.settings.auto_select_last_ts = ts;
+                        self.save_settings();
+                    }
                     let msg = self.lv(
                         "[AUTO] Автоподбор стратегий: служба и запущенная стратегия будут остановлены.",
                         "[AUTO] Strategy auto-selection: the service and any running strategy will be stopped.",
@@ -48,6 +56,13 @@ impl App {
                 self.status = core::read_status(&self.env);
                 self.record_test_run(mode);
                 self.refresh_results();
+                // A test started by the watchdog (scenario B): the worker
+                // waits for this outcome to decide recovered vs paused.
+                let wd_reselect = auto
+                    && self
+                        .shared
+                        .watchdog_reselecting
+                        .swap(false, Ordering::SeqCst);
                 // A test started by the setup wizard fills the wizard result
                 // instead of opening the regular result dialog.
                 if self.wizard_pending_test {
@@ -76,6 +91,9 @@ impl App {
                     self.l("стратегий", "strategies")
                 ));
                 if cancelled {
+                    if wd_reselect {
+                        self.publish_watchdog_reselect(false, true, "");
+                    }
                     let text = self.lv("Тест остановлен", "Test stopped");
                     if auto {
                         self.notify_quiet(NoticeKind::Info, text);
@@ -90,6 +108,9 @@ impl App {
                     TestMode::Dpi => self.lv("DPI-тест", "DPI test"),
                 };
                 if self.results.is_empty() {
+                    if wd_reselect {
+                        self.publish_watchdog_reselect(false, false, "");
+                    }
                     let text = format!(
                         "{}: {}",
                         title,
@@ -115,6 +136,9 @@ impl App {
                     return;
                 }
                 let best = self.results.first().cloned().unwrap();
+                if wd_reselect {
+                    self.publish_watchdog_reselect(!restored, false, &best.name);
+                }
                 let score_txt = |has: bool, v: f64| score_text(has, v);
                 if auto {
                     self.notify_best_selection(&best.name, auto_as_service, true);
@@ -148,8 +172,27 @@ impl App {
                 self.save_settings();
 
                 // The scheduled auto-select is silent: the result is stored in
-                // the notification history and no modal is shown.
+                // the notification history and no modal is shown. The winner
+                // is also remembered for the current network so the bypass can
+                // switch back to it when the network returns.
                 if auto {
+                    if let Some(net) = self.net_current.clone() {
+                        if self.remember_network_strategy(&net, &best.name, false) {
+                            let text = self
+                                .lv(
+                                    &format!(
+                                        "Лучшая стратегия {} сохранена для сети «{}».",
+                                        best.name, net.name
+                                    ),
+                                    &format!(
+                                        "Best strategy {} saved for network “{}”.",
+                                        best.name, net.name
+                                    ),
+                                )
+                                .to_string();
+                            self.notify_quiet(NoticeKind::Info, text);
+                        }
+                    }
                     return;
                 }
 
@@ -190,6 +233,15 @@ impl App {
                         ModalCmd::RunAfterStopService(best.name.clone()),
                     ),
                 ];
+                if let Some(net) = self.net_current.as_ref() {
+                    cmds.push((
+                        self.lv(
+                            &format!("Запомнить для сети «{}»", net.name),
+                            &format!("Remember for “{}”", net.name),
+                        ),
+                        ModalCmd::RememberNetwork(best.name.clone()),
+                    ));
+                }
                 cmds.push((self.lv("Закрыть", "Close"), ModalCmd::Close));
                 self.modal = Some(Modal {
                     title,

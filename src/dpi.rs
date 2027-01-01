@@ -1,6 +1,6 @@
-//! Integration with `Runnin4ik/dpi-detector` (MIT): managed download /
-//! update / backups / rollback of the official PyInstaller build, plus a
-//! streaming batch-mode runner used by the DPI Detector tab.
+//! Integration with `Runnin4ik/dpi-detector` (MIT): managed download, install
+//! and clean removal of the official PyInstaller build, plus a streaming
+//! batch-mode runner used by the DPI Detector tab.
 //!
 //! The native Rust reimplementation lives in `dpi_native.rs`.
 
@@ -14,7 +14,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const REPO_URL: &str = "https://github.com/Runnin4ik/dpi-detector";
 pub const RELEASES_URL: &str = "https://github.com/Runnin4ik/dpi-detector/releases";
 pub const RELEASES_LATEST_API: &str =
     "https://api.github.com/repos/Runnin4ik/dpi-detector/releases/latest";
@@ -236,7 +235,6 @@ pub struct ReleaseInfo {
     pub asset_url: String,
     pub asset_name: String,
     pub sha256: String,
-    pub size: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -245,63 +243,10 @@ pub struct BackupInfo {
     pub version: String,
     pub sha256: String,
     pub saved_at: String,
-    pub size: u64,
-}
-
-#[derive(Clone, Debug)]
-pub struct IntegrityInfo {
-    pub ok: bool,
-    pub expected: String,
-    pub actual: String,
-    pub checked_at: String,
-}
-
-pub fn integrity_path() -> PathBuf {
-    component_dir().join("integrity.txt")
 }
 
 fn valid_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
-}
-
-pub fn load_integrity() -> Option<IntegrityInfo> {
-    let text = fs::read_to_string(integrity_path()).ok()?;
-    let map = parse_kv(&text);
-    let expected = map.get("expected").cloned().unwrap_or_default();
-    let actual = map.get("actual").cloned().unwrap_or_default();
-    let checked_at = map.get("checked_at").cloned().unwrap_or_default();
-    if checked_at.is_empty() {
-        return None;
-    }
-    Some(IntegrityInfo {
-        ok: map.get("ok").map(|v| v.trim() == "1").unwrap_or(false),
-        expected,
-        actual,
-        checked_at,
-    })
-}
-
-fn save_integrity(ok: bool, expected: &str, actual: &str) -> Option<IntegrityInfo> {
-    let checked_at = core::now_string();
-    let text = format!(
-        "ok={}\nexpected={}\nactual={}\nchecked_at={}\n",
-        if ok { 1 } else { 0 },
-        expected,
-        actual,
-        checked_at
-    );
-    let _ = fs::create_dir_all(component_dir());
-    let _ = core::write_atomic(&integrity_path(), text.as_bytes());
-    Some(IntegrityInfo {
-        ok,
-        expected: expected.to_string(),
-        actual: actual.to_string(),
-        checked_at,
-    })
-}
-
-pub fn clear_integrity() {
-    let _ = fs::remove_file(integrity_path());
 }
 
 fn parse_kv(text: &str) -> std::collections::HashMap<String, String> {
@@ -408,6 +353,7 @@ fn parse_release_json(text: &str) -> Result<ReleaseInfo, String> {
         Some(Json::Num(s)) => s.parse::<u64>().unwrap_or(0),
         _ => 0,
     };
+    let _ = size;
     let digest = jstr(asset, "digest").unwrap_or("");
     let sha256 = digest
         .strip_prefix("sha256:")
@@ -421,7 +367,6 @@ fn parse_release_json(text: &str) -> Result<ReleaseInfo, String> {
         asset_url,
         asset_name,
         sha256,
-        size,
     })
 }
 
@@ -531,7 +476,6 @@ fn read_backup_info(path: &Path) -> Option<BackupInfo> {
         version: map.get("version").cloned().unwrap_or_else(|| "unknown".into()),
         sha256,
         saved_at: map.get("saved_at").cloned().unwrap_or_default(),
-        size: fs::metadata(path).map(|m| m.len()).unwrap_or(0),
     })
 }
 
@@ -619,73 +563,6 @@ pub fn prune_backups(keep: u32) {
     }
 }
 
-pub fn delete_backup(path: &Path) -> Result<(), String> {
-    let dir = backups_dir();
-    let is_backup_exe = path
-        .extension()
-        .map(|e| e.eq_ignore_ascii_case("exe"))
-        .unwrap_or(false)
-        && path.starts_with(&dir);
-    if !is_backup_exe {
-        return Err("backup_invalid".into());
-    }
-    if path.exists() {
-        fs::remove_file(path).map_err(|_| "backup_delete_failed".to_string())?;
-    }
-    let side = backup_sidecar(path);
-    if side.exists() {
-        fs::remove_file(side).map_err(|_| "backup_delete_failed".to_string())?;
-    }
-    Ok(())
-}
-
-pub fn list_backups() -> Vec<BackupInfo> {
-    let mut out = Vec::new();
-    let Ok(rd) = fs::read_dir(backups_dir()) else {
-        return out;
-    };
-    for e in rd.flatten() {
-        let path = e.path();
-        if !path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(|n| n.ends_with(".exe"))
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        if let Some(info) = read_backup_info(&path) {
-            out.push(info);
-        }
-    }
-    out.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
-    out
-}
-
-#[cfg(test)]
-pub fn check_integrity() -> Result<(bool, String, String), String> {
-    let mut noop = |_: &'static str, _: Option<f32>| {};
-    check_integrity_with_progress(&mut noop)
-}
-
-pub fn check_integrity_with_progress(
-    on_stage: &mut dyn FnMut(&'static str, Option<f32>),
-) -> Result<(bool, String, String), String> {
-    on_stage("integrity", None);
-    let info = installed_info().ok_or_else(|| "not_installed".to_string())?;
-    let bytes = fs::read(exe_path()).map_err(|_| "read_failed".to_string())?;
-    let actual = core::sha256_hex(&bytes);
-    let ok = !info.sha256.is_empty() && actual.eq_ignore_ascii_case(&info.sha256);
-    let _ = save_integrity(ok, &info.sha256, &actual);
-    Ok((ok, info.sha256, actual))
-}
-
-pub fn install_release(release: &ReleaseInfo, keep_backups: u32) -> Result<(InstalledInfo, Option<PathBuf>), String> {
-    let mut noop = |_: &'static str, _: Option<f32>| {};
-    let cancel = AtomicBool::new(false);
-    install_release_with_progress(release, keep_backups, &mut noop, &cancel)
-}
-
 /// Progress-aware install. Stage tokens: "download", "verify", "install".
 pub fn install_release_with_progress(
     release: &ReleaseInfo,
@@ -769,60 +646,10 @@ fn install_from_temp(
         return Err("meta_write_failed".into());
     }
     write_license();
-    clear_integrity();
     prune_backups(keep_backups);
     Ok((info, backup_path))
 }
 
-pub fn rollback_to_backup_with_progress(
-    path: &Path,
-    keep_backups: u32,
-    on_stage: &mut dyn FnMut(&'static str, Option<f32>),
-) -> Result<InstalledInfo, String> {
-    on_stage("rollback", None);
-    let info = read_backup_info(path).ok_or_else(|| "backup_invalid".to_string())?;
-    if !valid_sha256_hex(&info.sha256) {
-        return Err("backup_invalid".into());
-    }
-    let bytes = fs::read(path).map_err(|_| "backup_invalid".to_string())?;
-    let actual = core::sha256_hex(&bytes);
-    if !actual.eq_ignore_ascii_case(&info.sha256) {
-        return Err("backup_modified".into());
-    }
-    fs::create_dir_all(component_dir()).map_err(|_| "replace_failed".to_string())?;
-    backup_current()?;
-    let exe = exe_path();
-    let tmp = component_dir().join("dpi_rollback.tmp");
-    fs::copy(path, &tmp).map_err(|_| "replace_failed".to_string())?;
-    let old = component_dir().join("dpi_detector.exe.old");
-    let _ = fs::remove_file(&old);
-    if exe.is_file() {
-        let _ = fs::rename(&exe, &old);
-    }
-    if fs::rename(&tmp, &exe).is_err() {
-        if old.is_file() {
-            let _ = fs::rename(&old, &exe);
-        }
-        let _ = fs::remove_file(&tmp);
-        return Err("replace_failed".into());
-    }
-    let _ = fs::remove_file(&old);
-    let new_info = InstalledInfo {
-        version: info.version.clone(),
-        sha256: actual.clone(),
-        asset: EXE_NAME.into(),
-        installed_at: core::now_string(),
-        source_url: String::new(),
-        release_url: RELEASES_URL.into(),
-    };
-    if write_meta(&new_info).is_err() {
-        return Err("meta_write_failed".into());
-    }
-    write_license();
-    clear_integrity();
-    prune_backups(keep_backups);
-    Ok(new_info)
-}
 
 fn cleanup_component_temp_files() {
     let dir = component_dir();
@@ -879,30 +706,6 @@ pub fn remove_module_with_progress(
     let _ = fs::remove_dir(&bdir);
     let _ = fs::remove_dir(component_dir());
     Ok(())
-}
-
-pub fn is_newer(installed: &str, latest: &str) -> bool {
-    let parse = |s: &str| -> Vec<u32> {
-        s.trim_start_matches(['v', 'V'])
-            .split(|c: char| !c.is_ascii_digit())
-            .filter(|p| !p.is_empty())
-            .filter_map(|p| p.parse::<u32>().ok())
-            .collect()
-    };
-    let a = parse(installed);
-    let b = parse(latest);
-    for i in 0..a.len().max(b.len()) {
-        let x = a.get(i).copied().unwrap_or(0);
-        let y = b.get(i).copied().unwrap_or(0);
-        if x != y {
-            return y > x;
-        }
-    }
-    false
-}
-
-pub fn open_url(url: &str) -> bool {
-    crate::tgproxy::open_url(url)
 }
 
 // ===================== official batch runner =====================
@@ -1405,7 +1208,6 @@ mod tests {
         let rel = parse_release_json(sample).expect("release");
         assert_eq!(rel.version, "4.2.4");
         assert_eq!(rel.asset_name, "dpi_detector_v4.2.4_win10.exe");
-        assert_eq!(rel.size, 16320855);
         assert_eq!(
             rel.sha256,
             "1237ecec08ea926c98011b3c3bbf2939dceabb57365fa89ee7680b74c5078b10"
@@ -1419,14 +1221,6 @@ mod tests {
             "assets": [{"name": "dpi_detector_v4.2.4_win10.exe", "browser_download_url": "https://example.invalid/x.exe"}]
         }"#;
         assert_eq!(parse_release_json(sample).err().as_deref(), Some("checksum_missing"));
-    }
-
-    #[test]
-    fn module_version_comparison() {
-        assert!(is_newer("4.2.3", "4.2.4"));
-        assert!(is_newer("4.2.4", "4.10.0"));
-        assert!(!is_newer("4.2.4", "4.2.4"));
-        assert!(!is_newer("4.3.0", "4.2.9"));
     }
 
     #[test]
@@ -1518,10 +1312,11 @@ mod tests {
         let result: Result<(), String> = (|| {
             let rel = fetch_latest()?;
             println!("latest version: {}", rel.version);
-            let (info, _backup) = install_release(&rel, 3)?;
+            let mut noop = |_: &'static str, _: Option<f32>| {};
+            let cancel = AtomicBool::new(false);
+            let (info, _backup) =
+                install_release_with_progress(&rel, 3, &mut noop, &cancel)?;
             assert_eq!(info.version, rel.version);
-            let (ok, _, _) = check_integrity()?;
-            assert!(ok, "installed module must match its digest");
             let cfg = OfficialRunConfig {
                 tests: "0".into(),
                 domains: Vec::new(),

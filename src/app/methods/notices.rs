@@ -72,15 +72,6 @@ impl App {
         }
     }
 
-    /// Background success: keep the history entry and raise a tray balloon
-    /// only when the window is not focused, never an in-app toast.
-    pub(in crate::app) fn notify_background(&mut self, kind: NoticeKind, text: String) {
-        self.push_notice(kind, text.clone(), true);
-        if !self.window_focused {
-            tray::balloon("ZapretDeck", &text);
-        }
-    }
-
     /// Shows the single "GitHub is unreachable" notice for the current outage.
     /// Repeated failures (hourly scheduler, several buttons) stay silent until
     /// a GitHub request succeeds again and resets the episode.

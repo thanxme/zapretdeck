@@ -25,9 +25,12 @@ pub const APP_NAME: &str = "ZapretDeck";
 
 
 // ===================== Core subsystems (src/core/) =====================
+mod action_log;
 mod backups;
 mod changelog;
 mod crypto;
+mod dns_fix;
+mod dpi_diagnosis;
 mod env;
 mod fakes;
 mod fsutil;
@@ -36,22 +39,33 @@ mod http;
 mod integrity;
 mod lists_sync;
 mod logs;
+mod net_strategies;
+mod netinfo;
 mod ops;
 mod platform;
 mod process;
+mod profile;
 mod services;
 mod settings;
 mod status;
+mod support_report;
 mod sync;
 mod test_results;
 mod update_core;
+mod watchdog;
+mod watchdog_history;
+mod watchdog_rule;
+mod watchdog_targets;
 mod zip;
 
 // Re-export subsystem items at the `core::` root so callers and tests
 // continue to use `core::<item>` without module paths.
+pub(crate) use action_log::*;
 pub(crate) use backups::*;
 pub(crate) use changelog::*;
 pub(crate) use crypto::*;
+pub(crate) use dns_fix::*;
+pub(crate) use dpi_diagnosis::*;
 pub(crate) use env::*;
 pub(crate) use fakes::*;
 pub(crate) use fsutil::*;
@@ -60,15 +74,23 @@ pub(crate) use http::*;
 pub(crate) use integrity::*;
 pub(crate) use lists_sync::*;
 pub(crate) use logs::*;
+pub(crate) use net_strategies::*;
+pub(crate) use netinfo::*;
 pub(crate) use ops::*;
 pub(crate) use platform::*;
 pub(crate) use process::*;
+pub(crate) use profile::*;
 pub(crate) use services::*;
 pub(crate) use settings::*;
+pub(crate) use support_report::*;
 pub(crate) use status::*;
 pub(crate) use sync::*;
 pub(crate) use test_results::*;
 pub(crate) use update_core::*;
+pub(crate) use watchdog::*;
+pub(crate) use watchdog_history::*;
+pub(crate) use watchdog_rule::*;
+pub(crate) use watchdog_targets::*;
 pub(crate) use zip::*;
 
 #[cfg(test)]

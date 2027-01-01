@@ -83,6 +83,20 @@ pub fn hosts_needs_update(content: &str) -> bool {
     !current.contains(first) || !current.contains(last)
 }
 
+/// Number of active hosts entries pointing youtube.com / youtu.be (these can
+/// interfere with the bypass). Comments and blank lines are ignored.
+pub fn hosts_youtube_conflicts(content: &str) -> usize {
+    content
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|l| {
+            let lower = l.to_ascii_lowercase();
+            lower.contains("youtube.com") || lower.contains("youtu.be")
+        })
+        .count()
+}
+
 pub fn list_needs_update(env: &Env, hosts: bool, content: &str) -> bool {
     if hosts {
         hosts_needs_update(content)
@@ -505,5 +519,25 @@ pub(super) fn restore_hosts_from_backup_at(
 /// Restores the system hosts file from one of the saved backups.
 pub fn restore_hosts_from_backup(backup_path: &Path) -> Result<(), String> {
     restore_hosts_from_backup_at(&hosts_file_path(), &hosts_backup_dir(), backup_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_youtube_conflicts_counts_only_active_entries() {
+        let text = "\
+# youtube.com comment
+127.0.0.1 localhost
+142.250.0.1 youtube.com
+142.250.0.2 www.youtube.com # inline
+203.0.113.5 youtu.be
+203.0.113.6 YOUTU.BE
+";
+        assert_eq!(hosts_youtube_conflicts(text), 4);
+        assert_eq!(hosts_youtube_conflicts(""), 0);
+        assert_eq!(hosts_youtube_conflicts("# youtube.com\n# youtu.be\n"), 0);
+    }
 }
 

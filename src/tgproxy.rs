@@ -1,11 +1,11 @@
-//! Managed download/update/config/integrity layer for the optional
+//! Managed download / configuration / launch / removal layer for the optional
 //! `Flowseal/tg-ws-proxy` Windows client.
 //!
 //! The client itself is a separate PyInstaller tray application. The manager
 //! stores it outside the zapret folder (under
 //! `%APPDATA%\ZapretDeck\tgws`), keeps it in portable mode (`TgWsProxy_data`
-//! next to the exe) so the module can be removed cleanly, and manages its
-//! config, process, updates, backups and integrity.
+//! next to the exe) so the module can be removed cleanly, and supports only
+//! download, opening, configuration for the native proxy and removal.
 
 use crate::core;
 use std::ffi::c_void;
@@ -260,21 +260,11 @@ pub struct InstallOutcome {
     pub previous_version: Option<String>,
 }
 
-#[derive(Clone, Debug)]
-pub struct RollbackOutcome {
-    pub version: String,
-    pub was_running: bool,
-    pub restarted: bool,
-}
-
-#[derive(Clone, Debug)]
 pub struct BackupInfo {
     pub path: PathBuf,
-    pub file_name: String,
     pub version: String,
     pub sha256: String,
     pub saved_at: String,
-    pub size: u64,
     pub release_url: String,
 }
 
@@ -296,14 +286,6 @@ pub struct IntegrityReport {
 }
 
 impl IntegrityReport {
-    pub fn is_ok(&self) -> bool {
-        self.status == "ok"
-    }
-
-    pub fn has_issues(&self) -> bool {
-        !self.is_ok()
-    }
-
     pub fn save(&self) {
         let _ = fs::create_dir_all(component_dir());
         let text = format!(
@@ -316,23 +298,6 @@ impl IntegrityReport {
             self.note.replace('\n', " ")
         );
         let _ = core::write_atomic(&integrity_path(), text.as_bytes());
-    }
-
-    pub fn load() -> Option<IntegrityReport> {
-        let text = fs::read_to_string(integrity_path()).ok()?;
-        let kv = parse_kv(&text);
-        let status = kv.get("status")?.trim().to_string();
-        if status.is_empty() {
-            return None;
-        }
-        Some(IntegrityReport {
-            checked_at: kv.get("checked_at").cloned().unwrap_or_default(),
-            version: kv.get("version").cloned().unwrap_or_default(),
-            expected_sha256: kv.get("expected_sha256").cloned().unwrap_or_default(),
-            actual_sha256: kv.get("actual_sha256").cloned().unwrap_or_default(),
-            status,
-            note: kv.get("note").cloned().unwrap_or_default(),
-        })
     }
 }
 
@@ -353,18 +318,18 @@ pub enum Json {
 }
 
 impl Json {
-    fn obj() -> Json {
+    pub(crate) fn obj() -> Json {
         Json::Obj(Vec::new())
     }
 
-    fn get(&self, key: &str) -> Option<&Json> {
+    pub(crate) fn get(&self, key: &str) -> Option<&Json> {
         match self {
             Json::Obj(items) => items.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
 
-    fn set(&mut self, key: &str, value: Json) {
+    pub(crate) fn set(&mut self, key: &str, value: Json) {
         if let Json::Obj(items) = self {
             if let Some((_, v)) = items.iter_mut().find(|(k, _)| k == key) {
                 *v = value;
@@ -374,28 +339,28 @@ impl Json {
         }
     }
 
-    fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         match self {
             Json::Str(s) => Some(s),
             _ => None,
         }
     }
 
-    fn as_bool(&self) -> Option<bool> {
+    pub(crate) fn as_bool(&self) -> Option<bool> {
         match self {
             Json::Bool(b) => Some(*b),
             _ => None,
         }
     }
 
-    fn as_f64(&self) -> Option<f64> {
+    pub(crate) fn as_f64(&self) -> Option<f64> {
         match self {
             Json::Num(n) => n.parse::<f64>().ok().filter(|v| v.is_finite()),
             _ => None,
         }
     }
 
-    fn as_str_vec(&self) -> Option<Vec<String>> {
+    pub(crate) fn as_str_vec(&self) -> Option<Vec<String>> {
         match self {
             Json::Arr(items) => {
                 let mut out = Vec::new();
@@ -1113,29 +1078,6 @@ pub fn load_config_file(path: &Path, lang: &str) -> Result<ConfigValues, String>
     Ok(values)
 }
 
-fn failed_update_path() -> PathBuf {
-    manager_config_dir().join("failed-update.txt")
-}
-
-pub fn failed_update_version() -> Option<String> {
-    let text = fs::read_to_string(failed_update_path()).ok()?;
-    let v = text.trim().to_string();
-    if v.is_empty() {
-        None
-    } else {
-        Some(v)
-    }
-}
-
-pub fn set_failed_update_version(version: &str) {
-    let _ = fs::create_dir_all(manager_config_dir());
-    let _ = core::write_atomic(&failed_update_path(), version.trim().as_bytes());
-}
-
-pub fn clear_failed_update_version() {
-    let _ = fs::remove_file(failed_update_path());
-}
-
 /// Removes the upstream self-update preference without touching other keys.
 pub fn disable_upstream_updates() {
     let path = official_config_path();
@@ -1654,15 +1596,10 @@ fn read_backup_info(path: &Path) -> Option<BackupInfo> {
         return None;
     }
     Some(BackupInfo {
-        file_name: path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default(),
         path: path.to_path_buf(),
         version,
         sha256,
         saved_at: kv.get("saved_at").cloned().unwrap_or_default(),
-        size: fs::metadata(path).map(|m| m.len()).unwrap_or(0),
         release_url: kv.get("release_url").cloned().unwrap_or_default(),
     })
 }
@@ -1714,15 +1651,10 @@ fn backup_current() -> Result<Option<BackupInfo>, String> {
     );
     prune_backups();
     Ok(Some(BackupInfo {
-        file_name: path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default(),
         path,
         version,
         sha256: sha,
         saved_at: now,
-        size: bytes.len() as u64,
         release_url,
     }))
 }
@@ -1754,59 +1686,14 @@ fn prune_backups() {
         })
         .collect();
     entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    let keep = core::Settings::load().tgproxy_keep_backups.clamp(1, 10) as usize;
+    // Keep a small fixed number of backup copies around installs; the old
+    // "keep backups" setting was removed together with the official module
+    // update UI.
+    let keep = 5usize;
     for (_, _, old) in entries.into_iter().skip(keep) {
         let _ = fs::remove_file(&old);
         let _ = fs::remove_file(backup_sidecar(&old));
     }
-}
-
-/// Removes backups beyond the current `tgproxy_keep_backups` setting.
-pub fn enforce_backup_limit() {
-    prune_backups();
-}
-
-pub fn delete_backup(path: &Path) -> Result<(), String> {
-    let dir = backups_dir();
-    let is_backup_exe = path
-        .extension()
-        .map(|e| e.eq_ignore_ascii_case("exe"))
-        .unwrap_or(false)
-        && path.starts_with(&dir);
-    if !is_backup_exe {
-        return Err("backup_invalid".into());
-    }
-    if path.exists() {
-        fs::remove_file(path).map_err(|_| "backup_delete_failed".to_string())?;
-    }
-    let side = backup_sidecar(path);
-    if side.exists() {
-        fs::remove_file(side).map_err(|_| "backup_delete_failed".to_string())?;
-    }
-    Ok(())
-}
-
-pub fn list_backups() -> Vec<BackupInfo> {
-    let dir = backups_dir();
-    let Ok(rd) = fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut out: Vec<BackupInfo> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .map(|x| x.eq_ignore_ascii_case("exe"))
-                .unwrap_or(false)
-        })
-        .filter_map(|p| read_backup_info(&p))
-        .collect();
-    out.sort_by(|a, b| {
-        b.saved_at
-            .cmp(&a.saved_at)
-            .then_with(|| b.file_name.cmp(&a.file_name))
-    });
-    out
 }
 
 // ===================== integrity =====================
@@ -1860,12 +1747,6 @@ pub fn check_integrity_with_progress(
 }
 
 // ===================== install / update / rollback / remove =====================
-
-pub fn install_release(release: &ReleaseInfo, lang: &str) -> Result<InstallOutcome, String> {
-    let mut noop = |_: &'static str, _: Option<f32>| {};
-    let cancel = AtomicBool::new(false);
-    install_release_with_progress(release, lang, &mut noop, &cancel)
-}
 
 pub fn install_release_with_progress(
     release: &ReleaseInfo,
@@ -1973,15 +1854,6 @@ fn install_from_temp(
             }
         }
     }
-    if was_running && (rolled_back || !restarted) {
-        // Remember the release that failed to stay running (even when the
-        // previous version was restored successfully) so the automatic
-        // updater does not reinstall it in a loop. A manual install still
-        // tries it again and clears the mark on success.
-        set_failed_update_version(&release.version);
-    } else {
-        clear_failed_update_version();
-    }
     Ok(InstallOutcome {
         version: final_version,
         sha256: final_sha,
@@ -2052,47 +1924,6 @@ fn restore_backup_bytes(info: &BackupInfo, bytes: &[u8], lang: &str) -> Result<(
     Ok(())
 }
 
-/// Restores a saved executable backup. The currently installed exe is saved
-/// as a backup first, so the user can switch forward again.
-/// Progress-aware rollback. Stage tokens: "rollback", "restart".
-pub fn rollback_to_backup_with_progress(
-    path: &Path,
-    lang: &str,
-    on_stage: &mut dyn FnMut(&'static str, Option<f32>),
-) -> Result<RollbackOutcome, String> {
-    let info = read_backup_info(path).ok_or_else(|| "backup_invalid".to_string())?;
-    if !path.is_file() {
-        return Err("backup_missing".into());
-    }
-    let bytes = fs::read(path).map_err(|_| "backup_missing".to_string())?;
-    let actual = core::sha256_hex(&bytes);
-    if actual != info.sha256.to_lowercase() {
-        return Err("backup_modified".into());
-    }
-    on_stage("rollback", None);
-    let was_running = matches!(status(), ProcessStatus::Running { .. });
-    if was_running {
-        stop_proxy()?;
-    }
-    if exe_path().is_file() {
-        backup_current()?;
-    }
-    restore_backup_bytes(&info, &bytes, lang)?;
-    let mut restarted = false;
-    if was_running {
-        on_stage("restart", None);
-        if start_proxy(lang).is_ok() {
-            std::thread::sleep(Duration::from_millis(900));
-            restarted = matches!(status(), ProcessStatus::Running { .. });
-        }
-    }
-    Ok(RollbackOutcome {
-        version: info.version,
-        was_running,
-        restarted,
-    })
-}
-
 pub fn remove_module_with_progress(
     on_stage: &mut dyn FnMut(&'static str, Option<f32>),
 ) -> Result<(), String> {
@@ -2119,10 +1950,6 @@ pub fn open_url(url: &str) -> bool {
         )
     };
     rc as isize > 32
-}
-
-pub fn is_newer(installed: &str, latest: &str) -> bool {
-    core::version_newer(installed, latest)
 }
 
 #[cfg(test)]

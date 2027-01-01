@@ -32,6 +32,13 @@ pub struct Settings {
     pub auto_update: bool,
     pub auto_select: bool,
     pub auto_select_hours: u32,
+    // What starts auto-selection: "schedule" (every auto_select_hours) or
+    // "trigger" (watchdog monitoring: availability < 99% or 3+ failures in
+    // 24 hours, at most once per 12 hours).
+    pub auto_select_mode: String,
+    // Unix time of the last automatic full strategy test (scheduled,
+    // triggered or started by the watchdog); used for the trigger cooldown.
+    pub auto_select_last_ts: u64,
     pub update_check: bool,
     pub update_check_hours: u32,
     // Run an update check shortly after app startup.
@@ -76,15 +83,24 @@ pub struct Settings {
     // Paths manually marked as unrelated to zapret (relative, '/', folders
     // end with '/', lower-case).
     pub integrity_excluded: Vec<String>,
+    // Connection watchdog (2.2): master toggle, probe interval, repair actions
+    // and local monitoring history.
+    pub watchdog_enabled: bool,
+    pub watchdog_interval: u32,
+    pub watchdog_restart: bool,
+    pub watchdog_reselect: bool,
+    pub watchdog_monitor: bool,
+    // Configurable success rule (see core::watchdog_rule): preset mode
+    // (strict | soft | custom) and the custom-rule fields.
+    pub watchdog_rule: String,
+    pub watchdog_rule_internet: String,
+    pub watchdog_rule_required: String,
+    pub watchdog_rule_optional: String,
+    pub watchdog_rule_internet_down: String,
     // Telegram proxy engine: "official" (downloaded tg-ws-proxy) or "native"
-    // (built-in Rust engine).
+    // (built-in Rust engine). The official client only supports download /
+    // open / remove, so update settings are not stored anymore.
     pub tgproxy_engine: String,
-    // Official Telegram proxy client (tg-ws-proxy) update policy, separate
-    // from the zapret update settings.
-    pub tgproxy_update_mode: String,
-    pub tgproxy_update_hours: u32,
-    pub tgproxy_update_on_startup: bool,
-    pub tgproxy_keep_backups: u32,
     // DPI Detector: engine "native" (built-in Rust checks) or "official"
     // (downloaded Runnin4ik/dpi-detector module).
     pub dpi_engine: String,
@@ -99,10 +115,6 @@ pub struct Settings {
     pub dpi_log_to_file: bool,
     pub dpi_log_display_lines: u32,
     pub ui_scale: u32,
-    pub dpi_update_mode: String,
-    pub dpi_update_hours: u32,
-    pub dpi_update_on_startup: bool,
-    pub dpi_keep_backups: u32,
     // Automatic cleanup of saved DPI reports and run history.
     pub dpi_reports_autoclean: bool,
     pub dpi_reports_keep_count: u32,
@@ -129,6 +141,8 @@ impl Default for Settings {
             auto_update: false,
             auto_select: false,
             auto_select_hours: 6,
+            auto_select_mode: "schedule".into(),
+            auto_select_last_ts: 0,
             update_check: false,
             update_check_hours: 6,
             update_check_on_startup: true,
@@ -153,11 +167,17 @@ impl Default for Settings {
             integrity_auto: false,
             integrity_schedule: "daily".into(),
             integrity_excluded: Vec::new(),
+            watchdog_enabled: true,
+            watchdog_interval: 60,
+            watchdog_restart: true,
+            watchdog_reselect: false,
+            watchdog_monitor: true,
+            watchdog_rule: "strict".into(),
+            watchdog_rule_internet: "any".into(),
+            watchdog_rule_required: "yt,dc".into(),
+            watchdog_rule_optional: "majority".into(),
+            watchdog_rule_internet_down: "pause".into(),
             tgproxy_engine: "official".into(),
-            tgproxy_update_mode: "off".into(),
-            tgproxy_update_hours: 6,
-            tgproxy_update_on_startup: true,
-            tgproxy_keep_backups: 5,
             dpi_engine: "native".into(),
             dpi_tests: "0123".into(),
             dpi_domains: String::new(),
@@ -170,10 +190,6 @@ impl Default for Settings {
             dpi_log_to_file: false,
             dpi_log_display_lines: 1500,
             ui_scale: 100,
-            dpi_update_mode: "off".into(),
-            dpi_update_hours: 6,
-            dpi_update_on_startup: true,
-            dpi_keep_backups: 3,
             dpi_reports_autoclean: true,
             dpi_reports_keep_count: 10,
             dpi_reports_keep_days: 30,
@@ -208,6 +224,30 @@ pub(crate) fn settings_path() -> PathBuf {
     dir.join("ZapretDeck").join("settings-rust.ini")
 }
 
+/// Presence flags collected while parsing an INI text.
+#[derive(Default)]
+struct IniFlags {
+    mode_seen: bool,
+    last_seen_seen: bool,
+    onboarding_seen: bool,
+}
+
+/// INI keys that describe this machine or local history and are never
+/// exported to a profile or imported from one.
+pub(crate) const NON_PORTABLE_SETTINGS: &[&str] = &[
+    "window_w",
+    "window_h",
+    "last_seen_version",
+    "onboarding_done",
+    "onboarding_step",
+    "history",
+    "integrity_excluded",
+    "auto_select_last_ts",
+    "start_with_windows",
+    "silent_elevation",
+    "close_ask_done",
+];
+
 impl Settings {
     pub fn load() -> Settings {
         let mut s = Settings::default();
@@ -216,12 +256,35 @@ impl Settings {
             Ok(t) => t,
             Err(_) => return s,
         };
-        let mut mode_seen = false;
-        let mut tg_mode_seen = false;
-        let mut tg_hours_seen = false;
-        let mut tg_startup_seen = false;
-        let mut last_seen_seen = false;
-        let mut onboarding_seen = false;
+        let mut flags = IniFlags::default();
+        s.apply_ini_text(&text, &mut flags);
+        if !flags.mode_seen {
+            s.update_mode = if s.auto_update {
+                "auto".into()
+            } else if s.update_check {
+                "notify".into()
+            } else {
+                "off".into()
+            };
+        }
+        s.normalize_loaded();
+        // Settings written before the "What's new" feature have no
+        // last_seen_version key. Treat such an existing profile as an upgrade
+        // from an older version so the one-time changelog is shown once.
+        // A fresh install has no settings file and returns earlier, staying
+        // silent.
+        if !flags.last_seen_seen {
+            s.last_seen_version = "0.0.0".into();
+        }
+        // Existing profiles from builds without the setup wizard are treated
+        // as already configured; only a fresh install shows the wizard.
+        if !flags.onboarding_seen {
+            s.onboarding_done = true;
+        }
+        s
+    }
+
+    fn apply_ini_text(&mut self, text: &str, flags: &mut IniFlags) {
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -231,78 +294,93 @@ impl Settings {
                 Some(x) => x,
                 None => continue,
             };
-            match k.trim() {
+            self.apply_ini_key(k.trim(), v, flags);
+        }
+    }
+
+    fn apply_ini_key(&mut self, key: &str, v: &str, flags: &mut IniFlags) {
+        match key {
                 "theme" => {
                     let t = v.trim();
-                    s.theme = match t {
+                    self.theme = match t {
                         "Light" | "Dark" | "Moon" | "Ink" => t.to_string(),
                         _ => "Light".to_string(),
                     };
                 }
-                "lang" => s.lang = v.trim().to_string(),
-                "game_mode" => s.game_mode = v.trim().parse().unwrap_or(0),
-                "gf_tcp" => s.gf_tcp = v.trim().to_string(),
-                "gf_udp" => s.gf_udp = v.trim().to_string(),
-                "start_with_windows" => s.start_with_windows = v.trim() == "1",
-                "silent_elevation" => s.silent_elevation = v.trim() == "1",
+                "lang" => self.lang = v.trim().to_string(),
+                "game_mode" => self.game_mode = v.trim().parse().unwrap_or(0),
+                "gf_tcp" => self.gf_tcp = v.trim().to_string(),
+                "gf_udp" => self.gf_udp = v.trim().to_string(),
+                "start_with_windows" => self.start_with_windows = v.trim() == "1",
+                "silent_elevation" => self.silent_elevation = v.trim() == "1",
                 "update_mode" => {
                     let m = v.trim().to_lowercase();
-                    s.update_mode = if m == "auto" || m == "notify" || m == "off" {
+                    self.update_mode = if m == "auto" || m == "notify" || m == "off" {
                         m
                     } else {
                         "off".into()
                     };
-                    mode_seen = true;
+                    flags.mode_seen = true;
                 }
-                "auto_update" => s.auto_update = v.trim() == "1",
-                "auto_select" => s.auto_select = v.trim() == "1",
-                "auto_select_hours" => s.auto_select_hours = v.trim().parse().unwrap_or(6),
-                "update_check" => s.update_check = v.trim() == "1",
+                "auto_update" => self.auto_update = v.trim() == "1",
+                "auto_select" => self.auto_select = v.trim() == "1",
+                "auto_select_hours" => self.auto_select_hours = v.trim().parse().unwrap_or(6),
+                "auto_select_mode" => {
+                    self.auto_select_mode = if v.trim() == "trigger" {
+                        "trigger".into()
+                    } else {
+                        "schedule".into()
+                    };
+                }
+                "auto_select_last_ts" => {
+                    self.auto_select_last_ts = v.trim().parse().unwrap_or(0);
+                }
+                "update_check" => self.update_check = v.trim() == "1",
                 "update_check_hours" => {
-                    s.update_check_hours = v.trim().parse().unwrap_or(6).max(1)
+                    self.update_check_hours = v.trim().parse().unwrap_or(6).max(1)
                 }
                 "update_check_on_startup" => {
-                    s.update_check_on_startup = v.trim() == "1";
+                    self.update_check_on_startup = v.trim() == "1";
                 }
-                "create_backup" => s.create_backup = v.trim() == "1",
+                "create_backup" => self.create_backup = v.trim() == "1",
                 "keep_backups" => {
-                    s.keep_backups = v.trim().parse().unwrap_or(3).clamp(1, 10)
+                    self.keep_backups = v.trim().parse().unwrap_or(3).clamp(1, 10)
                 }
                 "manager_update_mode" => {
                     let m = v.trim().to_lowercase();
-                    s.manager_update_mode = if m == "auto" || m == "notify" || m == "off" {
+                    self.manager_update_mode = if m == "auto" || m == "notify" || m == "off" {
                         m
                     } else {
                         "notify".into()
                     };
                 }
                 "manager_update_hours" => {
-                    s.manager_update_hours = v.trim().parse().unwrap_or(6).clamp(1, 168)
+                    self.manager_update_hours = v.trim().parse().unwrap_or(6).clamp(1, 168)
                 }
                 "manager_update_on_startup" => {
-                    s.manager_update_on_startup = v.trim() != "0"
+                    self.manager_update_on_startup = v.trim() != "0"
                 }
                 "manager_create_backup" => {
-                    s.manager_create_backup = v.trim() != "0"
+                    self.manager_create_backup = v.trim() != "0"
                 }
                 "manager_keep_backups" => {
-                    s.manager_keep_backups = v.trim().parse().unwrap_or(3).clamp(1, 10)
+                    self.manager_keep_backups = v.trim().parse().unwrap_or(3).clamp(1, 10)
                 }
-                "close_to_tray" => s.close_to_tray = v.trim() == "1",
-                "close_ask_done" => s.close_ask_done = v.trim() == "1",
-                "drag_scroll_by_mouse" => s.drag_scroll_by_mouse = v.trim() == "1",
-                "sidebar_collapsed" => s.sidebar_collapsed = v.trim() == "1",
-                "hide_windivert" => s.hide_windivert = v.trim() == "1",
+                "close_to_tray" => self.close_to_tray = v.trim() == "1",
+                "close_ask_done" => self.close_ask_done = v.trim() == "1",
+                "drag_scroll_by_mouse" => self.drag_scroll_by_mouse = v.trim() == "1",
+                "sidebar_collapsed" => self.sidebar_collapsed = v.trim() == "1",
+                "hide_windivert" => self.hide_windivert = v.trim() == "1",
                 "tray_notifications" => {
-                    s.tray_notifications = v.trim() != "0";
+                    self.tray_notifications = v.trim() != "0";
                 }
-                "log_to_file" => s.log_to_file = v.trim() == "1",
-                "zapret_log_to_file" => s.zapret_log_to_file = v.trim() == "1",
-                "tgproxy_log_to_file" => s.tgproxy_log_to_file = v.trim() == "1",
-                "integrity_auto" => s.integrity_auto = v.trim() == "1",
+                "log_to_file" => self.log_to_file = v.trim() == "1",
+                "zapret_log_to_file" => self.zapret_log_to_file = v.trim() == "1",
+                "tgproxy_log_to_file" => self.tgproxy_log_to_file = v.trim() == "1",
+                "integrity_auto" => self.integrity_auto = v.trim() == "1",
                 "integrity_schedule" => {
                     let m = v.trim().to_lowercase();
-                    s.integrity_schedule = if matches!(
+                    self.integrity_schedule = if matches!(
                         m.as_str(),
                         "daily" | "weekly" | "startup_weekly"
                     ) {
@@ -311,113 +389,129 @@ impl Settings {
                         "daily".into()
                     };
                 }
+                "watchdog_enabled" => self.watchdog_enabled = v.trim() != "0",
+                "watchdog_interval" => {
+                    let secs: u64 = v.trim().parse().unwrap_or(60);
+                    self.watchdog_interval = if WATCHDOG_INTERVALS.contains(&secs) {
+                        secs as u32
+                    } else {
+                        60
+                    };
+                }
+                "watchdog_restart" => self.watchdog_restart = v.trim() != "0",
+                "watchdog_reselect" => self.watchdog_reselect = v.trim() == "1",
+                "watchdog_monitor" => self.watchdog_monitor = v.trim() != "0",
+                "watchdog_rule" => {
+                    self.watchdog_rule = match v.trim() {
+                        RULE_SOFT => RULE_SOFT,
+                        RULE_CUSTOM => RULE_CUSTOM,
+                        _ => RULE_STRICT,
+                    }
+                    .into();
+                }
+                "watchdog_rule_internet" => {
+                    self.watchdog_rule_internet = if v.trim() == INTERNET_ALL {
+                        INTERNET_ALL
+                    } else {
+                        INTERNET_ANY
+                    }
+                    .into();
+                }
+                "watchdog_rule_required" => {
+                    self.watchdog_rule_required = required_to_string(&parse_required_list(v));
+                }
+                "watchdog_rule_optional" => {
+                    self.watchdog_rule_optional = match v.trim() {
+                        OPTIONAL_ANY => OPTIONAL_ANY,
+                        OPTIONAL_IGNORE => OPTIONAL_IGNORE,
+                        _ => OPTIONAL_MAJORITY,
+                    }
+                    .into();
+                }
+                "watchdog_rule_internet_down" => {
+                    self.watchdog_rule_internet_down = if v.trim() == OFFLINE_FAILURE {
+                        OFFLINE_FAILURE
+                    } else {
+                        OFFLINE_PAUSE
+                    }
+                    .into();
+                }
                 "integrity_excluded" => {
                     let pattern = normalize_exclusion_pattern(v);
                     if !pattern.is_empty()
-                        && !s.integrity_excluded.iter().any(|p| p == &pattern)
+                        && !self.integrity_excluded.iter().any(|p| p == &pattern)
                     {
-                        s.integrity_excluded.push(pattern);
+                        self.integrity_excluded.push(pattern);
                     }
                 }
                 "tgproxy_engine" => {
                     let m = v.trim().to_lowercase();
-                    s.tgproxy_engine = if m == "native" {
+                    self.tgproxy_engine = if m == "native" {
                         "native".into()
                     } else {
                         "official".into()
                     };
                 }
-                "tgproxy_update_mode" => {
-                    let m = v.trim().to_lowercase();
-                    s.tgproxy_update_mode = if m == "auto" || m == "notify" || m == "off" {
-                        m
-                    } else {
-                        "off".into()
-                    };
-                    tg_mode_seen = true;
-                }
-                "tgproxy_update_hours" => {
-                    s.tgproxy_update_hours = v.trim().parse().unwrap_or(6).max(1);
-                    tg_hours_seen = true;
-                }
-                "tgproxy_update_on_startup" => {
-                    s.tgproxy_update_on_startup = v.trim() == "1";
-                    tg_startup_seen = true;
-                }
-                "tgproxy_keep_backups" => {
-                    s.tgproxy_keep_backups = v.trim().parse().unwrap_or(5).clamp(1, 10);
-                }
+                // Legacy keys tgproxy_update_mode / tgproxy_update_hours /
+                // tgproxy_update_on_startup / tgproxy_keep_backups from builds
+                // before official modules were simplified are ignored.
                 "dpi_engine" => {
                     let m = v.trim().to_lowercase();
-                    s.dpi_engine = if m == "official" {
+                    self.dpi_engine = if m == "official" {
                         "official".into()
                     } else {
                         "native".into()
                     };
                 }
-                "dpi_tests" => s.dpi_tests = v.trim().to_string(),
-                "dpi_domains" => s.dpi_domains = v.trim().replace("\\n", "\n"),
+                "dpi_tests" => self.dpi_tests = v.trim().to_string(),
+                "dpi_domains" => self.dpi_domains = v.trim().replace("\\n", "\n"),
                 "dpi_concurrency" => {
-                    s.dpi_concurrency = v.trim().parse().unwrap_or(20).clamp(1, 100)
+                    self.dpi_concurrency = v.trim().parse().unwrap_or(20).clamp(1, 100)
                 }
                 "dpi_connect_timeout" => {
-                    s.dpi_connect_timeout = v.trim().parse().unwrap_or(8.0)
+                    self.dpi_connect_timeout = v.trim().parse().unwrap_or(8.0)
                 }
                 "dpi_read_timeout" => {
-                    s.dpi_read_timeout = v.trim().parse().unwrap_or(8.0)
+                    self.dpi_read_timeout = v.trim().parse().unwrap_or(8.0)
                 }
-                "dpi_ipv6" => s.dpi_ipv6 = v.trim() == "1",
-                "dpi_proxy" => s.dpi_proxy = v.trim().to_string(),
-                "dpi_verbose" => s.dpi_verbose = v.trim() == "1",
-                "dpi_log_to_file" => s.dpi_log_to_file = v.trim() == "1",
+                "dpi_ipv6" => self.dpi_ipv6 = v.trim() == "1",
+                "dpi_proxy" => self.dpi_proxy = v.trim().to_string(),
+                "dpi_verbose" => self.dpi_verbose = v.trim() == "1",
+                "dpi_log_to_file" => self.dpi_log_to_file = v.trim() == "1",
                 "dpi_log_display_lines" => {
-                    s.dpi_log_display_lines = v.trim().parse().unwrap_or(1500).clamp(100, 4000)
+                    self.dpi_log_display_lines = v.trim().parse().unwrap_or(1500).clamp(100, 4000)
                 }
                 "ui_scale" => {
-                    s.ui_scale = v.trim().parse().unwrap_or(100).clamp(100, 150)
+                    self.ui_scale = v.trim().parse().unwrap_or(100).clamp(100, 150)
                 }
-                "dpi_update_mode" => {
-                    let m = v.trim().to_lowercase();
-                    s.dpi_update_mode = if m == "auto" || m == "notify" || m == "off" {
-                        m
-                    } else {
-                        "off".into()
-                    };
-                }
-                "dpi_update_hours" => {
-                    s.dpi_update_hours = v.trim().parse().unwrap_or(6).clamp(1, 168)
-                }
-                "dpi_update_on_startup" => s.dpi_update_on_startup = v.trim() == "1",
-                "dpi_keep_backups" => {
-                    s.dpi_keep_backups = v.trim().parse().unwrap_or(3).clamp(1, 10)
-                }
+                // Legacy dpi_update_* / dpi_keep_backups keys are ignored.
                 "dpi_reports_autoclean" => {
-                    s.dpi_reports_autoclean = v.trim() != "0"
+                    self.dpi_reports_autoclean = v.trim() != "0"
                 }
                 "dpi_reports_keep_count" => {
-                    s.dpi_reports_keep_count = v.trim().parse().unwrap_or(10).clamp(0, 1000)
+                    self.dpi_reports_keep_count = v.trim().parse().unwrap_or(10).clamp(0, 1000)
                 }
                 "dpi_reports_keep_days" => {
-                    s.dpi_reports_keep_days = v.trim().parse().unwrap_or(30).clamp(0, 3650)
+                    self.dpi_reports_keep_days = v.trim().parse().unwrap_or(30).clamp(0, 3650)
                 }
-                "window_w" => s.window_w = v.trim().parse().unwrap_or(1120.0),
-                "window_h" => s.window_h = v.trim().parse().unwrap_or(820.0),
+                "window_w" => self.window_w = v.trim().parse().unwrap_or(1120.0),
+                "window_h" => self.window_h = v.trim().parse().unwrap_or(820.0),
                 "last_seen_version" => {
-                    s.last_seen_version = v.trim().to_string();
-                    last_seen_seen = true;
+                    self.last_seen_version = v.trim().to_string();
+                    flags.last_seen_seen = true;
                 }
                 "onboarding_done" => {
-                    s.onboarding_done = v.trim() == "1";
-                    onboarding_seen = true;
+                    self.onboarding_done = v.trim() == "1";
+                    flags.onboarding_seen = true;
                 }
                 "onboarding_step" => {
-                    s.onboarding_step = v.trim().parse().unwrap_or(0).min(5)
+                    self.onboarding_step = v.trim().parse().unwrap_or(0).min(5)
                 }
                 "history" => {
                     // ts|strategy|t1|t2|total
                     let parts: Vec<&str> = v.split('|').collect();
                     if parts.len() == 5 {
-                        s.history.push(HistoryEntry {
+                        self.history.push(HistoryEntry {
                             ts: parts[0].to_string(),
                             strategy: parts[1].to_string(),
                             t1: parts[2].to_string(),
@@ -427,36 +521,15 @@ impl Settings {
                     }
                 }
                 _ => {}
-            }
         }
-        if !mode_seen {
-            s.update_mode = if s.auto_update {
-                "auto".into()
-            } else if s.update_check {
-                "notify".into()
-            } else {
-                "off".into()
-            };
-        }
-        s.auto_update = s.update_mode == "auto";
-        s.update_check = s.update_mode != "off";
-        // First run after the separate Telegram-proxy update settings were
-        // introduced: inherit the current zapret update policy so behaviour
-        // does not change unexpectedly.
-        if !tg_mode_seen {
-            s.tgproxy_update_mode = s.update_mode.clone();
-        }
-        if !tg_hours_seen {
-            s.tgproxy_update_hours = s.update_check_hours.max(1);
-        }
-        if !tg_startup_seen {
-            s.tgproxy_update_on_startup = s.update_check_on_startup;
-        }
-        s.tgproxy_update_hours = s.tgproxy_update_hours.max(1);
-        s.tgproxy_keep_backups = s.tgproxy_keep_backups.clamp(1, 10);
-        s.dpi_tests = {
+    }
+
+    fn normalize_loaded(&mut self) {
+        self.auto_update = self.update_mode == "auto";
+        self.update_check = self.update_mode != "off";
+        self.dpi_tests = {
             let mut clean = String::new();
-            for ch in s.dpi_tests.chars() {
+            for ch in self.dpi_tests.chars() {
                 if ('0'..='6').contains(&ch) && !clean.contains(ch) {
                     clean.push(ch);
                 }
@@ -467,38 +540,19 @@ impl Settings {
                 clean
             }
         };
-        s.dpi_concurrency = s.dpi_concurrency.clamp(1, 100);
-        if !s.dpi_connect_timeout.is_finite() {
-            s.dpi_connect_timeout = 8.0;
+        self.dpi_concurrency = self.dpi_concurrency.clamp(1, 100);
+        if !self.dpi_connect_timeout.is_finite() {
+            self.dpi_connect_timeout = 8.0;
         }
-        s.dpi_connect_timeout = s.dpi_connect_timeout.clamp(1.0, 60.0);
-        if !s.dpi_read_timeout.is_finite() {
-            s.dpi_read_timeout = 8.0;
+        self.dpi_connect_timeout = self.dpi_connect_timeout.clamp(1.0, 60.0);
+        if !self.dpi_read_timeout.is_finite() {
+            self.dpi_read_timeout = 8.0;
         }
-        s.dpi_read_timeout = s.dpi_read_timeout.clamp(1.0, 60.0);
-        if !matches!(s.dpi_update_mode.as_str(), "auto" | "notify" | "off") {
-            s.dpi_update_mode = "off".into();
-        }
-        s.dpi_update_hours = s.dpi_update_hours.clamp(1, 168);
-        s.dpi_keep_backups = s.dpi_keep_backups.clamp(1, 10);
-        s.dpi_log_display_lines = s.dpi_log_display_lines.clamp(100, 4000);
-        s.ui_scale = s.ui_scale.clamp(100, 150);
-        s.dpi_reports_keep_count = s.dpi_reports_keep_count.min(1000);
-        s.dpi_reports_keep_days = s.dpi_reports_keep_days.min(3650);
-        // Settings written before the "What's new" feature have no
-        // last_seen_version key. Treat such an existing profile as an upgrade
-        // from an older version so the one-time changelog is shown once.
-        // A fresh install has no settings file and returns earlier, staying
-        // silent.
-        if !last_seen_seen {
-            s.last_seen_version = "0.0.0".into();
-        }
-        // Existing profiles from builds without the setup wizard are treated
-        // as already configured; only a fresh install shows the wizard.
-        if !onboarding_seen {
-            s.onboarding_done = true;
-        }
-        s
+        self.dpi_read_timeout = self.dpi_read_timeout.clamp(1.0, 60.0);
+        self.dpi_log_display_lines = self.dpi_log_display_lines.clamp(100, 4000);
+        self.ui_scale = self.ui_scale.clamp(100, 150);
+        self.dpi_reports_keep_count = self.dpi_reports_keep_count.min(1000);
+        self.dpi_reports_keep_days = self.dpi_reports_keep_days.min(3650);
     }
 
     pub fn save(&self) {
@@ -506,6 +560,12 @@ impl Settings {
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
+        let out = self.to_ini();
+        let _ = write_atomic(&path, out.as_bytes());
+    }
+
+    /// Full INI text of every setting (the format of `settings-rust.ini`).
+    pub(crate) fn to_ini(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!("theme={}\n", self.theme));
         out.push_str(&format!("lang={}\n", self.lang));
@@ -524,6 +584,18 @@ impl Settings {
         ));
         out.push_str(&format!("auto_select={}\n", if self.auto_select { 1 } else { 0 }));
         out.push_str(&format!("auto_select_hours={}\n", self.auto_select_hours));
+        out.push_str(&format!(
+            "auto_select_mode={}\n",
+            if self.auto_select_mode == "trigger" {
+                "trigger"
+            } else {
+                "schedule"
+            }
+        ));
+        out.push_str(&format!(
+            "auto_select_last_ts={}\n",
+            self.auto_select_last_ts
+        ));
         out.push_str(&format!(
             "update_check={}\n",
             if self.update_mode != "off" { 1 } else { 0 }
@@ -587,23 +659,69 @@ impl Settings {
             if self.integrity_auto { 1 } else { 0 }
         ));
         out.push_str(&format!("integrity_schedule={}\n", self.integrity_schedule));
+        out.push_str(&format!(
+            "watchdog_enabled={}\n",
+            if self.watchdog_enabled { 1 } else { 0 }
+        ));
+        out.push_str(&format!(
+            "watchdog_interval={}\n",
+            if WATCHDOG_INTERVALS.contains(&(self.watchdog_interval as u64)) {
+                self.watchdog_interval
+            } else {
+                60
+            }
+        ));
+        out.push_str(&format!(
+            "watchdog_restart={}\n",
+            if self.watchdog_restart { 1 } else { 0 }
+        ));
+        out.push_str(&format!(
+            "watchdog_reselect={}\n",
+            if self.watchdog_reselect { 1 } else { 0 }
+        ));
+        out.push_str(&format!(
+            "watchdog_monitor={}\n",
+            if self.watchdog_monitor { 1 } else { 0 }
+        ));
+        // Raw rule fields (not the resolved preset) so that a custom rule
+        // configured earlier survives switching to a preset and back.
+        out.push_str(&format!(
+            "watchdog_rule={}\n",
+            match self.watchdog_rule.as_str() {
+                RULE_SOFT => RULE_SOFT,
+                RULE_CUSTOM => RULE_CUSTOM,
+                _ => RULE_STRICT,
+            }
+        ));
+        out.push_str(&format!(
+            "watchdog_rule_internet={}\n",
+            if self.watchdog_rule_internet == INTERNET_ALL {
+                INTERNET_ALL
+            } else {
+                INTERNET_ANY
+            }
+        ));
+        out.push_str(&format!(
+            "watchdog_rule_required={}\n",
+            required_to_string(&parse_required_list(&self.watchdog_rule_required))
+        ));
+        out.push_str(&format!(
+            "watchdog_rule_optional={}\n",
+            match self.watchdog_rule_optional.as_str() {
+                OPTIONAL_ANY => OPTIONAL_ANY,
+                OPTIONAL_IGNORE => OPTIONAL_IGNORE,
+                _ => OPTIONAL_MAJORITY,
+            }
+        ));
+        out.push_str(&format!(
+            "watchdog_rule_internet_down={}\n",
+            if self.watchdog_rule_internet_down == OFFLINE_FAILURE {
+                OFFLINE_FAILURE
+            } else {
+                OFFLINE_PAUSE
+            }
+        ));
         out.push_str(&format!("tgproxy_engine={}\n", self.tgproxy_engine));
-        out.push_str(&format!(
-            "tgproxy_update_mode={}\n",
-            self.tgproxy_update_mode
-        ));
-        out.push_str(&format!(
-            "tgproxy_update_hours={}\n",
-            self.tgproxy_update_hours.max(1)
-        ));
-        out.push_str(&format!(
-            "tgproxy_update_on_startup={}\n",
-            if self.tgproxy_update_on_startup { 1 } else { 0 }
-        ));
-        out.push_str(&format!(
-            "tgproxy_keep_backups={}\n",
-            self.tgproxy_keep_backups.clamp(1, 10)
-        ));
         out.push_str(&format!("dpi_engine={}\n", self.dpi_engine));
         out.push_str(&format!("dpi_tests={}\n", self.dpi_tests));
         out.push_str(&format!(
@@ -637,19 +755,6 @@ impl Settings {
             self.dpi_log_display_lines.clamp(100, 4000)
         ));
         out.push_str(&format!("ui_scale={}\n", self.ui_scale.clamp(100, 150)));
-        out.push_str(&format!("dpi_update_mode={}\n", self.dpi_update_mode));
-        out.push_str(&format!(
-            "dpi_update_hours={}\n",
-            self.dpi_update_hours.clamp(1, 168)
-        ));
-        out.push_str(&format!(
-            "dpi_update_on_startup={}\n",
-            if self.dpi_update_on_startup { 1 } else { 0 }
-        ));
-        out.push_str(&format!(
-            "dpi_keep_backups={}\n",
-            self.dpi_keep_backups.clamp(1, 10)
-        ));
         out.push_str(&format!(
             "dpi_reports_autoclean={}\n",
             if self.dpi_reports_autoclean { 1 } else { 0 }
@@ -683,7 +788,108 @@ impl Settings {
                 h.ts, h.strategy, h.t1, h.t2, h.total
             ));
         }
-        let _ = write_atomic(&path, out.as_bytes());
+        out
+    }
+
+    /// Portable snapshot for a profile export: every setting except
+    /// machine-dependent keys (window geometry, onboarding/update history,
+    /// local integrity exclusions, autostart registration, one-time prompts).
+    pub(crate) fn to_portable_ini(&self) -> String {
+        let mut out = String::new();
+        for line in self.to_ini().lines() {
+            let key = line.split_once('=').map(|(k, _)| k).unwrap_or("");
+            if !NON_PORTABLE_SETTINGS.contains(&key) {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    /// Applies a portable INI text on top of the current values. Keys that are
+    /// not portable or unknown are ignored; values are validated and clamped
+    /// exactly like on load. Returns the number of applied key lines.
+    pub(crate) fn apply_portable_ini(&mut self, text: &str) -> usize {
+        let mut flags = IniFlags {
+            mode_seen: true,
+            last_seen_seen: true,
+            onboarding_seen: true,
+        };
+        let mut applied = 0usize;
+        let known = Self::portable_keys();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            if NON_PORTABLE_SETTINGS.contains(&key) || !known.iter().any(|k| k == key) {
+                continue;
+            }
+            self.apply_ini_key(key, v, &mut flags);
+            applied += 1;
+        }
+        self.normalize_loaded();
+        applied
+    }
+
+    /// Canonical INI keys a profile may carry (machine-dependent keys are
+    /// excluded). Used to ignore unknown or non-portable fields on import.
+    pub(crate) fn portable_keys() -> Vec<String> {
+        Settings::default()
+            .to_portable_ini()
+            .lines()
+            .filter_map(|line| line.split_once('=').map(|(k, _)| k.to_string()))
+            .collect()
+    }
+
+    /// Current value of one portable key in its canonical INI form.
+    pub(crate) fn portable_value(&self, key: &str) -> Option<String> {
+        self.to_portable_ini().lines().find_map(|line| {
+            let (k, v) = line.split_once('=')?;
+            (k == key).then(|| v.to_string())
+        })
+    }
+
+    /// Changed portable keys between the current settings and `text`:
+    /// `(key, old value, new value)` after validation/clamping.
+    pub(crate) fn portable_diff(&self, text: &str) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for line in text.lines() {
+            let Some((k, v)) = line.trim().split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            if seen.iter().any(|s| s == key) || NON_PORTABLE_SETTINGS.contains(&key) {
+                continue;
+            }
+            let old = self.portable_value(key).unwrap_or_default();
+            let mut trial = self.clone();
+            trial.apply_portable_ini(&format!("{key}={v}"));
+            let new = trial.portable_value(key).unwrap_or_default();
+            if old != new {
+                seen.push(key.to_string());
+                out.push((key.to_string(), old, new));
+            }
+        }
+        out
     }
 }
 
+impl Settings {
+    /// Effective watchdog success rule resolved from the preset mode and the
+    /// custom-rule fields.
+    pub fn watchdog_success_rule(&self) -> SuccessRule {
+        SuccessRule::from_settings(
+            &self.watchdog_rule,
+            &self.watchdog_rule_internet,
+            &self.watchdog_rule_required,
+            &self.watchdog_rule_optional,
+            &self.watchdog_rule_internet_down,
+        )
+    }
+}

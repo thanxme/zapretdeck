@@ -4,12 +4,6 @@ impl App {
     pub(in crate::app) fn dpi_reload_all(&mut self) {
         self.dpi_present = dpi::is_installed();
         self.dpi_installed = dpi::installed_info();
-        self.dpi_backups = dpi::list_backups();
-        self.dpi_integrity = if self.dpi_present {
-            dpi::load_integrity()
-        } else {
-            None
-        };
         self.dpi_last_poll = Some(Instant::now());
         self.dpi_refresh_storage_stats();
     }

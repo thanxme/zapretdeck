@@ -9,6 +9,11 @@ impl App {
                     w.github = Some(ok);
                 }
             }
+            Msg::WizardUpdateCheck { local, remote } => {
+                if let Some(w) = self.wizard.as_mut() {
+                    w.update_check = wizard_update_state(&local, remote);
+                }
+            }
             Msg::Progress { value, stage } => {
                 // Progress messages are only meaningful while the operation is
                 // still running; a late message must not resurrect the bar.
@@ -115,6 +120,7 @@ impl App {
             } => {
                 self.ipset_list = ipset;
                 self.hosts_list = hosts;
+                self.dpi_fix.ctx_dirty = true;
                 if github_offline {
                     self.note_github_unavailable();
                 } else {
@@ -225,6 +231,7 @@ impl App {
                 let github_offline = std::mem::take(&mut self.github_offline_pending);
                 self.push_zapret_log(&format!("[DONE] {label} (exit {code})"));
                 self.status = core::read_status(&self.env);
+                self.dpi_fix.ctx_dirty = true;
                 self.strategies = self.env.strategies();
                 self.zapret_ver = core::local_version(&self.env);
                 self.game_mode = self.status.game_mode;
@@ -362,6 +369,95 @@ impl App {
                 warning,
             } => {
                 self.handle_hide_toggle_done(enable, ok, error, warning);
+            }
+            Msg::NetStatus {
+                current,
+                enabled,
+                entries,
+            } => {
+                // Per-network strategy memory state pushed by the background
+                // poller (network identity, auto-switch toggle, saved pins).
+                self.net_current = current;
+                self.net_enabled = enabled;
+                self.net_entries = entries;
+            }
+            Msg::NetSwitchDone {
+                network,
+                strategy,
+                ok,
+                as_service,
+            } => {
+                self.status = core::read_status(&self.env);
+                if let Some(sel) =
+                    match_running_strategy(&self.strategies, self.status.strategy.as_deref())
+                {
+                    self.selected = Some(sel);
+                }
+                let text = if ok {
+                    let how = if as_service {
+                        self.l("через службу", "via service")
+                    } else {
+                        self.l("вручную", "manually")
+                    };
+                    format!(
+                        "{} «{}»: {} {} ({how}).",
+                        self.l("Сеть", "Network"),
+                        network,
+                        self.l("обход переключён на", "bypass switched to"),
+                        strategy
+                    )
+                } else {
+                    format!(
+                        "{} «{}»: {} {}.",
+                        self.l("Сеть", "Network"),
+                        network,
+                        self.l(
+                            "не удалось переключить обход на",
+                            "could not switch the bypass to"
+                        ),
+                        strategy
+                    )
+                };
+                // The network name stays in the local notification/toast only;
+                // the application log gets the strategy and result without it.
+                self.push_app_log(&format!(
+                    "[NET] Network-triggered switch to {strategy} {}",
+                    if ok { "succeeded" } else { "failed" }
+                ));
+                self.notify_quiet(
+                    if ok {
+                        NoticeKind::Success
+                    } else {
+                        NoticeKind::Warning
+                    },
+                    text,
+                );
+                self.refresh_tray_tip();
+            }
+            Msg::NetSwitchMissing { network, strategy } => {
+                let text = self
+                    .lv(
+                        &format!(
+                            "Сеть «{network}»: закреплённая стратегия {strategy} не найдена — переключение пропущено."
+                        ),
+                        &format!(
+                            "Network “{network}”: the pinned strategy {strategy} was not found — switch skipped."
+                        ),
+                    )
+                    .to_string();
+                self.push_app_log(&format!(
+                    "[NET] Pinned strategy {strategy} is not installed; network switch skipped"
+                ));
+                self.notify_quiet(NoticeKind::Warning, text);
+            }
+            Msg::WatchdogUpdate(snap) => {
+                self.handle_watchdog_update(snap);
+            }
+            Msg::WatchdogEvent(ev) => {
+                self.handle_watchdog_event(ev);
+            }
+            Msg::WatchdogTargetCheck(res) => {
+                self.handle_watchdog_target_check(res);
             }
             _ => {}
         }

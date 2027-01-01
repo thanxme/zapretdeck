@@ -768,37 +768,7 @@ pub(super) fn draw_kv_col(
     clicked
 }
 
-/// Status-card key/value row with a small accent action link on the right.
-/// Used to tie the "Целостность" status value to the file check.
-#[allow(dead_code)]
-pub(super) fn draw_kv_action(
-    ui: &mut egui::Ui,
-    p: &Palette,
-    label: &str,
-    value: &str,
-    dot: Option<Color32>,
-    value_color: Option<Color32>,
-    action_label: &str,
-) -> bool {
-    let label_w = ui.fonts(|f| {
-        f.layout_no_wrap(label.to_owned(), font_reg(TEXT_BODY), p.text_secondary)
-            .size()
-            .x
-    });
-    draw_kv_action_col(
-        ui,
-        p,
-        label,
-        value,
-        label_w + 10.0,
-        dot.is_some(),
-        dot,
-        value_color,
-        action_label,
-    )
-}
-
-/// Aligned variant of `draw_kv_action` sharing the card label/dot columns.
+/// Aligned variant of the status-card action row sharing label/dot columns.
 pub(super) fn draw_kv_action_col(
     ui: &mut egui::Ui,
     p: &Palette,

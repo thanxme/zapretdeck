@@ -9,6 +9,7 @@ use egui::{Color32, Rounding, Sense, Stroke};
 pub(super) fn nav_default_key(tab: Tab) -> &'static str {
     match tab {
         Tab::Overview => "overview_status",
+        Tab::Watchdog => "watchdog_monitoring",
         Tab::Strategies => "strategies_list",
         Tab::Finder => "finder_auto",
         Tab::Lists => "lists_general",
@@ -193,6 +194,7 @@ pub(super) fn nav_item_icon(
 pub(super) fn tab_icon(tab: Tab) -> &'static str {
     match tab {
         Tab::Overview => "\u{E80F}",       // Home
+        Tab::Watchdog => "\u{E9D9}",       // Diagnostic (connection watchdog)
         Tab::Strategies => "\u{E768}",     // Play
         Tab::Finder => "\u{E945}",         // LightningBolt
         Tab::Lists => "\u{E8FD}",          // BulletedList
@@ -208,6 +210,9 @@ pub(super) fn section_icon(key: &str) -> Option<&'static str> {
     Some(match key {
         // Overview
         "overview_status" => "\u{E946}",  // Info
+        "watchdog_monitoring" => "\u{E81C}", // History
+        "watchdog_targets" => "\u{E8FD}",   // BulletedList
+        "watchdog_settings" => "\u{E713}",  // Settings
         "overview_actions" => "\u{E768}", // Play
         "overview_filters" => "\u{E71C}", // Filter
         // Strategy finder

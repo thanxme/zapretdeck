@@ -7,12 +7,6 @@ use crate::{core, tgproxy, tray};
 use eframe::egui;
 
 impl App {
-    pub(super) fn remote_error_text(&self) -> Option<String> {
-        self.tg_remote_error
-            .as_ref()
-            .map(|e| self.tgproxy_error_text(e))
-    }
-
     pub(super) fn handle_resize(&mut self, ctx: &egui::Context) {
         if self.maximized {
             return;
@@ -119,6 +113,23 @@ impl eframe::App for App {
         while let Ok(msg) = self.rx.try_recv() {
             self.handle(msg);
         }
+        // Publish whether any dialog/overlay is open: the background network
+        // poller defers automatic strategy switches while the user is in a
+        // dialog (so a switch never interrupts or hides it).
+        self.shared.modal_open.store(
+            self.modal.is_some()
+                || self.wizard.is_some()
+                || self.hosts_dialog.is_some()
+                || self.net_dialog.is_some()
+                || self.integrity_dialog_open
+                || self.backup_dialog.is_some()
+                || self.changelog_open
+                || self.help_open
+                || self.notif_open
+                || self.wd_target_dialog.is_some()
+                || self.wd_rule_dialog.is_some(),
+            Ordering::Relaxed,
+        );
         // F1 toggles the built-in help window; Esc closes it. Modal dialogs
         // keep priority for Esc while they are open.
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1))
@@ -179,6 +190,10 @@ impl eframe::App for App {
             if tab == Tab::Overview {
                 self.refresh_status_async();
             }
+            if tab == Tab::Watchdog {
+                self.status = core::read_status(&self.env);
+                self.sync_watchdog_history();
+            }
             if tab == Tab::Strategies {
                 if let Some(run) =
                     match_running_strategy(&self.strategies, self.status.strategy.as_deref())
@@ -221,7 +236,6 @@ impl eframe::App for App {
                 self.tg_status = tgproxy::status();
                 self.tg_import_candidate =
                     tgproxy::discover_external_config(&self.settings.lang).map(|(p, _)| p);
-                self.tg_failed_version = tgproxy::failed_update_version();
                 self.tg_last_poll = Some(Instant::now());
             }
         }
@@ -275,6 +289,7 @@ impl eframe::App for App {
                 style_floating_scroll(ui, &palette);
                 match tab {
                 Tab::Overview
+                | Tab::Watchdog
                 | Tab::ZapretSettings
                 | Tab::AppSettings
                 | Tab::TgProxy
@@ -282,6 +297,7 @@ impl eframe::App for App {
                     if matches!(
                         tab,
                         Tab::Overview
+                            | Tab::Watchdog
                             | Tab::ZapretSettings
                             | Tab::AppSettings
                             | Tab::TgProxy
@@ -289,6 +305,9 @@ impl eframe::App for App {
                     ) {
                         let title = match tab {
                             Tab::Overview => self.lv("Главное", "Overview"),
+                            Tab::Watchdog => {
+                                self.lv("Сторож соединения", "Connection watchdog")
+                            }
                             Tab::ZapretSettings => {
                                 self.lv("Настройки zapret", "zapret settings")
                             }
@@ -328,6 +347,8 @@ impl eframe::App for App {
                                     ui.set_width(ui.available_width());
                                     if tab == Tab::Overview {
                                         self.overview(ui);
+                                    } else if tab == Tab::Watchdog {
+                                        self.watchdog_tab(ui);
                                     } else if tab == Tab::ZapretSettings {
                                         self.settings_tab(ui, SettingsPart::Zapret);
                                     } else if tab == Tab::AppSettings {
@@ -350,28 +371,37 @@ impl eframe::App for App {
                     // settings chip) lands here: anchors are known only after
                     // that page has been laid out.
                     let mut nav_jump_pending = false;
-                    if let Some(key) = self.nav_scroll_pending_key.take() {
-                        if let Some((_, y)) =
-                            self.nav_anchors.iter().find(|(k, _)| *k == key)
-                        {
-                            let target = (page_scroll.state.offset.y
-                                + (*y - page_scroll.inner_rect.top()))
-                                .clamp(0.0, max_offset);
-                            self.nav_pending_offset = Some(target);
-                            self.nav_active = key;
-                            self.nav_pinned_key = Some(key);
-                            nav_jump_pending = true;
-                            if tray::main_window_visible() {
-                                ui.ctx().request_repaint();
+                    // A click inside the page (e.g. "Открыть журнал") may have
+                    // switched tabs during this frame. Keep the pending key for
+                    // the next frame, when the new tab's anchors are known;
+                    // otherwise it would be consumed against the old anchors
+                    // and silently dropped.
+                    if self.tab == tab {
+                        if let Some(key) = self.nav_scroll_pending_key.take() {
+                            if let Some((_, y)) =
+                                self.nav_anchors.iter().find(|(k, _)| *k == key)
+                            {
+                                let target = (page_scroll.state.offset.y
+                                    + (*y - page_scroll.inner_rect.top()))
+                                    .clamp(0.0, max_offset);
+                                self.nav_pending_offset = Some(target);
+                                self.nav_active = key;
+                                self.nav_pinned_key = Some(key);
+                                nav_jump_pending = true;
+                                if tray::main_window_visible() {
+                                    ui.ctx().request_repaint();
+                                }
                             }
                         }
+                        self.finish_nav_spy(
+                            page_scroll.state.offset.y,
+                            page_scroll.inner_rect.top(),
+                            at_bottom,
+                            scrollable,
+                        );
+                    } else {
+                        ui.ctx().request_repaint();
                     }
-                    self.finish_nav_spy(
-                        page_scroll.state.offset.y,
-                        page_scroll.inner_rect.top(),
-                        at_bottom,
-                        scrollable,
-                    );
                     if nav_jump_pending {
                         // The offset is applied on the next frame; suppress the
                         // scroll-spy for that frame so the clicked item stays lit.
@@ -400,7 +430,14 @@ impl eframe::App for App {
         self.draw_integrity_dialog(ctx);
         self.draw_backup_dialog(ctx);
         self.draw_wizard(ctx);
+        self.draw_transfer_wizard(ctx);
         self.draw_hosts_dialog(ctx);
+        self.draw_watchdog_target_dialog(ctx);
+        self.draw_watchdog_rule_dialog(ctx);
+        self.draw_watchdog_detail(ctx);
+        self.draw_net_dialog(ctx);
+        self.draw_dpi_fix_wizard(ctx);
+        self.draw_dpi_action_log(ctx);
         self.draw_modal(ctx);
         self.draw_toast(ctx);
         let active = self.busy
@@ -422,7 +459,10 @@ impl eframe::App for App {
             if active {
                 ctx.request_repaint_after(Duration::from_millis(150));
             } else {
-                let periodic = matches!(self.tab, Tab::Lists | Tab::Dpi | Tab::AppSettings)
+                let periodic = matches!(
+                    self.tab,
+                    Tab::Lists | Tab::Dpi | Tab::AppSettings | Tab::Watchdog
+                )
                     || (self.tab == Tab::TgProxy && self.nav_active == "tgproxy_log");
                 if periodic {
                     ctx.request_repaint_after(Duration::from_millis(1000));
@@ -434,6 +474,8 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if !self.no_save_on_exit {
             self.save_settings();
+            let hist = core::lock(&self.shared.watchdog_history).clone();
+            let _ = core::save_watchdog_history(&hist);
         }
     }
 }
